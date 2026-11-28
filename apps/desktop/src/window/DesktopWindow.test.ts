@@ -1926,7 +1926,7 @@ describe("DesktopWindow", () => {
     }),
   );
 
-  it.effect("tracks the live popout and destroys it when main reloads", () =>
+  it.effect("tracks the live popout and lets a new one open once it starts closing", () =>
     Effect.gen(function* () {
       const main = makeFakeBrowserWindow();
       const popout = makeFakeBrowserWindow();
@@ -1941,16 +1941,9 @@ describe("DesktopWindow", () => {
       yield* Effect.gen(function* () {
         const desktopWindow = yield* DesktopWindow.DesktopWindow;
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
-        const navigated = main.webContentsListeners.get("did-start-navigation");
-        if (!navigated) return yield* Effect.die("did-start-navigation was not registered");
-
         createSidebarPopout(main, popout);
         assert.equal(Option.getOrNull(sidebarPopout.current), popout.window);
-        navigated({ isMainFrame: true, isSameDocument: true });
-        navigated({ isMainFrame: false, isSameDocument: false });
-        assert.equal(vi.mocked(popout.window.destroy).mock.calls.length, 0);
-        navigated({ isMainFrame: true, isSameDocument: false });
-        assert.equal(vi.mocked(popout.window.destroy).mock.calls.length, 1);
+        assert.equal(lastWindowOpenHandler(main)(SIDEBAR_POPOUT_REQUEST).action, "deny");
 
         const closing = popout.windowListeners.get("close");
         if (!closing) return yield* Effect.die("popout close listener was not registered");

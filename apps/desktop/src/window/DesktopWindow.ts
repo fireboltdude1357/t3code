@@ -952,11 +952,6 @@ export const make = Effect.gen(function* () {
       );
       if (spellCheckerLanguages) session.setSpellCheckerLanguages(spellCheckerLanguages);
     }
-    // A reload orphans the popout's document, so it goes before the new page can open another.
-    // Destroying skips the popout's unload, which would forget that the reloaded page restores it.
-    window.webContents.on("did-start-navigation", (details) => {
-      if (details.isMainFrame && !details.isSameDocument) liveSidebarPopout(window)?.destroy();
-    });
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({
