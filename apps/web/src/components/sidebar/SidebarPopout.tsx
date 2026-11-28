@@ -13,7 +13,6 @@ import {
   dockSidebar,
   popOutSidebar,
   SidebarPopoutContext,
-  useSidebarPopoutAllowed,
   useSidebarPopoutState,
   wasSidebarPoppedOut,
   type SidebarPopoutState,
@@ -69,21 +68,21 @@ export function SidebarPopoutPortal({
 
 /**
  * The popout's state while the shell has a sidebar, which reopens once on desktop when the last
- * session ended popped out. A shell without one docks it, so the way back stays in reach.
+ * session ended popped out. A shell without one docks it, so the way back stays in reach. A narrow
+ * main window keeps it popped out: only the entry points hide at that width.
  */
 export function useRestoredSidebarPopout(showSidebar: boolean): SidebarPopoutState {
   const popout = useSidebarPopoutState();
-  const allowed = useSidebarPopoutAllowed() && showSidebar;
   const popped = popout.status === "popped";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens and closes the popout window, an external system
   useEffect(() => {
-    if (!allowed) {
+    if (!showSidebar) {
       if (popped) dockSidebar();
       return;
     }
     if (!isElectron || restoreAttempted) return;
     restoreAttempted = true;
     if (wasSidebarPoppedOut()) popOutSidebar();
-  }, [allowed, popped]);
-  return allowed ? popout : DOCKED_STATE;
+  }, [showSidebar, popped]);
+  return showSidebar ? popout : DOCKED_STATE;
 }
