@@ -91,7 +91,11 @@ import {
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { requestSidebarPopout } from "./sidebar/SidebarChrome";
-import { dockSidebar, useSidebarPopoutState } from "./sidebar/sidebarPopout";
+import {
+  dockSidebar,
+  useSidebarPopoutAllowed,
+  useSidebarPopoutState,
+} from "./sidebar/sidebarPopout";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -813,6 +817,7 @@ function OpenCommandPaletteDialog(props: {
       ? scopeThreadRef(activeDraftThread.environmentId, activeDraftThread.threadId)
       : null;
   const sidebarPoppedOut = useSidebarPopoutState().status === "popped";
+  const sidebarPopoutAllowed = useSidebarPopoutAllowed();
   const activeThreadPreviewOpen = useRightPanelStore(
     (state) => selectActiveRightPanel(state.byThreadKey, previewPanelThreadRef) === "preview",
   );
@@ -1535,30 +1540,32 @@ function OpenCommandPaletteDialog(props: {
 
   if (portForwardItem) actionItems.push(portForwardItem);
 
-  actionItems.push(
-    sidebarPoppedOut
-      ? {
-          kind: "action",
-          value: "action:dock-sidebar",
-          searchTerms: ["dock", "sidebar", "threads", "window", "monitor"],
-          title: gt("Dock sidebar"),
-          icon: <PanelLeftIcon className={ITEM_ICON_CLASS} />,
-          run: async () => {
-            dockSidebar();
-          },
-        }
-      : {
-          kind: "action",
-          value: "action:pop-out-sidebar",
-          searchTerms: ["pop out", "sidebar", "threads", "window", "monitor", "detach"],
-          title: gt("Pop out sidebar"),
-          description: gt("Move the thread list into its own window"),
-          icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
-          run: async () => {
-            requestSidebarPopout();
-          },
-        },
-  );
+  if (sidebarPoppedOut) {
+    actionItems.push({
+      kind: "action",
+      value: "action:dock-sidebar",
+      searchTerms: ["dock", "sidebar", "threads", "window", "monitor"],
+      title: gt("Dock sidebar", {
+        $context: "verb, returns the popped-out sidebar to the main window",
+      }),
+      icon: <PanelLeftIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        dockSidebar();
+      },
+    });
+  } else if (sidebarPopoutAllowed) {
+    actionItems.push({
+      kind: "action",
+      value: "action:pop-out-sidebar",
+      searchTerms: ["pop out", "sidebar", "threads", "window", "monitor", "detach"],
+      title: gt("Pop out sidebar"),
+      description: gt("Move the thread list into its own window"),
+      icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        requestSidebarPopout();
+      },
+    });
+  }
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"

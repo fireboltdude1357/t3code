@@ -50,7 +50,12 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { dockSidebar, popOutSidebar, useInSidebarPopout } from "./sidebarPopout";
+import {
+  dockSidebar,
+  popOutSidebar,
+  useInSidebarPopout,
+  useSidebarPopoutAllowed,
+} from "./sidebarPopout";
 import { toastManager } from "../ui/toast";
 import { m } from "../../i18n/messages";
 
@@ -129,14 +134,18 @@ function DockSidebarButton({ onBackdrop }: { onBackdrop: boolean }) {
     <SharedTooltipTrigger
       render={
         <Button
-          aria-label={gt("Dock sidebar")}
+          aria-label={gt("Dock sidebar", {
+            $context: "verb, returns the popped-out sidebar to the main window",
+          })}
           className={cn("relative z-10", onBackdrop && "top-auto translate-y-0")}
           onClick={dockSidebar}
           size="icon-sm"
           variant={onBackdrop ? "media-navigation" : "ghost"}
         />
       }
-      label={gt("Dock sidebar")}
+      label={gt("Dock sidebar", {
+        $context: "verb, returns the popped-out sidebar to the main window",
+      })}
       side="bottom"
     >
       <PanelLeftIcon className="size-3.5" />
@@ -285,6 +294,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const inPopout = useInSidebarPopout();
+  const popoutAllowed = useSidebarPopoutAllowed();
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -355,7 +365,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt("Usage")}
             onClick={handleUsageClick}
           />
-          {isMobile || inPopout ? null : (
+          {inPopout || !popoutAllowed ? null : (
             <SidebarUtilityItem
               icon={<AppWindowIcon />}
               label={gt("Pop out sidebar")}

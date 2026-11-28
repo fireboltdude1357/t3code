@@ -417,7 +417,9 @@ function SidebarControl({
               variant="ghost"
               size="icon"
               className="pointer-events-auto size-[var(--workspace-titlebar-control-size)]!"
-              aria-label={gt("Dock sidebar")}
+              aria-label={gt("Dock sidebar", {
+                $context: "verb, returns the popped-out sidebar to the main window",
+              })}
               onClick={dockSidebar}
             >
               <PanelLeftIcon className="size-4" />
@@ -426,7 +428,9 @@ function SidebarControl({
           label={
             shortcutLabel
               ? gt("Dock sidebar ({shortcut})", { shortcut: shortcutLabel })
-              : gt("Dock sidebar")
+              : gt("Dock sidebar", {
+                  $context: "verb, returns the popped-out sidebar to the main window",
+                })
           }
           side="bottom"
         />

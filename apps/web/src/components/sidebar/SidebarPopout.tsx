@@ -10,8 +10,10 @@ import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { Sidebar } from "../ui/sidebar";
 import type { SidebarRouteReveal } from "./routeReveal";
 import {
+  dockSidebar,
   popOutSidebar,
   SidebarPopoutContext,
+  useSidebarPopoutAllowed,
   useSidebarPopoutState,
   wasSidebarPoppedOut,
   type SidebarPopoutState,
@@ -19,6 +21,7 @@ import {
 
 // Only desktop restores it: a browser blocks a window opened without a click.
 let restoreAttempted = false;
+const DOCKED_STATE: SidebarPopoutState = { status: "docked" };
 
 /**
  * Renders the thread sidebar into its popout window while it is popped. Mounted inside the
@@ -36,11 +39,7 @@ export function SidebarPopoutPortal({
   panelAnimationsActive: boolean;
 }) {
   const gt = useGT();
-  const style = {
-    "--workspace-titlebar-content-left":
-      "calc(var(--workspace-controls-left) + var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap))",
-    "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
-  } as CSSProperties;
+  const style = { "--panel-animation-duration": `${panelAnimationDurationMs}ms` } as CSSProperties;
   return createPortal(
     <SidebarPopoutContext value={true}>
       <PortalContainerProvider value={popout.root}>
@@ -68,14 +67,23 @@ export function SidebarPopoutPortal({
   );
 }
 
-/** The popout's state, reopening it once on desktop when the last session ended popped out. */
-export function useRestoredSidebarPopout(enabled: boolean): SidebarPopoutState {
+/**
+ * The popout's state while the shell has a sidebar, which reopens once on desktop when the last
+ * session ended popped out. A shell without one docks it, so the way back stays in reach.
+ */
+export function useRestoredSidebarPopout(showSidebar: boolean): SidebarPopoutState {
   const popout = useSidebarPopoutState();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the popout window, an external system, once per app launch
+  const allowed = useSidebarPopoutAllowed() && showSidebar;
+  const popped = popout.status === "popped";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens and closes the popout window, an external system
   useEffect(() => {
-    if (!enabled || !isElectron || restoreAttempted) return;
+    if (!allowed) {
+      if (popped) dockSidebar();
+      return;
+    }
+    if (!isElectron || restoreAttempted) return;
     restoreAttempted = true;
     if (wasSidebarPoppedOut()) popOutSidebar();
-  }, [enabled]);
-  return popout;
+  }, [allowed, popped]);
+  return allowed ? popout : DOCKED_STATE;
 }
