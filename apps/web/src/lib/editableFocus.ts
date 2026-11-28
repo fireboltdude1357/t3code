@@ -1,3 +1,6 @@
+import { isElement } from "./domRealm";
+import { isForwardingKey } from "./forwardedKeyScope";
+
 const EDITABLE_SELECTOR = [
   "input",
   "textarea",
@@ -8,14 +11,14 @@ const EDITABLE_SELECTOR = [
   '[role="textbox"]',
 ].join(",");
 
-// Not `instanceof Element`: elements in the popped-out sidebar belong to another window's realm.
-function isElement(target: EventTarget | null): target is Element {
-  return target !== null && "nodeType" in target && target.nodeType === Node.ELEMENT_NODE;
-}
-
-/** Includes focused descendants of open shadow roots, whose key events target the host. */
-export function isEditableFocused(target: EventTarget | null = document.activeElement): boolean {
-  let element = isElement(target) ? target : null;
+/**
+ * Includes focused descendants of open shadow roots, whose key events target the host. With no
+ * target it reads the main document's focus, which a key forwarded from the popout never has.
+ */
+export function isEditableFocused(target?: EventTarget | null): boolean {
+  if (target === undefined && isForwardingKey()) return false;
+  const focused = target === undefined ? document.activeElement : target;
+  let element = isElement(focused) ? focused : null;
   while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
   return element !== null && element.closest(EDITABLE_SELECTOR) !== null;
 }
