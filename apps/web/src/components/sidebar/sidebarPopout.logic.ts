@@ -1,3 +1,4 @@
+import { SIDEBAR_POPOUT_MIN_SIZE } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 export const SidebarPopoutBounds = Schema.Struct({
@@ -12,14 +13,13 @@ export const SIDEBAR_POPOUT_BOUNDS_STORAGE_KEY = "t3code:sidebar-popout-bounds";
 export const SIDEBAR_POPOUT_OPEN_STORAGE_KEY = "t3code:sidebar-popout-open";
 
 const DEFAULT_SIZE = { width: 360, height: 900 } as const;
-const MIN_SIZE = { width: 240, height: 320 } as const;
 
 /** `window.open` features for the popout: the last bounds it had, or a tall narrow default. */
 export function sidebarPopoutFeatures(bounds: SidebarPopoutBounds | null): string {
   const size = bounds
     ? {
-        width: Math.max(MIN_SIZE.width, Math.round(bounds.width)),
-        height: Math.max(MIN_SIZE.height, Math.round(bounds.height)),
+        width: Math.max(SIDEBAR_POPOUT_MIN_SIZE.width, Math.round(bounds.width)),
+        height: Math.max(SIDEBAR_POPOUT_MIN_SIZE.height, Math.round(bounds.height)),
       }
     : DEFAULT_SIZE;
   const features = ["popup", `width=${size.width}`, `height=${size.height}`];

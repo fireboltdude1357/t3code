@@ -7,6 +7,20 @@ import { themeCssValueFetches, themeCssWithoutDeclarations } from "@t3tools/shar
 
 let themeSheet: CSSStyleSheet | null = null;
 let appliedCss = "";
+const themeCssListeners = new Set<(css: string) => void>();
+
+function cleanedThemeCss(): string {
+  return themeSheet ? Array.from(themeSheet.cssRules, (rule) => rule.cssText).join("\n") : "";
+}
+
+/** Calls `listener` with the applied theme CSS, cleaned, now and after each change. */
+export function subscribeThemeCss(listener: (css: string) => void): () => void {
+  themeCssListeners.add(listener);
+  listener(cleanedThemeCss());
+  return () => {
+    themeCssListeners.delete(listener);
+  };
+}
 
 type RuleParent = Pick<CSSStyleSheet, "cssRules" | "deleteRule">;
 
@@ -120,6 +134,9 @@ export function applyThemeCss(css: string | undefined): void {
     themeSheet.replaceSync("");
     appliedCss = "";
     throw error;
+  } finally {
+    const css = cleanedThemeCss();
+    for (const listener of themeCssListeners) listener(css);
   }
   appliedCss = next;
 }

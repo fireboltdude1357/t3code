@@ -1,11 +1,17 @@
 import { SIDEBAR_POPOUT_FRAME_NAME } from "@t3tools/contracts";
+import { useLocation } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { createContext, use, useSyncExternalStore } from "react";
 
+import { isElement } from "../../lib/domRealm";
 import { isEditableFocused } from "../../lib/editableFocus";
+import { dispatchForwardedKey } from "../../lib/forwardedKeyScope";
 import { getLocalStorageItem, writeLocalStorageValue } from "../../hooks/useLocalStorage";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { m } from "../../i18n/messages";
+import { subscribeThemeCss } from "../../themeCss";
+import { SIDEBAR_MOBILE_QUERY } from "../ui/sidebarState";
 import {
   readSidebarPopoutBounds,
   shouldForwardPopoutKey,
@@ -27,6 +33,7 @@ const CLOSED_BY_USER_DELAY_MS = 1_000;
 
 let state: SidebarPopoutState = DOCKED;
 let teardown: (() => void) | null = null;
+let cancelForget: (() => void) | null = null;
 const listeners = new Set<() => void>();
 const dockListeners = new Set<() => void>();
 
@@ -57,6 +64,13 @@ export function useSidebarPopoutState(): SidebarPopoutState {
   return useSyncExternalStore(subscribe, getSidebarPopoutState, getSidebarPopoutState);
 }
 
+/** The shell has a sidebar to pop out: any page but Welcome, wider than the mobile sheet. */
+export function useSidebarPopoutAllowed(): boolean {
+  const hasSidebar = useLocation({ select: (location) => location.pathname !== "/welcome" });
+  const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
+  return hasSidebar && !isMobile;
+}
+
 function rememberPoppedOut(poppedOut: boolean) {
   writeLocalStorageValue(SIDEBAR_POPOUT_OPEN_STORAGE_KEY, poppedOut, false, Schema.Boolean);
 }
@@ -78,6 +92,7 @@ function readSavedBounds(): SidebarPopoutBounds | null {
 }
 
 function saveBounds(popout: Window) {
+  if (popout.closed || popout.innerWidth === 0 || popout.innerHeight === 0) return;
   writeLocalStorageValue(
     SIDEBAR_POPOUT_BOUNDS_STORAGE_KEY,
     readSidebarPopoutBounds(popout),
@@ -119,28 +134,59 @@ function syncStylesheets(source: Document, target: Document, clones: Map<Element
   }
 }
 
+const isStylesheet = (node: Node) =>
+  isElement(node) && node.matches('link[rel="stylesheet"], style');
+
+const touchesStylesheets = (record: MutationRecord) =>
+  isStylesheet(record.target) ||
+  (record.type === "characterData" && record.target.parentNode?.nodeName === "STYLE") ||
+  Array.from(record.addedNodes).some(isStylesheet) ||
+  Array.from(record.removedNodes).some(isStylesheet);
+
 function prepareDocument(popout: Window): { root: HTMLElement; dispose: () => void } {
   const target = popout.document;
   const title = target.createElement("title");
   title.textContent = m(msg("Threads"));
   target.head.replaceChildren(title);
   const clones = new Map<Element, Element>();
-  const syncAll = () => {
-    syncStylesheets(document, target, clones);
-    mirrorAttributes(document.documentElement, target.documentElement);
-    mirrorAttributes(document.body, target.body);
+  const syncHtml = () => mirrorAttributes(document.documentElement, target.documentElement);
+  // Only the class: resize drags set cursor styles on the main body, and the popout's own
+  // scroll lock sets styles on its body.
+  const syncBodyClass = () => {
+    if (target.body.className !== document.body.className) {
+      target.body.className = document.body.className;
+    }
   };
-  syncAll();
+  syncStylesheets(document, target, clones);
+  syncHtml();
+  syncBodyClass();
   // Vite injects and rewrites style tags at runtime, and appearance settings restyle <html>.
-  const observer = new MutationObserver(syncAll);
-  observer.observe(document.head, { childList: true, subtree: true, characterData: true });
-  observer.observe(document.documentElement, { attributes: true });
-  observer.observe(document.body, { attributes: true });
+  const headObserver = new MutationObserver((records) => {
+    if (records.some(touchesStylesheets)) syncStylesheets(document, target, clones);
+  });
+  headObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
+  const htmlObserver = new MutationObserver(syncHtml);
+  htmlObserver.observe(document.documentElement, { attributes: true });
+  const bodyObserver = new MutationObserver(syncBodyClass);
+  bodyObserver.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+
+  // Constructed sheets cannot be adopted by another document, so the popout keeps its own copy.
+  const themeSheet = new (popout as Window & typeof globalThis).CSSStyleSheet();
+  target.adoptedStyleSheets = [themeSheet];
+  const stopTheme = subscribeThemeCss((css) => themeSheet.replaceSync(css));
 
   const root = target.createElement("div");
   root.className = "flex h-dvh flex-col overflow-hidden bg-sidebar text-sidebar-foreground";
   target.body.replaceChildren(root);
-  return { root, dispose: () => observer.disconnect() };
+  return {
+    root,
+    dispose: () => {
+      headObserver.disconnect();
+      htmlObserver.disconnect();
+      bodyObserver.disconnect();
+      stopTheme();
+    },
+  };
 }
 
 function forwardUnhandledKeys(popout: Window): () => void {
@@ -171,7 +217,7 @@ function forwardUnhandledKeys(popout: Window): () => void {
       bubbles: true,
       cancelable: true,
     });
-    window.dispatchEvent(forwarded);
+    dispatchForwardedKey(() => window.dispatchEvent(forwarded));
     if (!forwarded.defaultPrevented) return;
     event.preventDefault();
     // The shortcut acted on the main window, such as opening the command palette.
@@ -185,10 +231,14 @@ function forwardUnhandledKeys(popout: Window): () => void {
   };
 }
 
-function settleDocked() {
+function release() {
   teardown?.();
   teardown = null;
   publish(DOCKED);
+}
+
+function settleDocked() {
+  release();
   for (const listener of dockListeners) listener();
 }
 
@@ -200,21 +250,34 @@ export function onSidebarDocked(listener: () => void): () => void {
   };
 }
 
+function stopForgetting() {
+  cancelForget?.();
+  cancelForget = null;
+}
+
 function forgetPoppedOutUnlessMainUnloads() {
-  const cancel = () => clearTimeout(timer);
+  stopForgetting();
   const timer = setTimeout(() => {
-    window.removeEventListener("pagehide", cancel);
+    stopForgetting();
     rememberPoppedOut(false);
   }, CLOSED_BY_USER_DELAY_MS);
-  window.addEventListener("pagehide", cancel, { once: true });
+  window.addEventListener("pagehide", stopForgetting, { once: true });
+  cancelForget = () => {
+    clearTimeout(timer);
+    window.removeEventListener("pagehide", stopForgetting);
+  };
 }
 
 /** Opens the thread sidebar in its own window; returns false when the browser blocked it. */
 export function popOutSidebar(): boolean {
   if (state.status === "popped") {
-    state.window.focus();
-    return true;
+    if (!state.window.closed) {
+      state.window.focus();
+      return true;
+    }
+    release();
   }
+  stopForgetting();
   const popout = window.open(
     "",
     SIDEBAR_POPOUT_FRAME_NAME,
@@ -234,19 +297,28 @@ export function popOutSidebar(): boolean {
     settleDocked();
     forgetPoppedOutUnlessMainUnloads();
   };
+  // Neither a move nor a quit fires an event the popout sees, so these save its position too.
+  const onPopoutBlur = () => saveBounds(popout);
   const onMainHide = () => {
-    settleDocked();
+    saveBounds(popout);
+    release();
     popout.close();
   };
+  // Menus open in the focused window, which a right-click alone does not make the popout.
+  const focusOnContextMenu = () => popout.focus();
   popout.addEventListener("resize", onResize);
+  popout.addEventListener("blur", onPopoutBlur);
   popout.addEventListener("pagehide", onPopoutHide);
+  popout.addEventListener("contextmenu", focusOnContextMenu, true);
   window.addEventListener("pagehide", onMainHide);
   teardown = () => {
     if (boundsTimer !== null) clearTimeout(boundsTimer);
     dispose();
     stopForwarding();
     popout.removeEventListener("resize", onResize);
+    popout.removeEventListener("blur", onPopoutBlur);
     popout.removeEventListener("pagehide", onPopoutHide);
+    popout.removeEventListener("contextmenu", focusOnContextMenu, true);
     window.removeEventListener("pagehide", onMainHide);
   };
   rememberPoppedOut(true);
@@ -259,6 +331,7 @@ export function dockSidebar(): void {
   if (state.status !== "popped") return;
   const popout = state.window;
   saveBounds(popout);
+  stopForgetting();
   rememberPoppedOut(false);
   settleDocked();
   popout.close();

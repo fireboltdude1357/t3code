@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { fakeTimers } from "../../../test/render";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
+import { isEditableFocused } from "../../lib/editableFocus";
+import { isTerminalFocused } from "../../lib/terminalFocus";
+import { applyThemeCss } from "../../themeCss";
 import { SIDEBAR_POPOUT_OPEN_STORAGE_KEY } from "./sidebarPopout.logic";
 import {
   dockSidebar,
   getSidebarPopoutState,
+  onSidebarDocked,
   popOutSidebar,
   wasSidebarPoppedOut,
 } from "./sidebarPopout";
@@ -57,6 +62,38 @@ describe("sidebar popout", () => {
     expect(html.classList.contains("popout-test-theme")).toBe(false);
   });
 
+  it("mirrors the body class but not the main body's transient styles", async () => {
+    using popout = popOut();
+    const body = popout.window.document.body;
+    document.body.classList.add("popout-test-body");
+    document.body.style.cursor = "col-resize";
+    using _body = {
+      [Symbol.dispose]: () => {
+        document.body.classList.remove("popout-test-body");
+        document.body.style.cursor = "";
+      },
+    };
+    body.style.overflow = "hidden";
+    await mutationsDelivered();
+
+    expect(body.classList.contains("popout-test-body")).toBe(true);
+    expect(body.style.cursor).toBe("");
+    expect(body.style.overflow).toBe("hidden");
+  });
+
+  it("applies the theme editor's CSS in the popout and follows its changes", () => {
+    using _css = { [Symbol.dispose]: () => applyThemeCss(undefined) };
+    applyThemeCss(".popout-theme-probe { color: rgb(7, 8, 9); }");
+    using popout = popOut();
+    const probe = popout.window.document.createElement("span");
+    probe.className = "popout-theme-probe";
+    popout.root.append(probe);
+    expect(popout.window.getComputedStyle(probe).color).toBe("rgb(7, 8, 9)");
+
+    applyThemeCss(".popout-theme-probe { color: rgb(9, 8, 7); }");
+    expect(popout.window.getComputedStyle(probe).color).toBe("rgb(9, 8, 7)");
+  });
+
   it("docks from the main window and from the popout closing", () => {
     {
       using popout = popOut();
@@ -75,11 +112,27 @@ describe("sidebar popout", () => {
 
   it("closes the popout when the main window unloads, and reopens it next launch", () => {
     using popout = popOut();
+    const docked = vi.fn();
+    using _listener = { [Symbol.dispose]: onSidebarDocked(docked) };
 
     window.dispatchEvent(new PageTransitionEvent("pagehide"));
 
     expect(getSidebarPopoutState().status).toBe("docked");
     expect(popout.window.closed).toBe(true);
+    expect(wasSidebarPoppedOut()).toBe(true);
+    expect(docked).not.toHaveBeenCalled();
+  });
+
+  it("stays popped out next launch when reopened right after the user closed it", () => {
+    using _timers = fakeTimers();
+    {
+      using closed = popOut();
+      closed.window.dispatchEvent(new PageTransitionEvent("pagehide"));
+    }
+    using _reopened = popOut();
+
+    vi.runAllTimers();
+
     expect(wasSidebarPoppedOut()).toBe(true);
   });
 
@@ -107,5 +160,33 @@ describe("sidebar popout", () => {
 
     expect(received).toEqual(["k"]);
     expect(shortcut.defaultPrevented).toBe(true);
+  });
+
+  it("does not let a forwarded shortcut read the main window's stale focus", () => {
+    const owner = document.createElement("div");
+    owner.dataset.terminalOwner = "drawer";
+    const input = document.createElement("textarea");
+    owner.append(input);
+    document.body.append(owner);
+    using _owner = { [Symbol.dispose]: () => owner.remove() };
+    input.focus();
+    using popout = popOut();
+    const seen: Array<{ terminal: boolean; editable: boolean }> = [];
+    const onKeyDown = (event: KeyboardEvent) => {
+      seen.push({ terminal: isTerminalFocused(), editable: isEditableFocused() });
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    using _listener = {
+      [Symbol.dispose]: () => window.removeEventListener("keydown", onKeyDown),
+    };
+
+    popout.window.document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "w", metaKey: true, bubbles: true, cancelable: true }),
+    );
+
+    expect(seen).toEqual([{ terminal: false, editable: false }]);
+    expect(document.activeElement).toBe(input);
+    expect(isTerminalFocused()).toBe(true);
   });
 });
