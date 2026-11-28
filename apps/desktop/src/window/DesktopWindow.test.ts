@@ -31,6 +31,9 @@ vi.mock("electron", async (importOriginal) => ({
         bounds: { x: 0, y: 0, width: 1920, height: 1080 },
       },
     ]),
+    getPrimaryDisplay: vi.fn(() => ({
+      workArea: { x: 0, y: 25, width: 1920, height: 1055 },
+    })),
   },
 }));
 
@@ -75,6 +78,8 @@ function makeFakeBrowserWindow() {
   let zoomLevel = 0;
   const webContents = {
     id: 1,
+    mainFrame: {},
+    opener: null as unknown,
     session: {
       setPermissionRequestHandler: vi.fn(),
       availableSpellCheckerLanguages: ["en-GB", "en-US"],
@@ -117,6 +122,7 @@ function makeFakeBrowserWindow() {
 
   const window = {
     close: vi.fn(),
+    destroy: vi.fn(),
     focus: vi.fn(),
     getBounds: vi.fn(() => ({ x: 0, y: 0, width: 1100, height: 780 })),
     getNormalBounds: vi.fn(() => ({ x: 0, y: 0, width: 1100, height: 780 })),
@@ -135,6 +141,7 @@ function makeFakeBrowserWindow() {
     }),
     restore: vi.fn(),
     setBackgroundColor: vi.fn(),
+    setBounds: vi.fn(),
     setAutoHideCursor: vi.fn(),
     setFullScreen: vi.fn(),
     setOpacity: vi.fn(),
@@ -171,7 +178,34 @@ function makeFakeBrowserWindow() {
     webContentsListeners,
     webContentsOnce: webContents.once,
     windowListeners,
+    setOpener: (frame: unknown) => {
+      webContents.opener = frame;
+    },
   };
+}
+
+type FakeBrowserWindow = ReturnType<typeof makeFakeBrowserWindow>;
+
+const SIDEBAR_POPOUT_REQUEST = {
+  url: "about:blank",
+  frameName: SIDEBAR_POPOUT_FRAME_NAME,
+} as Electron.HandlerDetails;
+
+function lastWindowOpenHandler(fake: FakeBrowserWindow) {
+  const handler = vi.mocked(fake.window.webContents.setWindowOpenHandler).mock.lastCall?.[0];
+  if (!handler) throw new Error("window open handler was not registered");
+  return handler;
+}
+
+function createSidebarPopout(
+  main: FakeBrowserWindow,
+  popout: FakeBrowserWindow,
+  opener: unknown = main.window.webContents.mainFrame,
+) {
+  const created = main.webContentsListeners.get("did-create-window");
+  if (!created) throw new Error("did-create-window listener was not registered");
+  popout.setOpener(opener);
+  created(popout.window, { frameName: SIDEBAR_POPOUT_FRAME_NAME });
 }
 
 const layerDesktopClientSettings = Layer.mock(DesktopClientSettings.DesktopClientSettings)({
@@ -1699,16 +1733,12 @@ describe("DesktopWindow", () => {
         const desktopWindow = yield* DesktopWindow.DesktopWindow;
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
 
-        const openHandler = vi.mocked(main.window.webContents.setWindowOpenHandler).mock
-          .lastCall?.[0];
-        if (!openHandler) return yield* Effect.die("window open handler was not registered");
-        const sidebar = openHandler({
-          url: "about:blank",
-          frameName: SIDEBAR_POPOUT_FRAME_NAME,
-        } as Electron.HandlerDetails);
+        const openHandler = lastWindowOpenHandler(main);
+        const sidebar = openHandler(SIDEBAR_POPOUT_REQUEST);
         assert.equal(sidebar.action, "allow");
         const options = sidebar.action === "allow" ? sidebar.overrideBrowserWindowOptions : null;
         assert.equal(options?.parent, undefined);
+        assert.equal(options?.show, false);
         assert.deepInclude(options?.webPreferences, {
           contextIsolation: true,
           nodeIntegration: false,
@@ -1726,9 +1756,9 @@ describe("DesktopWindow", () => {
           );
         }
 
-        const created = main.webContentsListeners.get("did-create-window");
-        if (!created) return yield* Effect.die("did-create-window listener was not registered");
-        created(popout.window, { frameName: SIDEBAR_POPOUT_FRAME_NAME });
+        createSidebarPopout(main, popout);
+        assert.equal(vi.mocked(popout.window.show).mock.calls.length, 1);
+        assert.deepEqual(openHandler(SIDEBAR_POPOUT_REQUEST), { action: "deny" });
 
         const popoutOpenHandler = vi.mocked(popout.window.webContents.setWindowOpenHandler).mock
           .lastCall?.[0];
@@ -1762,6 +1792,73 @@ describe("DesktopWindow", () => {
         if (!closeMain) return yield* Effect.die("main closed listener was not registered");
         closeMain();
         assert.equal(vi.mocked(popout.window.close).mock.calls.length, 1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("destroys a sidebar popout that a subframe opened before it is shown", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const forged = makeFakeBrowserWindow();
+      const popout = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: main.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        createSidebarPopout(main, forged, { subframe: true });
+        assert.equal(vi.mocked(forged.window.destroy).mock.calls.length, 1);
+        assert.equal(vi.mocked(forged.window.show).mock.calls.length, 0);
+        assert.equal(lastWindowOpenHandler(main)(SIDEBAR_POPOUT_REQUEST).action, "allow");
+
+        createSidebarPopout(main, popout);
+        const crashed = main.webContentsListeners.get("render-process-gone");
+        if (!crashed) return yield* Effect.die("render-process-gone listener was not registered");
+        crashed({}, { reason: "crashed", exitCode: 1 });
+        assert.equal(vi.mocked(forged.window.close).mock.calls.length, 0);
+        assert.equal(vi.mocked(popout.window.close).mock.calls.length, 1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("keeps the sidebar popout on screen and at the main window's zoom", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const popout = makeFakeBrowserWindow();
+      vi.mocked(popout.window.getBounds).mockReturnValue({
+        x: 4000,
+        y: 200,
+        width: 360,
+        height: 900,
+      });
+      const layer = layerTest({
+        window: main.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        main.setZoomLevel(1);
+
+        createSidebarPopout(main, popout);
+        assert.deepEqual(vi.mocked(popout.window.setBounds).mock.calls, [
+          [{ x: 780, y: 103, width: 360, height: 900 }],
+        ]);
+        assert.equal(popout.window.webContents.getZoomLevel(), 1);
+
+        const popoutZoomed = popout.webContentsListeners.get("zoom-changed");
+        if (!popoutZoomed) return yield* Effect.die("popout zoom-changed was not registered");
+        popoutZoomed({}, "in");
+        yield* Effect.promise(() => Promise.resolve());
+        assert.equal(main.window.webContents.getZoomLevel(), 1.5);
+        assert.equal(popout.window.webContents.getZoomLevel(), 1.5);
       }).pipe(Effect.provide(layer));
     }),
   );

@@ -17,6 +17,7 @@ import {
   type DesktopSnapShotEvent,
   DEFAULT_CLIENT_SETTINGS,
   SIDEBAR_POPOUT_FRAME_NAME,
+  SIDEBAR_POPOUT_MIN_SIZE,
 } from "@t3tools/contracts";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
@@ -55,7 +56,6 @@ import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeade
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 
 const TITLEBAR_HEIGHT = 40;
-const SIDEBAR_POPOUT_MIN_SIZE = { width: 240, height: 320 } as const;
 
 class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyError>()(
   "ContextMenuImageCopyError",
@@ -234,6 +234,18 @@ function normalBoundsOnWindowDisplay(
   return {
     x: clamp(target.x + normalBounds.x - source.x, target.x, target.x + target.width - width),
     y: clamp(target.y + normalBounds.y - source.y, target.y, target.y + target.height - height),
+    width,
+    height,
+  };
+}
+
+function centeredOnPrimaryDisplay(bounds: DisplayBounds): DisplayBounds {
+  const { workArea } = Electron.screen.getPrimaryDisplay();
+  const width = Math.min(bounds.width, workArea.width);
+  const height = Math.min(bounds.height, workArea.height);
+  return {
+    x: Math.round(workArea.x + (workArea.width - width) / 2),
+    y: Math.round(workArea.y + (workArea.height - height) / 2),
     width,
     height,
   };
@@ -421,6 +433,11 @@ export const make = Effect.gen(function* () {
   const runSync = Effect.runSyncWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
+  const sidebarPopouts = new WeakMap<Electron.BrowserWindow, Electron.BrowserWindow>();
+  const liveSidebarPopout = (main: Electron.BrowserWindow) => {
+    const popout = sidebarPopouts.get(main);
+    return popout !== undefined && !popout.isDestroyed() ? popout : null;
+  };
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
     Effect.suspend(() => pendingMainReveals.get(window) ?? electronWindow.reveal(window)),
   );
@@ -454,6 +471,7 @@ export const make = Effect.gen(function* () {
     webContents.setZoomLevel(
       direction === "reset" ? 0 : webContents.getZoomLevel() + (direction === "in" ? 0.5 : -0.5),
     );
+    liveSidebarPopout(window)?.webContents.setZoomLevel(webContents.getZoomLevel());
     if (environment.platform === "darwin") syncMacosWindowButtons(window);
     // App zoom propagates to guests; restore each preview's own zoom.
     yield* previewManager.reapplyZoom();
@@ -803,7 +821,11 @@ export const make = Effect.gen(function* () {
       return { action: "deny" } as const;
     };
     window.webContents.setWindowOpenHandler((details) => {
-      if (details.url !== "about:blank" || details.frameName !== SIDEBAR_POPOUT_FRAME_NAME) {
+      if (
+        details.url !== "about:blank" ||
+        details.frameName !== SIDEBAR_POPOUT_FRAME_NAME ||
+        liveSidebarPopout(window) !== null
+      ) {
         return openWebLinksExternally(details);
       }
       return {
@@ -811,6 +833,7 @@ export const make = Effect.gen(function* () {
         overrideBrowserWindowOptions: {
           title: environment.displayName,
           ...iconOption,
+          show: false,
           backgroundColor: getInitialWindowBackgroundColor(
             runSync(electronTheme.shouldUseDarkColors),
           ),
@@ -826,10 +849,14 @@ export const make = Effect.gen(function* () {
         },
       };
     });
-    let sidebarPopout: Electron.BrowserWindow | null = null;
     window.webContents.on("did-create-window", (popout, { frameName }) => {
       if (frameName !== SIDEBAR_POPOUT_FRAME_NAME) return;
-      sidebarPopout = popout;
+      // Sandboxed iframes with allow-popups can open the same name; only the app's own frame may.
+      if (popout.webContents.opener !== window.webContents.mainFrame) {
+        popout.destroy();
+        return;
+      }
+      sidebarPopouts.set(window, popout);
       popout.webContents.setWindowOpenHandler(openWebLinksExternally);
       // The renderer only portals into the blank document; nothing may replace it.
       popout.webContents.on("will-navigate", (event, url) => {
@@ -838,9 +865,20 @@ export const make = Effect.gen(function* () {
           void runPromise(electronShell.openExternal(url));
         }
       });
-      popout.on("closed", () => {
-        if (sidebarPopout === popout) sidebarPopout = null;
+      popout.webContents.on("zoom-changed", (_event, direction) => {
+        if (window.isDestroyed()) return;
+        runFork(zoomWindow(window, direction));
       });
+      popout.on("closed", () => {
+        if (sidebarPopouts.get(window) === popout) sidebarPopouts.delete(window);
+      });
+      popout.webContents.setZoomLevel(window.webContents.getZoomLevel());
+      const bounds = popout.getBounds();
+      const displays = readDisplayBoundsOrEmpty();
+      if (displays.length > 0 && !displays.some((display) => overlapArea(bounds, display) > 0)) {
+        popout.setBounds(centeredOnPrimaryDisplay(bounds));
+      }
+      popout.show();
     });
     // Chromium asks this before handing a navigation to an OS protocol handler, and grants it
     // when nothing answers. External links are opened through ElectronShell only.
@@ -1042,6 +1080,8 @@ export const make = Effect.gen(function* () {
       },
     );
     window.webContents.on("render-process-gone", (_event, details) => {
+      // The popout's document belongs to the dead renderer and cannot be redrawn.
+      liveSidebarPopout(window)?.close();
       const recoverable =
         details.reason === "crashed" ||
         details.reason === "oom" ||
@@ -1136,7 +1176,7 @@ export const make = Effect.gen(function* () {
     }
 
     window.on("closed", () => {
-      if (sidebarPopout !== null && !sidebarPopout.isDestroyed()) sidebarPopout.close();
+      liveSidebarPopout(window)?.close();
       if (!backendHasStarted) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
       clearBoundsPersist();
