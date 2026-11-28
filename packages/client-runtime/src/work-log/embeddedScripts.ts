@@ -37,6 +37,8 @@ interface Interpreter {
   readonly shortFlags?: RegExp;
   readonly valueOptions?: ReadonlySet<string>;
   readonly scriptFileOptions?: ReadonlySet<string>;
+  /** A script file named `-` is read from stdin. */
+  readonly stdinScriptFile?: boolean;
   readonly stdin: "always" | "without-script-file" | "never";
   readonly positionalScript?: number;
   readonly repeatable?: boolean;
@@ -95,7 +97,13 @@ const INTERPRETERS: Record<string, Interpreter> = {
   dash: SHELL,
   ash: SHELL,
   ksh: SHELL,
-  fish: { language: "fish", inline: flagIn("-c", "--command"), stdin: "without-script-file" },
+  fish: {
+    language: "fish",
+    inline: flagIn("-c", "--command"),
+    // Bundles like -lc and -ic; a c after -C, -d, -o or -p is that option's value.
+    shortFlags: /^-(?!-)[hilnNPv]*/u,
+    stdin: "without-script-file",
+  },
   node: {
     language: "javascript",
     inline: flagIn("-e", "--eval", "-p", "--print", "-pe"),
@@ -161,6 +169,7 @@ const INTERPRETERS: Record<string, Interpreter> = {
     // Bundles like -Atc and -Xtf; a c or f after -d, -h, -U and the like is that option's value.
     shortFlags: /^-(?!-)[aAbeEHlnqsStwWxXz01]*/u,
     scriptFileOptions: new Set(["-f", "--file"]),
+    stdinScriptFile: true,
   },
   mysql: {
     ...SQL_SHELL,
@@ -344,7 +353,8 @@ function commandScripts(
       scripts.push({ language: interpreter.language, mapped: sliceMapped(mapped, script.start) });
     }
     readsStdinScript =
-      interpreter.stdin !== "never" && found.scripts.length === 0 && !found.scriptFromFile;
+      interpreter.stdin !== "never" &&
+      (found.useStdin || (found.scripts.length === 0 && !found.scriptFromFile));
   }
 
   const stdinLanguage = readsStdinScript ? interpreter?.language : undefined;
@@ -379,13 +389,14 @@ function interpreterArgs(
   interpreter: Interpreter,
   args: ReadonlyArray<Word>,
   program: string,
-): { scripts: ScriptArgument[]; scriptFromFile: boolean } {
+): { scripts: ScriptArgument[]; scriptFromFile: boolean; useStdin?: boolean } {
   const positionals: Word[] = [];
   const scripts: ScriptArgument[] = [];
   const whole = (word: Word): ScriptArgument => ({ word, start: 0 });
   let optionsEnded = false;
   let scriptFromFile = false;
   let shellInline = false;
+  let useStdin = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
     const flag = interpreter.ignoreCase ? arg.value.toLowerCase() : arg.value;
@@ -403,18 +414,24 @@ function interpreterArgs(
       if (at && at < flag.length) [name, value] = [`-${flag[at]}`, flag.slice(at + 1) || undefined];
       if (interpreter.scriptFileOptions?.has(name)) {
         if (!interpreter.repeatable) return { scripts, scriptFromFile: true };
+        const file = value ?? args[index + 1]?.value;
+        if (file === undefined) return { scripts, scriptFromFile: true };
+        if (interpreter.stdinScriptFile && file === "-") useStdin = true;
         // SQL shells run `-f` files and `-c` statements alike, in order.
         scriptFromFile = true;
         if (value === undefined) index += 1;
         continue;
       }
       if (interpreter === SHELL) {
-        // bash, dash, and sh accept `--long` options only before `-c`.
-        if (shellInline && name.startsWith("--") && LONG_OPTIONS_FIRST.has(program)) {
+        // bash, dash, and sh accept `--long` options only before `-c` or `-s`.
+        if ((shellInline || useStdin) && name.startsWith("--") && LONG_OPTIONS_FIRST.has(program)) {
           return { scripts, scriptFromFile: true };
         }
         // `-c` makes the first operand the script, so more options may follow it.
         if (interpreter.inline(name)) shellInline = true;
+        // `-s` reads the script from stdin even with operands; zsh and ksh attach `-o` names (`-oshwordsplit`).
+        const opts = program === "zsh" || program === "ksh" ? flag.split(/[oO]/u, 1)[0]! : flag;
+        if (/^[+-][a-zA-Z]*s[a-zA-Z]*$/u.test(opts)) useStdin = opts[0] === "-";
         if (value === undefined) index += shellOptionValues(program, flag);
         continue;
       }
@@ -444,7 +461,7 @@ function interpreterArgs(
     scripts.push(...positionals.slice(interpreter.positionalScript).map(whole));
   }
   // SQL shells take databases as positional arguments, not script files.
-  if (interpreter.stdin === "always") return { scripts, scriptFromFile };
+  if (interpreter.stdin === "always" || useStdin) return { scripts, scriptFromFile, useStdin };
   const first = positionals[0];
   return { scripts, scriptFromFile: first !== undefined && first.value !== "-" };
 }
