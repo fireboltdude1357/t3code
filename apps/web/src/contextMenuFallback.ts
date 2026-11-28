@@ -2,6 +2,7 @@ import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { m } from "./i18n/messages";
+import { isHTMLElement, isNode } from "./lib/domRealm";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -222,13 +223,8 @@ function clampMenuPosition(
   menu.style.top = `${top}px`;
 }
 
-// Not `instanceof Node`: a menu drawn in the popped-out sidebar holds another window's nodes.
-function isNode(target: EventTarget): target is Node {
-  return "nodeType" in target && typeof target.nodeType === "number";
-}
-
 function isNodeWithinMenuStack(target: EventTarget | null, menuStack: readonly HTMLDivElement[]) {
-  if (target !== null && isNode(target)) {
+  if (isNode(target)) {
     return menuStack.some((menu) => menu.contains(target));
   }
   if (!target || typeof target !== "object") {
@@ -269,7 +265,7 @@ export function showContextMenuFallback<T extends string>(
     while (focusedElement?.shadowRoot?.activeElement) {
       focusedElement = focusedElement.shadowRoot.activeElement;
     }
-    const previouslyFocusedElement = focusedElement instanceof HTMLElement ? focusedElement : null;
+    const previouslyFocusedElement = isHTMLElement(focusedElement) ? focusedElement : null;
     const menuStack: HTMLDivElement[] = [];
     const submenuTriggerStack: Array<HTMLButtonElement | undefined> = [];
     let isDisposed = false;
@@ -624,7 +620,7 @@ export function showContextMenuFallback<T extends string>(
       menuStack[level] = menu;
       submenuTriggerStack[level] = parentTrigger;
 
-      requestAnimationFrame(() => {
+      view.requestAnimationFrame(() => {
         if (!parentTrigger) {
           clampMenuPosition(view, menu, preferredLeft, preferredTop);
           return;
@@ -659,7 +655,7 @@ export function showContextMenuFallback<T extends string>(
     ownerDocument.addEventListener("focusin", onFocusIn);
     view.addEventListener("blur", onWindowBlur);
 
-    requestAnimationFrame(() => {
+    view.requestAnimationFrame(() => {
       canDismissFromPointer = true;
     });
   });
