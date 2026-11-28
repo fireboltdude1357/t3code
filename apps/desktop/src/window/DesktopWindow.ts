@@ -333,6 +333,18 @@ function isRetryableDevelopmentRendererLoadFailure(input: {
   );
 }
 
+function isCloseShortcut(
+  platform: NodeJS.Platform,
+  input: Pick<Electron.Input, "key" | "meta" | "control" | "alt" | "shift">,
+): boolean {
+  return (
+    (platform === "darwin" ? input.meta : input.control) &&
+    !input.alt &&
+    !input.shift &&
+    input.key.toLowerCase() === "w"
+  );
+}
+
 function concealPendingQuitWindow(
   window: Pick<
     Electron.BrowserWindow,
@@ -811,6 +823,35 @@ export const make = Effect.gen(function* () {
       void runPromise(previewManager.prepareWebview(contents));
     });
 
+    // Shared by both windows, so a hold started in the popout conceals main with it.
+    const quitShortcutHandler = makeQuitShortcutHandler({
+      platform: environment.platform,
+      getMode: () =>
+        runPromise(
+          Effect.map(
+            clientSettings.get,
+            Option.match({
+              onNone: () => DEFAULT_CLIENT_SETTINGS.confirmQuit,
+              onSome: (settings) => settings.confirmQuit,
+            }),
+          ),
+        ),
+      notify: (hint) => {
+        if (!window.isDestroyed()) {
+          window.webContents.send(QUIT_SHORTCUT_CHANNEL, hint);
+        }
+      },
+      // Hold focus until shortcut release so remaining repeats cannot reach the next app.
+      concealWindow: () => {
+        concealPendingQuitWindow(window);
+        const popout = liveSidebarPopout(window);
+        if (popout) concealPendingQuitWindow(popout);
+      },
+      quit: () => {
+        void runPromise(electronApp.quit);
+      },
+    });
+
     // Popups from every frame in this window arrive here without a caller, so only web links
     // and the renderer's own sidebar popout pass. The app opens editors and other applications
     // over IPC.
@@ -857,6 +898,14 @@ export const make = Effect.gen(function* () {
         return;
       }
       sidebarPopouts.set(window, popout);
+      runSync(electronWindow.setSidebarPopout(popout));
+      const forgetPopout = () => {
+        if (sidebarPopouts.get(window) !== popout) return;
+        sidebarPopouts.delete(window);
+        runSync(electronWindow.clearSidebarPopout(popout));
+      };
+      popout.on("close", forgetPopout);
+      popout.on("closed", forgetPopout);
       popout.webContents.setWindowOpenHandler(openWebLinksExternally);
       // The renderer only portals into the blank document; nothing may replace it.
       popout.webContents.on("will-navigate", (event, url) => {
@@ -869,8 +918,16 @@ export const make = Effect.gen(function* () {
         if (window.isDestroyed()) return;
         runFork(zoomWindow(window, direction));
       });
-      popout.on("closed", () => {
-        if (sidebarPopouts.get(window) === popout) sidebarPopouts.delete(window);
+      popout.webContents.on("before-input-event", (event, input) => {
+        quitShortcutHandler(event, input);
+        if (popout.isDestroyed()) return;
+        // Closing the popout docks it. The hidden menu's item and the renderer, which forwards
+        // shortcuts to main, would otherwise act on the main window.
+        const closing = isCloseShortcut(environment.platform, input);
+        popout.webContents.setIgnoreMenuShortcuts(closing);
+        if (!closing || input.type !== "keyDown") return;
+        event.preventDefault();
+        if (!input.isAutoRepeat) popout.close();
       });
       popout.webContents.setZoomLevel(window.webContents.getZoomLevel());
       const bounds = popout.getBounds();
@@ -895,6 +952,11 @@ export const make = Effect.gen(function* () {
       );
       if (spellCheckerLanguages) session.setSpellCheckerLanguages(spellCheckerLanguages);
     }
+    // A reload orphans the popout's document, so it goes before the new page can open another.
+    // Destroying skips the popout's unload, which would forget that the reloaded page restores it.
+    window.webContents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) liveSidebarPopout(window)?.destroy();
+    });
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({
@@ -911,45 +973,14 @@ export const make = Effect.gen(function* () {
       }
     });
 
-    const quitShortcutHandler = makeQuitShortcutHandler({
-      platform: environment.platform,
-      getMode: () =>
-        runPromise(
-          Effect.map(
-            clientSettings.get,
-            Option.match({
-              onNone: () => DEFAULT_CLIENT_SETTINGS.confirmQuit,
-              onSome: (settings) => settings.confirmQuit,
-            }),
-          ),
-        ),
-      notify: (hint) => {
-        if (!window.isDestroyed()) {
-          window.webContents.send(QUIT_SHORTCUT_CHANNEL, hint);
-        }
-      },
-      // Hold focus until shortcut release so remaining repeats cannot reach the next app.
-      concealWindow: () => concealPendingQuitWindow(window),
-      quit: () => {
-        void runPromise(electronApp.quit);
-      },
-    });
     window.webContents.on("before-input-event", (event, input) => {
       quitShortcutHandler(event, input);
       if (window.isDestroyed()) return;
       // Cmd/Ctrl+W reaches the renderer; DevTools uses the native menu shortcut.
-      window.webContents.setIgnoreMenuShortcuts(
-        (environment.platform === "darwin" ? input.meta : input.control) &&
-          !input.alt &&
-          !input.shift &&
-          input.key.toLowerCase() === "w",
-      );
+      const closing = isCloseShortcut(environment.platform, input);
+      window.webContents.setIgnoreMenuShortcuts(closing);
       // A held Cmd/Ctrl+W closes one tab or terminal, not each one behind it.
-      if (input.type !== "keyDown" || !input.isAutoRepeat) return;
-      const modifier = environment.platform === "darwin" ? input.meta : input.control;
-      if (modifier && !input.alt && !input.shift && input.key.toLowerCase() === "w") {
-        event.preventDefault();
-      }
+      if (closing && input.type === "keyDown" && input.isAutoRepeat) event.preventDefault();
     });
     window.webContents.on("input-event", (_event, input) => {
       if (window.isDestroyed()) return;

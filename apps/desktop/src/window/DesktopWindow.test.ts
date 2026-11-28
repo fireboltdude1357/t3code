@@ -300,7 +300,9 @@ function layerTest(input: {
   }>;
   readonly primaryPasteEnabled?: boolean;
   readonly previewPasskeyBridgeEnabled?: boolean;
+  readonly sidebarPopout?: { current: Option.Option<Electron.BrowserWindow> };
 }) {
+  const sidebarPopout = input.sidebarPopout ?? { current: Option.none<Electron.BrowserWindow>() };
   let desktopSettings = input.desktopSettings ?? DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS;
   const layerDesktopAppSettings = Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
     get: Effect.sync(() => desktopSettings),
@@ -355,6 +357,16 @@ function layerTest(input: {
         : Effect.succeedSome(input.focusedWindow),
     setMain: (window) => Ref.set(input.mainWindow, Option.some(window)),
     clearMain: () => Ref.set(input.mainWindow, Option.none()),
+    sidebarPopout: Effect.sync(() => sidebarPopout.current),
+    setSidebarPopout: (window) =>
+      Effect.sync(() => {
+        sidebarPopout.current = Option.some(window);
+      }),
+    clearSidebarPopout: (window) =>
+      Effect.sync(() => {
+        if (Option.getOrNull(sidebarPopout.current) === window)
+          sidebarPopout.current = Option.none();
+      }),
     prepareReveal: () => Effect.succeed(false),
     reveal: (window) => Effect.sync(() => input.onReveal?.(window)),
     sendAll: () => Effect.void,
@@ -486,6 +498,9 @@ const makeSplashScenario = (createOutcomes: readonly (Electron.BrowserWindow | n
       focusedMainOrFirst: currentMainOrFirst,
       setMain: (window) => Ref.set(mainWindow, Option.some(window)),
       clearMain: () => Ref.set(mainWindow, Option.none()),
+      sidebarPopout: Effect.succeedNone,
+      setSidebarPopout: () => Effect.void,
+      clearSidebarPopout: () => Effect.void,
       prepareReveal: () => Effect.succeed(false),
       reveal: (window) => Ref.update(revealedWindows, (windows) => [...windows, window]),
       sendAll: () => Effect.void,
@@ -1859,6 +1874,89 @@ describe("DesktopWindow", () => {
         yield* Effect.promise(() => Promise.resolve());
         assert.equal(main.window.webContents.getZoomLevel(), 1.5);
         assert.equal(popout.window.webContents.getZoomLevel(), 1.5);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("closes the popout with Cmd+W and confirms Cmd+Q from it", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const popout = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: main.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        createSidebarPopout(main, popout);
+
+        const beforeInput = popout.webContentsListeners.get("before-input-event");
+        if (!beforeInput) return yield* Effect.die("popout before-input-event was not registered");
+        const press = (input: Partial<Electron.Input>) => {
+          const preventDefault = vi.fn();
+          beforeInput(
+            { preventDefault },
+            {
+              type: "keyDown",
+              isAutoRepeat: false,
+              key: "w",
+              meta: true,
+              control: false,
+              alt: false,
+              shift: false,
+              ...input,
+            },
+          );
+          return preventDefault.mock.calls.length > 0;
+        };
+
+        assert.isTrue(press({}));
+        assert.isTrue(press({ isAutoRepeat: true }));
+        assert.equal(vi.mocked(popout.window.close).mock.calls.length, 1);
+        assert.isTrue(popout.setIgnoreMenuShortcuts.mock.lastCall?.[0]);
+        assert.isFalse(press({ key: "r" }));
+        assert.isFalse(popout.setIgnoreMenuShortcuts.mock.lastCall?.[0]);
+
+        assert.isTrue(press({ key: "q" }));
+        assert.equal(vi.mocked(popout.window.close).mock.calls.length, 1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("tracks the live popout and destroys it when main reloads", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const popout = makeFakeBrowserWindow();
+      const sidebarPopout = { current: Option.none<Electron.BrowserWindow>() };
+      const layer = layerTest({
+        window: main.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        sidebarPopout,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const navigated = main.webContentsListeners.get("did-start-navigation");
+        if (!navigated) return yield* Effect.die("did-start-navigation was not registered");
+
+        createSidebarPopout(main, popout);
+        assert.equal(Option.getOrNull(sidebarPopout.current), popout.window);
+        navigated({ isMainFrame: true, isSameDocument: true });
+        navigated({ isMainFrame: false, isSameDocument: false });
+        assert.equal(vi.mocked(popout.window.destroy).mock.calls.length, 0);
+        navigated({ isMainFrame: true, isSameDocument: false });
+        assert.equal(vi.mocked(popout.window.destroy).mock.calls.length, 1);
+
+        const closing = popout.windowListeners.get("close");
+        if (!closing) return yield* Effect.die("popout close listener was not registered");
+        closing();
+        assert.isTrue(Option.isNone(sidebarPopout.current));
+        assert.equal(lastWindowOpenHandler(main)(SIDEBAR_POPOUT_REQUEST).action, "allow");
       }).pipe(Effect.provide(layer));
     }),
   );

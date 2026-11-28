@@ -1,6 +1,7 @@
 import {
   ContextMenuItemSchema,
   ContextMenuSource,
+  ContextMenuTarget,
   DesktopAppBrandingSchema,
   DatabaseMigrationProgress,
   DesktopEnvironmentBootstrapSchema,
@@ -68,6 +69,7 @@ const ContextMenuInput = Schema.Struct({
   items: Schema.Array(ContextMenuItemSchema),
   position: Schema.optionalKey(ContextMenuPosition),
   source: Schema.optionalKey(ContextMenuSource),
+  target: Schema.optionalKey(ContextMenuTarget),
 });
 
 function toWebSocketBaseUrl(httpBaseUrl: URL): string {
@@ -359,7 +361,9 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.showContextMenu")(function* (input) {
     const electronMenu = yield* ElectronMenu.ElectronMenu;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.focusedMainOrFirst;
+    const popout =
+      input.target === "sidebar-popout" ? yield* electronWindow.sidebarPopout : Option.none();
+    const window = Option.isSome(popout) ? popout : yield* electronWindow.focusedMainOrFirst;
     if (Option.isNone(window)) {
       return null;
     }
