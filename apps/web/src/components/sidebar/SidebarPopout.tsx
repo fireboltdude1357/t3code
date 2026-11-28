@@ -3,7 +3,6 @@ import { useEffect, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 import { isElectron } from "../../env";
-import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import ThreadSidebar from "../Sidebar";
 import { PortalContainerProvider } from "../ui/portal-container";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
@@ -12,15 +11,14 @@ import type { SidebarRouteReveal } from "./routeReveal";
 import {
   dockSidebar,
   popOutSidebar,
+  retainSidebarPopoutHost,
   SidebarPopoutContext,
-  useSidebarPopoutState,
   wasSidebarPoppedOut,
-  type SidebarPopoutState,
 } from "./sidebarPopout";
+import { DOCKED, useSidebarPopoutState, type SidebarPopoutState } from "./sidebarPopoutState";
 
 // Only desktop restores it: a browser blocks a window opened without a click.
 let restoreAttempted = false;
-const DOCKED_STATE: SidebarPopoutState = { status: "docked" };
 
 /**
  * Renders the thread sidebar into its popout window while it is popped. Mounted inside the
@@ -52,7 +50,6 @@ export function SidebarPopoutPortal({
               collapsible="none"
               className="h-full w-full"
               data-app-sidebar=""
-              {...workspaceAreaProps("sidebar", 0, gt("Threads"))}
               role="navigation"
               aria-label={gt("Threads")}
             >
@@ -74,6 +71,8 @@ export function SidebarPopoutPortal({
 export function useRestoredSidebarPopout(showSidebar: boolean): SidebarPopoutState {
   const popout = useSidebarPopoutState();
   const popped = popout.status === "popped";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the popout window, an external system, when no shell is left to render into it
+  useEffect(retainSidebarPopoutHost, []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens and closes the popout window, an external system
   useEffect(() => {
     if (!showSidebar) {
@@ -84,5 +83,5 @@ export function useRestoredSidebarPopout(showSidebar: boolean): SidebarPopoutSta
     restoreAttempted = true;
     if (wasSidebarPoppedOut()) popOutSidebar();
   }, [showSidebar, popped]);
-  return showSidebar ? popout : DOCKED_STATE;
+  return showSidebar ? popout : DOCKED;
 }

@@ -7,7 +7,7 @@ import {
   SettingsIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { msg, T, useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
@@ -52,22 +52,10 @@ import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   dockSidebar,
-  popOutSidebar,
+  requestSidebarPopout,
   useInSidebarPopout,
   useSidebarPopoutAllowed,
 } from "./sidebarPopout";
-import { toastManager } from "../ui/toast";
-import { m } from "../../i18n/messages";
-
-/** Pops the sidebar out, telling the user when the browser blocked the window. */
-export function requestSidebarPopout(): void {
-  if (popOutSidebar()) return;
-  toastManager.add({
-    type: "error",
-    title: m(msg("Could not pop out the sidebar")),
-    description: m(msg("Allow pop-ups for this site, then try again.")),
-  });
-}
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,

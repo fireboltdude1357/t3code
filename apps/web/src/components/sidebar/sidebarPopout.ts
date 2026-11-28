@@ -2,16 +2,19 @@ import { SIDEBAR_POPOUT_FRAME_NAME } from "@t3tools/contracts";
 import { useLocation } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
-import { createContext, use, useSyncExternalStore } from "react";
+import { createContext, use } from "react";
 
+import { isElectron } from "../../env";
 import { isElement } from "../../lib/domRealm";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { dispatchForwardedKey } from "../../lib/forwardedKeyScope";
 import { getLocalStorageItem, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { m } from "../../i18n/messages";
+import { resetShortcutModifierState } from "../../shortcutModifierState";
 import { subscribeThemeCss } from "../../themeCss";
 import { SIDEBAR_MOBILE_QUERY } from "../ui/sidebarState";
+import { toastManager } from "../ui/toast";
 import {
   readSidebarPopoutBounds,
   shouldForwardPopoutKey,
@@ -20,48 +23,24 @@ import {
   SidebarPopoutBounds,
   sidebarPopoutFeatures,
 } from "./sidebarPopout.logic";
+import {
+  DOCKED,
+  getSidebarPopoutState,
+  markSidebarPopoutContextMenu,
+  publishSidebarPopoutState,
+} from "./sidebarPopoutState";
 
-export type SidebarPopoutState =
-  | { readonly status: "docked" }
-  | { readonly status: "popped"; readonly window: Window; readonly root: HTMLElement };
-
-const DOCKED: SidebarPopoutState = { status: "docked" };
 const BOUNDS_SAVE_DELAY_MS = 300;
-// Quitting closes the popout and the main window in no fixed order. When the main page
-// unloads this soon after the popout, the user quit rather than docked, so it reopens.
-const CLOSED_BY_USER_DELAY_MS = 1_000;
 
-let state: SidebarPopoutState = DOCKED;
 let teardown: (() => void) | null = null;
-let cancelForget: (() => void) | null = null;
-const listeners = new Set<() => void>();
+let mountedHosts = 0;
 const dockListeners = new Set<() => void>();
-
-function publish(next: SidebarPopoutState) {
-  state = next;
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
 
 export const SidebarPopoutContext = createContext(false);
 
 /** Whether this subtree renders in the popped-out sidebar window. */
 export function useInSidebarPopout(): boolean {
   return use(SidebarPopoutContext);
-}
-
-export function getSidebarPopoutState(): SidebarPopoutState {
-  return state;
-}
-
-export function useSidebarPopoutState(): SidebarPopoutState {
-  return useSyncExternalStore(subscribe, getSidebarPopoutState, getSidebarPopoutState);
 }
 
 /** The shell has a sidebar to pop out: any page but Welcome, wider than the mobile sheet. */
@@ -95,7 +74,7 @@ function saveBounds(popout: Window) {
   if (popout.closed || popout.innerWidth === 0 || popout.innerHeight === 0) return;
   writeLocalStorageValue(
     SIDEBAR_POPOUT_BOUNDS_STORAGE_KEY,
-    readSidebarPopoutBounds(popout),
+    readSidebarPopoutBounds(popout, isElectron ? "outer" : "inner"),
     null,
     Schema.NullOr(SidebarPopoutBounds),
   );
@@ -234,7 +213,7 @@ function forwardUnhandledKeys(popout: Window): () => void {
 function release() {
   teardown?.();
   teardown = null;
-  publish(DOCKED);
+  publishSidebarPopoutState(DOCKED);
 }
 
 function settleDocked() {
@@ -250,26 +229,9 @@ export function onSidebarDocked(listener: () => void): () => void {
   };
 }
 
-function stopForgetting() {
-  cancelForget?.();
-  cancelForget = null;
-}
-
-function forgetPoppedOutUnlessMainUnloads() {
-  stopForgetting();
-  const timer = setTimeout(() => {
-    stopForgetting();
-    rememberPoppedOut(false);
-  }, CLOSED_BY_USER_DELAY_MS);
-  window.addEventListener("pagehide", stopForgetting, { once: true });
-  cancelForget = () => {
-    clearTimeout(timer);
-    window.removeEventListener("pagehide", stopForgetting);
-  };
-}
-
 /** Opens the thread sidebar in its own window; returns false when the browser blocked it. */
 export function popOutSidebar(): boolean {
+  const state = getSidebarPopoutState();
   if (state.status === "popped") {
     if (!state.window.closed) {
       state.window.focus();
@@ -277,7 +239,6 @@ export function popOutSidebar(): boolean {
     }
     release();
   }
-  stopForgetting();
   const popout = window.open(
     "",
     SIDEBAR_POPOUT_FRAME_NAME,
@@ -292,20 +253,31 @@ export function popOutSidebar(): boolean {
     if (boundsTimer !== null) clearTimeout(boundsTimer);
     boundsTimer = setTimeout(() => saveBounds(popout), BOUNDS_SAVE_DELAY_MS);
   };
+  // Main's own unload releases first and desktop quits by destroying windows, so this runs only
+  // when the user closed the popout or reloaded it.
   const onPopoutHide = () => {
     saveBounds(popout);
+    resetShortcutModifierState();
+    rememberPoppedOut(false);
     settleDocked();
-    forgetPoppedOutUnlessMainUnloads();
+    popout.close();
   };
-  // Neither a move nor a quit fires an event the popout sees, so these save its position too.
-  const onPopoutBlur = () => saveBounds(popout);
+  // Neither a move nor a quit fires an event the popout sees, so this saves its position too.
+  // Modifiers forwarded from the popout would stay held, because the main window never blurs.
+  const onPopoutBlur = () => {
+    saveBounds(popout);
+    resetShortcutModifierState();
+  };
   const onMainHide = () => {
     saveBounds(popout);
     release();
     popout.close();
   };
-  // Menus open in the focused window, which a right-click alone does not make the popout.
-  const focusOnContextMenu = () => popout.focus();
+  // A right-click alone does not focus the popout, and menus open in the focused window.
+  const focusOnContextMenu = () => {
+    markSidebarPopoutContextMenu(popout.document);
+    popout.focus();
+  };
   popout.addEventListener("resize", onResize);
   popout.addEventListener("blur", onPopoutBlur);
   popout.addEventListener("pagehide", onPopoutHide);
@@ -322,23 +294,46 @@ export function popOutSidebar(): boolean {
     window.removeEventListener("pagehide", onMainHide);
   };
   rememberPoppedOut(true);
-  publish({ status: "popped", window: popout, root });
+  publishSidebarPopoutState({ status: "popped", window: popout, root });
   return true;
+}
+
+/** Pops the sidebar out, telling the user when the browser blocked the window. */
+export function requestSidebarPopout(): void {
+  if (popOutSidebar()) return;
+  toastManager.add({
+    type: "error",
+    title: m(msg("Could not pop out the sidebar")),
+    description: m(msg("Allow pop-ups for this site, then try again.")),
+  });
 }
 
 /** Returns the sidebar to the main window and closes the popout. */
 export function dockSidebar(): void {
+  const state = getSidebarPopoutState();
   if (state.status !== "popped") return;
   const popout = state.window;
   saveBounds(popout);
-  stopForgetting();
   rememberPoppedOut(false);
   settleDocked();
   popout.close();
 }
 
-/** The popout's document while it has focus, for UI the app draws outside React. */
-export function focusedSidebarPopoutDocument(): Document | null {
-  if (state.status !== "popped") return null;
-  return state.window.document.hasFocus() ? state.window.document : null;
+/**
+ * Marks a shell that renders the popout, returning its unmount cleanup. When the last one goes,
+ * such as on sign-out, the popout closes and still reopens next launch. The check waits a
+ * microtask so a StrictMode remount or a layout swapped in the same commit keeps it.
+ */
+export function retainSidebarPopoutHost(): () => void {
+  mountedHosts += 1;
+  return () => {
+    mountedHosts -= 1;
+    queueMicrotask(() => {
+      const state = getSidebarPopoutState();
+      if (mountedHosts > 0 || state.status !== "popped") return;
+      saveBounds(state.window);
+      release();
+      state.window.close();
+    });
+  };
 }

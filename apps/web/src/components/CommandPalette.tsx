@@ -90,12 +90,12 @@ import {
   PanelLeftIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
-import { requestSidebarPopout } from "./sidebar/SidebarChrome";
 import {
   dockSidebar,
+  requestSidebarPopout,
   useSidebarPopoutAllowed,
-  useSidebarPopoutState,
 } from "./sidebar/sidebarPopout";
+import { useSidebarPopoutState } from "./sidebar/sidebarPopoutState";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {

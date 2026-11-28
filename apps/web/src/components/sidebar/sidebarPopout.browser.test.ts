@@ -1,18 +1,19 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { fakeTimers } from "../../../test/render";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { isTerminalFocused } from "../../lib/terminalFocus";
+import { shortcutModifierStore } from "../../shortcutModifierState";
 import { applyThemeCss } from "../../themeCss";
 import { SIDEBAR_POPOUT_OPEN_STORAGE_KEY } from "./sidebarPopout.logic";
 import {
   dockSidebar,
-  getSidebarPopoutState,
   onSidebarDocked,
   popOutSidebar,
+  retainSidebarPopoutHost,
   wasSidebarPoppedOut,
 } from "./sidebarPopout";
+import { getSidebarPopoutState } from "./sidebarPopoutState";
 
 const mutationsDelivered = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
@@ -108,6 +109,9 @@ describe("sidebar popout", () => {
     using popout = popOut();
     popout.window.dispatchEvent(new PageTransitionEvent("pagehide"));
     expect(getSidebarPopoutState().status).toBe("docked");
+    expect(wasSidebarPoppedOut()).toBe(false);
+    // A reloaded popout would otherwise stay open and blank.
+    expect(popout.window.closed).toBe(true);
   });
 
   it("closes the popout when the main window unloads, and reopens it next launch", () => {
@@ -123,17 +127,33 @@ describe("sidebar popout", () => {
     expect(docked).not.toHaveBeenCalled();
   });
 
-  it("stays popped out next launch when reopened right after the user closed it", () => {
-    using _timers = fakeTimers();
-    {
-      using closed = popOut();
-      closed.window.dispatchEvent(new PageTransitionEvent("pagehide"));
-    }
-    using _reopened = popOut();
+  it("closes the popout but reopens it next launch when the last shell unmounts", async () => {
+    using popout = popOut();
+    const release = retainSidebarPopoutHost();
 
-    vi.runAllTimers();
+    release();
+    const remounted = retainSidebarPopoutHost();
+    await mutationsDelivered();
+    expect(getSidebarPopoutState().status).toBe("popped");
 
+    remounted();
+    await mutationsDelivered();
+    expect(getSidebarPopoutState().status).toBe("docked");
+    expect(popout.window.closed).toBe(true);
     expect(wasSidebarPoppedOut()).toBe(true);
+  });
+
+  it("clears modifiers held in the popout once it loses focus", () => {
+    using popout = popOut();
+    using _tracking = { [Symbol.dispose]: shortcutModifierStore.subscribe(() => {}) };
+    popout.window.document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Meta", metaKey: true, bubbles: true, cancelable: true }),
+    );
+    expect(shortcutModifierStore.getSnapshot().metaKey).toBe(true);
+
+    popout.window.dispatchEvent(new FocusEvent("blur"));
+
+    expect(shortcutModifierStore.getSnapshot().metaKey).toBe(false);
   });
 
   it("hands app shortcuts typed in the popout to the main window", () => {

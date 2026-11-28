@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { shouldForwardPopoutKey, sidebarPopoutFeatures } from "./sidebarPopout.logic";
+import {
+  readSidebarPopoutBounds,
+  shouldForwardPopoutKey,
+  sidebarPopoutFeatures,
+} from "./sidebarPopout.logic";
 
 describe("sidebarPopoutFeatures", () => {
   it("opens a tall narrow window the first time", () => {
@@ -17,6 +21,27 @@ describe("sidebarPopoutFeatures", () => {
     expect(sidebarPopoutFeatures({ x: 0, y: 0, width: 10, height: 10 })).toBe(
       "popup,width=240,height=320,left=0,top=0",
     );
+  });
+});
+
+describe("readSidebarPopoutBounds", () => {
+  const popout = {
+    screenX: 1920,
+    screenY: 40,
+    innerWidth: 300,
+    innerHeight: 800,
+    outerWidth: 360,
+    outerHeight: 900,
+  };
+
+  it("reopens at the same size where window.open sizes the outer window, as Electron does", () => {
+    const bounds = readSidebarPopoutBounds(popout, "outer");
+    expect(sidebarPopoutFeatures(bounds)).toBe("popup,width=360,height=900,left=1920,top=40");
+  });
+
+  it("reopens at the same size where window.open sizes the content, as browsers do", () => {
+    const bounds = readSidebarPopoutBounds(popout, "inner");
+    expect(sidebarPopoutFeatures(bounds)).toBe("popup,width=300,height=800,left=1920,top=40");
   });
 });
 

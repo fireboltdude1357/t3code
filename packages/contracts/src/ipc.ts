@@ -78,6 +78,10 @@ export const ContextMenuItemSchema: Schema.Codec<ContextMenuItemSchemaType> = Sc
 export const ContextMenuSource = Schema.Literals(["mouse", "keyboard"]);
 export type ContextMenuSource = typeof ContextMenuSource.Type;
 
+// The popout shares the main renderer's bridge, so its menus name the window they belong to.
+export const ContextMenuTarget = Schema.Literal("sidebar-popout");
+export type ContextMenuTarget = typeof ContextMenuTarget.Type;
+
 export type DesktopUpdateStatus =
   | "disabled"
   | "idle"
@@ -1207,6 +1211,7 @@ export interface DesktopBridge {
     items: readonly ContextMenuItem<T>[],
     position?: { x: number; y: number },
     source?: ContextMenuSource,
+    target?: ContextMenuTarget,
   ) => Promise<T | null>;
   receiveProviderAuthCallback: (authorizationUrl: string) => Promise<string>;
   cancelProviderAuthCallback: (authorizationUrl: string) => Promise<void>;

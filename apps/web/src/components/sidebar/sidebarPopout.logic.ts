@@ -27,13 +27,22 @@ export function sidebarPopoutFeatures(bounds: SidebarPopoutBounds | null): strin
   return features.join(",");
 }
 
-/** Bounds in the units `window.open` features take back: outer position, inner size. */
-export function readSidebarPopoutBounds(popout: Window): SidebarPopoutBounds {
+/**
+ * Bounds in the units `window.open` features take back. Browsers size the content, but Electron
+ * sizes the outer window, and its inner size also shrinks with page zoom.
+ */
+export function readSidebarPopoutBounds(
+  popout: Pick<
+    Window,
+    "screenX" | "screenY" | "innerWidth" | "innerHeight" | "outerWidth" | "outerHeight"
+  >,
+  size: "inner" | "outer",
+): SidebarPopoutBounds {
   return {
     x: popout.screenX,
     y: popout.screenY,
-    width: popout.innerWidth,
-    height: popout.innerHeight,
+    width: size === "outer" ? popout.outerWidth : popout.innerWidth,
+    height: size === "outer" ? popout.outerHeight : popout.innerHeight,
   };
 }
 
