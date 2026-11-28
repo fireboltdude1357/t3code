@@ -1106,6 +1106,9 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
   pcm: Schema.Uint8Array,
 });
 
+/** The `window.open` target name of the popped-out thread sidebar; desktop allows only this popup. */
+export const SIDEBAR_POPOUT_FRAME_NAME = "t3code-sidebar";
+
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 

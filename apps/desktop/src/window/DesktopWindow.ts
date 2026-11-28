@@ -16,6 +16,7 @@ import {
   type DatabaseMigrationProgress,
   type DesktopSnapShotEvent,
   DEFAULT_CLIENT_SETTINGS,
+  SIDEBAR_POPOUT_FRAME_NAME,
 } from "@t3tools/contracts";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
@@ -54,6 +55,7 @@ import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeade
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 
 const TITLEBAR_HEIGHT = 40;
+const SIDEBAR_POPOUT_MIN_SIZE = { width: 240, height: 320 } as const;
 
 class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyError>()(
   "ContextMenuImageCopyError",
@@ -416,6 +418,7 @@ export const make = Effect.gen(function* () {
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
+  const runSync = Effect.runSyncWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
@@ -791,12 +794,53 @@ export const make = Effect.gen(function* () {
     });
 
     // Popups from every frame in this window arrive here without a caller, so only web links
-    // pass. The app opens editors and other applications over IPC.
-    window.webContents.setWindowOpenHandler(({ url }) => {
+    // and the renderer's own sidebar popout pass. The app opens editors and other applications
+    // over IPC.
+    const openWebLinksExternally = ({ url }: Electron.HandlerDetails) => {
       if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
         void runPromise(electronShell.openExternal(url));
       }
-      return { action: "deny" };
+      return { action: "deny" } as const;
+    };
+    window.webContents.setWindowOpenHandler((details) => {
+      if (details.url !== "about:blank" || details.frameName !== SIDEBAR_POPOUT_FRAME_NAME) {
+        return openWebLinksExternally(details);
+      }
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          title: environment.displayName,
+          ...iconOption,
+          backgroundColor: getInitialWindowBackgroundColor(
+            runSync(electronTheme.shouldUseDarkColors),
+          ),
+          autoHideMenuBar: true,
+          minWidth: SIDEBAR_POPOUT_MIN_SIZE.width,
+          minHeight: SIDEBAR_POPOUT_MIN_SIZE.height,
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+            webviewTag: false,
+          },
+        },
+      };
+    });
+    let sidebarPopout: Electron.BrowserWindow | null = null;
+    window.webContents.on("did-create-window", (popout, { frameName }) => {
+      if (frameName !== SIDEBAR_POPOUT_FRAME_NAME) return;
+      sidebarPopout = popout;
+      popout.webContents.setWindowOpenHandler(openWebLinksExternally);
+      // The renderer only portals into the blank document; nothing may replace it.
+      popout.webContents.on("will-navigate", (event, url) => {
+        event.preventDefault();
+        if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
+          void runPromise(electronShell.openExternal(url));
+        }
+      });
+      popout.on("closed", () => {
+        if (sidebarPopout === popout) sidebarPopout = null;
+      });
     });
     // Chromium asks this before handing a navigation to an OS protocol handler, and grants it
     // when nothing answers. External links are opened through ElectronShell only.
@@ -1092,6 +1136,7 @@ export const make = Effect.gen(function* () {
     }
 
     window.on("closed", () => {
+      if (sidebarPopout !== null && !sidebarPopout.isDestroyed()) sidebarPopout.close();
       if (!backendHasStarted) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
       clearBoundsPersist();

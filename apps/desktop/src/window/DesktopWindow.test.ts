@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
-import { DesktopSnapShotId } from "@t3tools/contracts";
+import { DesktopSnapShotId, SIDEBAR_POPOUT_FRAME_NAME } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -1679,6 +1679,89 @@ describe("DesktopWindow", () => {
           return callback.mock.lastCall?.[0];
         });
         assert.deepEqual(answers, [false, true]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("allows only the sidebar popout as an in-app popup and closes it with main", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const popout = makeFakeBrowserWindow();
+      const openedExternalUrls: unknown[] = [];
+      const layer = layerTest({
+        window: main.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        openedExternalUrls,
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+        const openHandler = vi.mocked(main.window.webContents.setWindowOpenHandler).mock
+          .lastCall?.[0];
+        if (!openHandler) return yield* Effect.die("window open handler was not registered");
+        const sidebar = openHandler({
+          url: "about:blank",
+          frameName: SIDEBAR_POPOUT_FRAME_NAME,
+        } as Electron.HandlerDetails);
+        assert.equal(sidebar.action, "allow");
+        const options = sidebar.action === "allow" ? sidebar.overrideBrowserWindowOptions : null;
+        assert.equal(options?.parent, undefined);
+        assert.deepInclude(options?.webPreferences, {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+        });
+        for (const details of [
+          { url: "about:blank", frameName: "" },
+          { url: "about:blank", frameName: "other" },
+          { url: "t3code-dev://app/", frameName: SIDEBAR_POPOUT_FRAME_NAME },
+        ]) {
+          assert.deepEqual(
+            openHandler(details as Electron.HandlerDetails),
+            { action: "deny" },
+            JSON.stringify(details),
+          );
+        }
+
+        const created = main.webContentsListeners.get("did-create-window");
+        if (!created) return yield* Effect.die("did-create-window listener was not registered");
+        created(popout.window, { frameName: SIDEBAR_POPOUT_FRAME_NAME });
+
+        const popoutOpenHandler = vi.mocked(popout.window.webContents.setWindowOpenHandler).mock
+          .lastCall?.[0];
+        if (!popoutOpenHandler) return yield* Effect.die("popout open handler was not registered");
+        assert.deepEqual(
+          popoutOpenHandler({
+            url: "about:blank",
+            frameName: SIDEBAR_POPOUT_FRAME_NAME,
+          } as Electron.HandlerDetails),
+          { action: "deny" },
+        );
+        assert.deepEqual(
+          popoutOpenHandler({ url: "https://example.com/docs" } as Electron.HandlerDetails),
+          { action: "deny" },
+        );
+
+        const willNavigate = popout.webContentsListeners.get("will-navigate");
+        if (!willNavigate) return yield* Effect.die("popout will-navigate was not registered");
+        for (const url of ["t3code-dev://app/threads", "https://example.com/next"]) {
+          const preventDefault = vi.fn();
+          willNavigate({ preventDefault }, url);
+          assert.equal(preventDefault.mock.calls.length, 1, url);
+        }
+        yield* Effect.promise(() => Promise.resolve());
+        assert.deepEqual(openedExternalUrls, [
+          "https://example.com/docs",
+          "https://example.com/next",
+        ]);
+
+        const closeMain = main.windowListeners.get("closed");
+        if (!closeMain) return yield* Effect.die("main closed listener was not registered");
+        closeMain();
+        assert.equal(vi.mocked(popout.window.close).mock.calls.length, 1);
       }).pipe(Effect.provide(layer));
     }),
   );
