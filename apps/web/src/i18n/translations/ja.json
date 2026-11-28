@@ -13100,5 +13100,11 @@
   "236911500e5aff7c": "システムがメモリを解放する間、エージェントが待たされ続けています。",
   "81aafe06d7fede9a": "T3 Code がデータとワークツリーを保存している場所",
   "9429f8ff8866edac": "CPU",
-  "79a21371b8db96da": "処理が空き CPU またはディスクを待っているため、エージェントの動作が遅くなっています。"
+  "79a21371b8db96da": "処理が空き CPU またはディスクを待っているため、エージェントの動作が遅くなっています。",
+  "0b8796ab25ff7810": "Dock sidebar",
+  "49378f71ed838087": "Dock sidebar ({shortcut})",
+  "45bab7c513c77c65": "Pop out sidebar",
+  "2d894abf2368445b": "Move the thread list into its own window",
+  "bd142599b907daca": "Could not pop out the sidebar",
+  "54737c2fcbe2a402": "Allow pop-ups for this site, then try again."
 }

@@ -1,0 +1,60 @@
+import * as Schema from "effect/Schema";
+
+export const SidebarPopoutBounds = Schema.Struct({
+  x: Schema.Finite,
+  y: Schema.Finite,
+  width: Schema.Finite,
+  height: Schema.Finite,
+});
+export type SidebarPopoutBounds = typeof SidebarPopoutBounds.Type;
+
+export const SIDEBAR_POPOUT_BOUNDS_STORAGE_KEY = "t3code:sidebar-popout-bounds";
+export const SIDEBAR_POPOUT_OPEN_STORAGE_KEY = "t3code:sidebar-popout-open";
+
+const DEFAULT_SIZE = { width: 360, height: 900 } as const;
+const MIN_SIZE = { width: 240, height: 320 } as const;
+
+/** `window.open` features for the popout: the last bounds it had, or a tall narrow default. */
+export function sidebarPopoutFeatures(bounds: SidebarPopoutBounds | null): string {
+  const size = bounds
+    ? {
+        width: Math.max(MIN_SIZE.width, Math.round(bounds.width)),
+        height: Math.max(MIN_SIZE.height, Math.round(bounds.height)),
+      }
+    : DEFAULT_SIZE;
+  const features = ["popup", `width=${size.width}`, `height=${size.height}`];
+  if (bounds) features.push(`left=${Math.round(bounds.x)}`, `top=${Math.round(bounds.y)}`);
+  return features.join(",");
+}
+
+/** Bounds in the units `window.open` features take back: outer position, inner size. */
+export function readSidebarPopoutBounds(popout: Window): SidebarPopoutBounds {
+  return {
+    x: popout.screenX,
+    y: popout.screenY,
+    width: popout.innerWidth,
+    height: popout.innerHeight,
+  };
+}
+
+const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
+
+/**
+ * App shortcuts listen on the main window, so the popout hands them the keys nothing in it
+ * used. Plain typing stays in the popout.
+ */
+export function shouldForwardPopoutKey(event: {
+  readonly type: string;
+  readonly key: string;
+  readonly defaultPrevented: boolean;
+  readonly isComposing: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly altKey: boolean;
+  readonly targetIsEditable: boolean;
+}): boolean {
+  if (event.defaultPrevented || event.isComposing) return false;
+  if (event.type === "keyup") return MODIFIER_KEYS.has(event.key);
+  if (event.targetIsEditable) return false;
+  return event.ctrlKey || event.metaKey || event.altKey || /^F\d{1,2}$/.test(event.key);
+}
