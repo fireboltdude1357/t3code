@@ -13242,5 +13242,11 @@
   "9a0d4e2bbb72187d": "To pick up a block, press Space or Enter. Use the arrow keys to move it, Space or Enter to drop it, and Escape to cancel.",
   "e4ed2fe1630d8098": "{item} is over {target}.",
   "b0fd34adb523d69c": "Dropped {item} at {target}.",
-  "f8dbc1bf18416476": "{item} is back in its place."
+  "f8dbc1bf18416476": "{item} is back in its place.",
+  "b193f913259c9768": "Dock sidebar",
+  "49378f71ed838087": "Dock sidebar ({shortcut})",
+  "45bab7c513c77c65": "Pop out sidebar",
+  "2d894abf2368445b": "Move the thread list into its own window",
+  "bd142599b907daca": "Could not pop out the sidebar",
+  "54737c2fcbe2a402": "Allow pop-ups for this site, then try again."
 }

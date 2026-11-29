@@ -13229,5 +13229,11 @@
   "9a0d4e2bbb72187d": "Para tomar un bloque, pulsa Espacio o Intro. Muévelo con las flechas, suéltalo con Espacio o Intro y cancela con Escape.",
   "e4ed2fe1630d8098": "{item} está sobre {target}.",
   "b0fd34adb523d69c": "{item} se soltó en {target}.",
-  "f8dbc1bf18416476": "{item} vuelve a su lugar."
+  "f8dbc1bf18416476": "{item} vuelve a su lugar.",
+  "b193f913259c9768": "Acoplar barra lateral",
+  "49378f71ed838087": "Acoplar barra lateral ({shortcut})",
+  "45bab7c513c77c65": "Separar barra lateral",
+  "2d894abf2368445b": "Mover la lista de hilos a su propia ventana",
+  "bd142599b907daca": "No se pudo separar la barra lateral",
+  "54737c2fcbe2a402": "Permite las ventanas emergentes para este sitio y vuelve a intentarlo."
 }

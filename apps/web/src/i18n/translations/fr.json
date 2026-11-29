@@ -13234,5 +13234,11 @@
   "9a0d4e2bbb72187d": "Pour saisir un bloc, appuie sur Espace ou Entrée. Déplace-le avec les flèches, dépose-le avec Espace ou Entrée, et annule avec Échap.",
   "e4ed2fe1630d8098": "{item} est au-dessus de {target}.",
   "b0fd34adb523d69c": "{item} déposé sur {target}.",
-  "f8dbc1bf18416476": "{item} est revenu à sa place."
+  "f8dbc1bf18416476": "{item} est revenu à sa place.",
+  "b193f913259c9768": "Ancrer la barre latérale",
+  "49378f71ed838087": "Ancrer la barre latérale ({shortcut})",
+  "45bab7c513c77c65": "Détacher la barre latérale",
+  "2d894abf2368445b": "Déplacer la liste des conversations dans sa propre fenêtre",
+  "bd142599b907daca": "Impossible de détacher la barre latérale",
+  "54737c2fcbe2a402": "Autorisez les fenêtres pop-up pour ce site, puis réessayez."
 }
