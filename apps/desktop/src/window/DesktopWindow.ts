@@ -16,6 +16,8 @@ import {
   type DatabaseMigrationProgress,
   type DesktopSnapShotEvent,
   DEFAULT_CLIENT_SETTINGS,
+  SIDEBAR_POPOUT_FRAME_NAME,
+  SIDEBAR_POPOUT_MIN_SIZE,
 } from "@t3tools/contracts";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
@@ -237,6 +239,18 @@ function normalBoundsOnWindowDisplay(
   };
 }
 
+function centeredOnPrimaryDisplay(bounds: DisplayBounds): DisplayBounds {
+  const { workArea } = Electron.screen.getPrimaryDisplay();
+  const width = Math.min(bounds.width, workArea.width);
+  const height = Math.min(bounds.height, workArea.height);
+  return {
+    x: Math.round(workArea.x + (workArea.width - width) / 2),
+    y: Math.round(workArea.y + (workArea.height - height) / 2),
+    width,
+    height,
+  };
+}
+
 function readDisplayBoundsOrEmpty(): readonly DisplayBounds[] {
   try {
     return Electron.screen.getAllDisplays().map((display) => display.bounds);
@@ -316,6 +330,18 @@ function isRetryableDevelopmentRendererLoadFailure(input: {
       applicationUrl: input.applicationUrl,
       navigationUrl: input.validatedUrl,
     })
+  );
+}
+
+function isCloseShortcut(
+  platform: NodeJS.Platform,
+  input: Pick<Electron.Input, "key" | "meta" | "control" | "alt" | "shift">,
+): boolean {
+  return (
+    (platform === "darwin" ? input.meta : input.control) &&
+    !input.alt &&
+    !input.shift &&
+    input.key.toLowerCase() === "w"
   );
 }
 
@@ -416,8 +442,14 @@ export const make = Effect.gen(function* () {
   const context = yield* Effect.context<DesktopWindowRuntimeServices>();
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
+  const runSync = Effect.runSyncWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
+  const sidebarPopouts = new WeakMap<Electron.BrowserWindow, Electron.BrowserWindow>();
+  const liveSidebarPopout = (main: Electron.BrowserWindow) => {
+    const popout = sidebarPopouts.get(main);
+    return popout !== undefined && !popout.isDestroyed() ? popout : null;
+  };
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
     Effect.suspend(() => pendingMainReveals.get(window) ?? electronWindow.reveal(window)),
   );
@@ -451,6 +483,7 @@ export const make = Effect.gen(function* () {
     webContents.setZoomLevel(
       direction === "reset" ? 0 : webContents.getZoomLevel() + (direction === "in" ? 0.5 : -0.5),
     );
+    liveSidebarPopout(window)?.webContents.setZoomLevel(webContents.getZoomLevel());
     if (environment.platform === "darwin") syncMacosWindowButtons(window);
     // App zoom propagates to guests; restore each preview's own zoom.
     yield* previewManager.reapplyZoom();
@@ -790,13 +823,122 @@ export const make = Effect.gen(function* () {
       void runPromise(previewManager.prepareWebview(contents));
     });
 
+    // Shared by both windows, so a hold started in the popout conceals main with it.
+    const quitShortcutHandler = makeQuitShortcutHandler({
+      platform: environment.platform,
+      getMode: () =>
+        runPromise(
+          Effect.map(
+            clientSettings.get,
+            Option.match({
+              onNone: () => DEFAULT_CLIENT_SETTINGS.confirmQuit,
+              onSome: (settings) => settings.confirmQuit,
+            }),
+          ),
+        ),
+      notify: (hint) => {
+        if (!window.isDestroyed()) {
+          window.webContents.send(QUIT_SHORTCUT_CHANNEL, hint);
+        }
+      },
+      // Hold focus until shortcut release so remaining repeats cannot reach the next app.
+      concealWindow: () => {
+        concealPendingQuitWindow(window);
+        const popout = liveSidebarPopout(window);
+        if (popout) concealPendingQuitWindow(popout);
+      },
+      quit: () => {
+        void runPromise(electronApp.quit);
+      },
+    });
+
     // Popups from every frame in this window arrive here without a caller, so only web links
-    // pass. The app opens editors and other applications over IPC.
-    window.webContents.setWindowOpenHandler(({ url }) => {
+    // and the renderer's own sidebar popout pass. The app opens editors and other applications
+    // over IPC.
+    const openWebLinksExternally = ({ url }: Electron.HandlerDetails) => {
       if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
         void runPromise(electronShell.openExternal(url));
       }
-      return { action: "deny" };
+      return { action: "deny" } as const;
+    };
+    window.webContents.setWindowOpenHandler((details) => {
+      if (
+        details.url !== "about:blank" ||
+        details.frameName !== SIDEBAR_POPOUT_FRAME_NAME ||
+        liveSidebarPopout(window) !== null
+      ) {
+        return openWebLinksExternally(details);
+      }
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          title: environment.displayName,
+          ...iconOption,
+          show: false,
+          backgroundColor: getInitialWindowBackgroundColor(
+            runSync(electronTheme.shouldUseDarkColors),
+          ),
+          autoHideMenuBar: true,
+          minWidth: SIDEBAR_POPOUT_MIN_SIZE.width,
+          minHeight: SIDEBAR_POPOUT_MIN_SIZE.height,
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+            webviewTag: false,
+          },
+        },
+      };
+    });
+    window.webContents.on("did-create-window", (popout, { frameName }) => {
+      if (frameName !== SIDEBAR_POPOUT_FRAME_NAME) return;
+      // Sandboxed iframes with allow-popups can open the same name; only the app's own frame may.
+      if (popout.webContents.opener !== window.webContents.mainFrame) {
+        popout.destroy();
+        return;
+      }
+      sidebarPopouts.set(window, popout);
+      runSync(electronWindow.setSidebarPopout(popout));
+      // The popout runs on main's renderer, so throttling a hidden main stalls the popout too.
+      window.webContents.setBackgroundThrottling(false);
+      const forgetPopout = () => {
+        if (sidebarPopouts.get(window) !== popout) return;
+        sidebarPopouts.delete(window);
+        runSync(electronWindow.clearSidebarPopout(popout));
+        if (!window.isDestroyed()) window.webContents.setBackgroundThrottling(true);
+      };
+      popout.on("close", forgetPopout);
+      popout.on("closed", forgetPopout);
+      popout.webContents.setWindowOpenHandler(openWebLinksExternally);
+      // The renderer only portals into the blank document; nothing may replace it.
+      popout.webContents.on("will-navigate", (event, url) => {
+        event.preventDefault();
+        if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
+          void runPromise(electronShell.openExternal(url));
+        }
+      });
+      popout.webContents.on("zoom-changed", (_event, direction) => {
+        if (window.isDestroyed()) return;
+        runFork(zoomWindow(window, direction));
+      });
+      popout.webContents.on("before-input-event", (event, input) => {
+        quitShortcutHandler(event, input);
+        if (popout.isDestroyed()) return;
+        // Closing the popout docks it. The hidden menu's item and the renderer, which forwards
+        // shortcuts to main, would otherwise act on the main window.
+        const closing = isCloseShortcut(environment.platform, input);
+        popout.webContents.setIgnoreMenuShortcuts(closing);
+        if (!closing || input.type !== "keyDown") return;
+        event.preventDefault();
+        if (!input.isAutoRepeat) popout.close();
+      });
+      popout.webContents.setZoomLevel(window.webContents.getZoomLevel());
+      const bounds = popout.getBounds();
+      const displays = readDisplayBoundsOrEmpty();
+      if (displays.length > 0 && !displays.some((display) => overlapArea(bounds, display) > 0)) {
+        popout.setBounds(centeredOnPrimaryDisplay(bounds));
+      }
+      popout.show();
     });
     // Chromium asks this before handing a navigation to an OS protocol handler, and grants it
     // when nothing answers. External links are opened through ElectronShell only.
@@ -829,45 +971,14 @@ export const make = Effect.gen(function* () {
       }
     });
 
-    const quitShortcutHandler = makeQuitShortcutHandler({
-      platform: environment.platform,
-      getMode: () =>
-        runPromise(
-          Effect.map(
-            clientSettings.get,
-            Option.match({
-              onNone: () => DEFAULT_CLIENT_SETTINGS.confirmQuit,
-              onSome: (settings) => settings.confirmQuit,
-            }),
-          ),
-        ),
-      notify: (hint) => {
-        if (!window.isDestroyed()) {
-          window.webContents.send(QUIT_SHORTCUT_CHANNEL, hint);
-        }
-      },
-      // Hold focus until shortcut release so remaining repeats cannot reach the next app.
-      concealWindow: () => concealPendingQuitWindow(window),
-      quit: () => {
-        void runPromise(electronApp.quit);
-      },
-    });
     window.webContents.on("before-input-event", (event, input) => {
       quitShortcutHandler(event, input);
       if (window.isDestroyed()) return;
       // Cmd/Ctrl+W reaches the renderer; DevTools uses the native menu shortcut.
-      window.webContents.setIgnoreMenuShortcuts(
-        (environment.platform === "darwin" ? input.meta : input.control) &&
-          !input.alt &&
-          !input.shift &&
-          input.key.toLowerCase() === "w",
-      );
+      const closing = isCloseShortcut(environment.platform, input);
+      window.webContents.setIgnoreMenuShortcuts(closing);
       // A held Cmd/Ctrl+W closes one tab or terminal, not each one behind it.
-      if (input.type !== "keyDown" || !input.isAutoRepeat) return;
-      const modifier = environment.platform === "darwin" ? input.meta : input.control;
-      if (modifier && !input.alt && !input.shift && input.key.toLowerCase() === "w") {
-        event.preventDefault();
-      }
+      if (closing && input.type === "keyDown" && input.isAutoRepeat) event.preventDefault();
     });
     window.webContents.on("input-event", (_event, input) => {
       if (window.isDestroyed()) return;
@@ -998,6 +1109,8 @@ export const make = Effect.gen(function* () {
       },
     );
     window.webContents.on("render-process-gone", (_event, details) => {
+      // The popout's document belongs to the dead renderer and cannot be redrawn.
+      liveSidebarPopout(window)?.close();
       const recoverable =
         details.reason === "crashed" ||
         details.reason === "oom" ||
@@ -1060,7 +1173,7 @@ export const make = Effect.gen(function* () {
         return;
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
-      window.webContents.setBackgroundThrottling(true);
+      window.webContents.setBackgroundThrottling(liveSidebarPopout(window) === null);
       if (persistedSettings.mainWindowMaximized) window.maximize();
       yield* electronWindow.reveal(window);
       yield* dismissConnectingSplash;
@@ -1092,6 +1205,10 @@ export const make = Effect.gen(function* () {
     }
 
     window.on("closed", () => {
+      // A close would let the popout's renderer record a dock while the app quits.
+      const popout = liveSidebarPopout(window);
+      if (runSync(Ref.get(desktopState.quitting))) popout?.destroy();
+      else popout?.close();
       if (!backendHasStarted) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
       clearBoundsPersist();
