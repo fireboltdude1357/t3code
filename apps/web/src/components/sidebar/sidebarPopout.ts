@@ -273,15 +273,20 @@ export function popOutSidebar(): boolean {
     release();
     popout.close();
   };
-  // A right-click alone does not focus the popout, and menus open in the focused window.
+  // A right-click alone does not focus its window, and keyboard-opened menus go to the focused one.
   const focusOnContextMenu = () => {
     markSidebarPopoutContextMenu(popout.document);
     popout.focus();
+  };
+  const focusMainOnContextMenu = () => {
+    markSidebarPopoutContextMenu("main");
+    window.focus();
   };
   popout.addEventListener("resize", onResize);
   popout.addEventListener("blur", onPopoutBlur);
   popout.addEventListener("pagehide", onPopoutHide);
   popout.addEventListener("contextmenu", focusOnContextMenu, true);
+  window.addEventListener("contextmenu", focusMainOnContextMenu, true);
   window.addEventListener("pagehide", onMainHide);
   teardown = () => {
     if (boundsTimer !== null) clearTimeout(boundsTimer);
@@ -291,6 +296,7 @@ export function popOutSidebar(): boolean {
     popout.removeEventListener("blur", onPopoutBlur);
     popout.removeEventListener("pagehide", onPopoutHide);
     popout.removeEventListener("contextmenu", focusOnContextMenu, true);
+    window.removeEventListener("contextmenu", focusMainOnContextMenu, true);
     window.removeEventListener("pagehide", onMainHide);
   };
   rememberPoppedOut(true);

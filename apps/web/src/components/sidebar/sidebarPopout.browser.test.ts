@@ -13,7 +13,7 @@ import {
   retainSidebarPopoutHost,
   wasSidebarPoppedOut,
 } from "./sidebarPopout";
-import { getSidebarPopoutState } from "./sidebarPopoutState";
+import { getSidebarPopoutState, sidebarPopoutMenuDocument } from "./sidebarPopoutState";
 
 const mutationsDelivered = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
@@ -141,6 +141,17 @@ describe("sidebar popout", () => {
     expect(getSidebarPopoutState().status).toBe("docked");
     expect(popout.window.closed).toBe(true);
     expect(wasSidebarPoppedOut()).toBe(true);
+  });
+
+  it("opens a menu in whichever window was right-clicked last", () => {
+    using popout = popOut();
+    const rightClick = () => new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+
+    popout.window.document.body.dispatchEvent(rightClick());
+    expect(sidebarPopoutMenuDocument()).toBe(popout.window.document);
+
+    document.body.dispatchEvent(rightClick());
+    expect(sidebarPopoutMenuDocument()).toBeNull();
   });
 
   it("clears modifiers held in the popout once it loses focus", () => {

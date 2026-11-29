@@ -7,12 +7,17 @@ export type SidebarPopoutState =
 export const DOCKED: SidebarPopoutState = { status: "docked" };
 
 let state: SidebarPopoutState = DOCKED;
-let contextMenuDocument: Document | null = null;
+/** Which window the latest right-click landed in, until its menu has opened. */
+type ContextMenuMark =
+  | { readonly window: "main" }
+  | { readonly window: "popout"; readonly document: Document };
+let contextMenuMark: ContextMenuMark | null = null;
+let contextMenuClearTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 
 export function publishSidebarPopoutState(next: SidebarPopoutState): void {
   state = next;
-  contextMenuDocument = null;
+  clearContextMenuMark();
   for (const listener of listeners) listener();
 }
 
@@ -48,18 +53,24 @@ export function useOpenSidebarPopoutRoot(root: HTMLElement | null): HTMLElement 
   return current.status === "popped" && current.root === root ? root : null;
 }
 
+function clearContextMenuMark() {
+  if (contextMenuClearTimer !== null) clearTimeout(contextMenuClearTimer);
+  contextMenuClearTimer = null;
+  contextMenuMark = null;
+}
+
 /**
- * Marks a right-click in the popout, which does not focus its window before the menu opens. Cleared
- * on a task rather than a microtask: microtasks run between the event's listeners, before React's.
+ * Marks which window a right-click landed in, since a right-click does not move focus. Cleared on
+ * a task rather than a microtask: microtasks run between the event's listeners, before React's.
  */
-export function markSidebarPopoutContextMenu(popoutDocument: Document): void {
-  contextMenuDocument = popoutDocument;
-  setTimeout(() => {
-    if (contextMenuDocument === popoutDocument) contextMenuDocument = null;
-  }, 0);
+export function markSidebarPopoutContextMenu(target: Document | "main"): void {
+  clearContextMenuMark();
+  contextMenuMark = target === "main" ? { window: "main" } : { window: "popout", document: target };
+  contextMenuClearTimer = setTimeout(clearContextMenuMark, 0);
 }
 
 /** The popout's document when a menu opening now belongs to it, else null for the main window. */
 export function sidebarPopoutMenuDocument(): Document | null {
-  return contextMenuDocument ?? focusedSidebarPopoutDocument();
+  if (contextMenuMark === null) return focusedSidebarPopoutDocument();
+  return contextMenuMark.window === "popout" ? contextMenuMark.document : null;
 }

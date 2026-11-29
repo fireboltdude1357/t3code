@@ -363,7 +363,8 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const popout =
       input.target === "sidebar-popout" ? yield* electronWindow.sidebarPopout : Option.none();
-    const window = Option.isSome(popout) ? popout : yield* electronWindow.focusedMainOrFirst;
+    // Only the main renderer sends this, so a menu without a target belongs to main.
+    const window = Option.isSome(popout) ? popout : yield* electronWindow.currentMainOrFirst;
     if (Option.isNone(window)) {
       return null;
     }

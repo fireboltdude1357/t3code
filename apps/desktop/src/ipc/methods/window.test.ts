@@ -416,7 +416,10 @@ describe("showContextMenu", () => {
                   }),
               }),
               Layer.mock(ElectronWindow.ElectronWindow)({
-                focusedMainOrFirst: Effect.succeedSome(main),
+                currentMainOrFirst: Effect.succeedSome(main),
+                focusedMainOrFirst: Effect.succeed(
+                  Option.isSome(sidebarPopout) ? sidebarPopout : Option.some(main),
+                ),
                 sidebarPopout: Effect.succeed(sidebarPopout),
               }),
             ),
@@ -425,14 +428,14 @@ describe("showContextMenu", () => {
       return owners[0];
     });
 
-  it.effect("opens a menu from the popout over the popout, even while main has focus", () =>
+  it.effect("opens each window's menu over that window, whichever one has focus", () =>
     Effect.gen(function* () {
       assert.strictEqual(yield* menuOwner("sidebar-popout", Option.some(popout)), popout);
       assert.strictEqual(yield* menuOwner(undefined, Option.some(popout)), main);
     }),
   );
 
-  it.effect("falls back to the focused window when the popout is gone", () =>
+  it.effect("falls back to the main window when the popout is gone", () =>
     Effect.gen(function* () {
       assert.strictEqual(yield* menuOwner("sidebar-popout", Option.none()), main);
     }),
