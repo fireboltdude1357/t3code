@@ -342,3 +342,35 @@ it("closes a nested tooltip when exiting both nested and enclosing triggers dire
   await userEvent.hover(screen.getByRole("button", { name: "Outside" }));
   await expect.element(page.getByText("Settle thread")).not.toBeInTheDocument();
 });
+
+it.each([
+  { name: "a row with room beside it", rowClassName: "w-40", besidePointer: false },
+  { name: "a row as wide as the window", rowClassName: "w-full", besidePointer: true },
+])("opens a side tooltip on $name beside the pointer: $besidePointer", async (c) => {
+  await using screen = await render(
+    // Clear of the top edge, where collision padding would push the popup down.
+    <div className="py-20">
+      <SharedTooltipProvider>
+        <SharedTooltipTrigger
+          label="Card details"
+          side="right"
+          align="start"
+          besidePointer
+          render={<button type="button" className={`block h-10 ${c.rowClassName}`} />}
+        >
+          Row
+        </SharedTooltipTrigger>
+      </SharedTooltipProvider>
+    </div>,
+  );
+  const row = screen.getByRole("button", { name: "Row" });
+  await userEvent.hover(row, { position: { x: 40, y: 20 } });
+  await expect.element(page.getByText("Card details")).toBeVisible();
+  const rowBox = row.element().getBoundingClientRect();
+  const popup = page.getByText("Card details").element().closest("[data-slot=tooltip-popup]")!;
+  const popupBox = popup.getBoundingClientRect();
+  const anchorX = c.besidePointer ? rowBox.left + 40 : rowBox.right;
+  expect(popupBox.left - anchorX).toBeGreaterThanOrEqual(0);
+  expect(popupBox.left - anchorX).toBeLessThan(12);
+  expect(popupBox.top).toBeCloseTo(rowBox.top, 0);
+});
