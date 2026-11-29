@@ -43,7 +43,7 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
-import { SidebarPopoutPortal, useRestoredSidebarPopout } from "./sidebar/SidebarPopout";
+import { SidebarPopoutPortal, useRestoredSidebarPopout } from "./sidebar/SidebarPopoutPortal";
 import { dockSidebar, onSidebarDocked } from "./sidebar/sidebarPopout";
 import { getSidebarPopoutState } from "./sidebar/sidebarPopoutState";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
