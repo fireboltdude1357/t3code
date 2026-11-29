@@ -267,6 +267,7 @@ export const make = Effect.gen(function* () {
       return popout;
     }),
     setSidebarPopout: Effect.fn("ElectronWindow.setSidebarPopout")(function (window) {
+      auxiliaryWindows.add(window);
       return Ref.set(sidebarPopoutRef, Option.some(window));
     }),
     clearSidebarPopout: Effect.fn("ElectronWindow.clearSidebarPopout")(function (window) {
@@ -387,7 +388,13 @@ export const make = Effect.gen(function* () {
       }),
     destroyAll: Effect.gen(function* () {
       let firstFailure: Cause.Cause<never> | undefined;
-      for (const window of yield* listWindows) {
+      // Main first: the popout's unload handlers live in main's renderer, and a detached main
+      // can no longer run them to record the sidebar as docked.
+      const main = Option.getOrNull(yield* liveMain);
+      const windows = yield* listWindows;
+      const ordered =
+        main === null ? windows : [main, ...windows.filter((window) => window !== main)];
+      for (const window of ordered) {
         const exit = yield* Effect.exit(
           Effect.try({
             try: () => window.destroy(),
