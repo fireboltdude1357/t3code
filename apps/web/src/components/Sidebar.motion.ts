@@ -1,3 +1,5 @@
+import { isHTMLElement } from "../lib/domRealm";
+
 const motionTiming = { duration: 150, easing: "ease-out" };
 const rowTravel = (height: number) => Math.min(height, 40);
 // Fades clone removed rows and animate clones and entries; intervening layout reads force reflows.
@@ -134,7 +136,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       }
       const next = new Map(
         Array.from(parent.children)
-          .filter((node): node is HTMLElement => node instanceof HTMLElement && !exiting.has(node))
+          .filter((node): node is HTMLElement => isHTMLElement(node) && !exiting.has(node))
           .map((node) => [
             node,
             {
@@ -254,7 +256,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       const origin = parent.getBoundingClientRect().top;
       released = new Map(
         Array.from(parent.children)
-          .filter((node): node is HTMLElement => node instanceof HTMLElement && !exiting.has(node))
+          .filter((node): node is HTMLElement => isHTMLElement(node) && !exiting.has(node))
           .map((node) => [node, node.getBoundingClientRect().top - origin]),
       );
     },

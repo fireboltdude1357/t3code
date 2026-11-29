@@ -13233,5 +13233,11 @@
   "9a0d4e2bbb72187d": "Drücke Leertaste oder Eingabe, um einen Block aufzunehmen. Verschiebe ihn mit den Pfeiltasten, lege ihn mit Leertaste oder Eingabe ab und brich mit Escape ab.",
   "e4ed2fe1630d8098": "{item} ist über {target}.",
   "b0fd34adb523d69c": "{item} bei {target} abgelegt.",
-  "f8dbc1bf18416476": "{item} ist wieder an seinem Platz."
+  "f8dbc1bf18416476": "{item} ist wieder an seinem Platz.",
+  "b193f913259c9768": "Seitenleiste andocken",
+  "49378f71ed838087": "Seitenleiste andocken ({shortcut})",
+  "45bab7c513c77c65": "Seitenleiste abdocken",
+  "2d894abf2368445b": "Die Thread-Liste in ein eigenes Fenster verschieben",
+  "bd142599b907daca": "Seitenleiste konnte nicht abgedockt werden",
+  "54737c2fcbe2a402": "Erlaube Pop-ups für diese Website und versuche es dann erneut."
 }
