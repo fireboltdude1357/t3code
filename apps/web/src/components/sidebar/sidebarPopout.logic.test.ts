@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  popoutKeyAction,
   readSidebarPopoutBounds,
-  shouldForwardPopoutKey,
   sidebarPopoutFeatures,
 } from "./sidebarPopout.logic";
 
@@ -45,7 +45,7 @@ describe("readSidebarPopoutBounds", () => {
   });
 });
 
-describe("shouldForwardPopoutKey", () => {
+describe("popoutKeyAction", () => {
   const keydown = {
     type: "keydown",
     key: "k",
@@ -58,21 +58,29 @@ describe("shouldForwardPopoutKey", () => {
   };
 
   it("forwards modified shortcuts and function keys nothing in the popout handled", () => {
-    expect(shouldForwardPopoutKey(keydown)).toBe(true);
-    expect(shouldForwardPopoutKey({ ...keydown, metaKey: false, key: "F6" })).toBe(true);
+    expect(popoutKeyAction(keydown)).toBe("forward");
+    expect(popoutKeyAction({ ...keydown, metaKey: false, key: "F6" })).toBe("forward");
   });
 
   it("keeps typing, handled keys and field edits in the popout", () => {
-    expect(shouldForwardPopoutKey({ ...keydown, metaKey: false })).toBe(false);
-    expect(shouldForwardPopoutKey({ ...keydown, defaultPrevented: true })).toBe(false);
-    expect(shouldForwardPopoutKey({ ...keydown, isComposing: true })).toBe(false);
-    expect(shouldForwardPopoutKey({ ...keydown, targetIsEditable: true })).toBe(false);
+    expect(popoutKeyAction({ ...keydown, metaKey: false })).toBeNull();
+    expect(popoutKeyAction({ ...keydown, defaultPrevented: true })).toBeNull();
+    expect(popoutKeyAction({ ...keydown, isComposing: true })).toBeNull();
+    expect(popoutKeyAction({ ...keydown, targetIsEditable: true })).toBeNull();
+  });
+
+  it("keeps a plain Escape in the popout, where it clears the thread selection", () => {
+    const escape = { ...keydown, key: "Escape", metaKey: false };
+    expect(popoutKeyAction(escape)).toBe("clear-selection");
+    expect(popoutKeyAction({ ...escape, defaultPrevented: true })).toBeNull();
+    expect(popoutKeyAction({ ...escape, isComposing: true })).toBeNull();
+    expect(popoutKeyAction({ ...escape, targetIsEditable: true })).toBeNull();
   });
 
   it("forwards modifier releases so held-modifier hints clear", () => {
-    expect(shouldForwardPopoutKey({ ...keydown, type: "keyup", key: "Meta", metaKey: false })).toBe(
-      true,
+    expect(popoutKeyAction({ ...keydown, type: "keyup", key: "Meta", metaKey: false })).toBe(
+      "forward",
     );
-    expect(shouldForwardPopoutKey({ ...keydown, type: "keyup" })).toBe(false);
+    expect(popoutKeyAction({ ...keydown, type: "keyup" })).toBeNull();
   });
 });

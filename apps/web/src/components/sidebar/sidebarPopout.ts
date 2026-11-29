@@ -13,11 +13,12 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { m } from "../../i18n/messages";
 import { resetShortcutModifierState } from "../../shortcutModifierState";
 import { subscribeThemeCss } from "../../themeCss";
+import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { SIDEBAR_MOBILE_QUERY } from "../ui/sidebarState";
 import { toastManager } from "../ui/toast";
 import {
+  popoutKeyAction,
   readSidebarPopoutBounds,
-  shouldForwardPopoutKey,
   SIDEBAR_POPOUT_BOUNDS_STORAGE_KEY,
   SIDEBAR_POPOUT_OPEN_STORAGE_KEY,
   SidebarPopoutBounds,
@@ -170,18 +171,22 @@ function prepareDocument(popout: Window): { root: HTMLElement; dispose: () => vo
 
 function forwardUnhandledKeys(popout: Window): () => void {
   const forward = (event: KeyboardEvent) => {
-    if (
-      !shouldForwardPopoutKey({
-        type: event.type,
-        key: event.key,
-        defaultPrevented: event.defaultPrevented,
-        isComposing: event.isComposing,
-        ctrlKey: event.ctrlKey,
-        metaKey: event.metaKey,
-        altKey: event.altKey,
-        targetIsEditable: isEditableFocused(event.target),
-      })
-    ) {
+    const action = popoutKeyAction({
+      type: event.type,
+      key: event.key,
+      defaultPrevented: event.defaultPrevented,
+      isComposing: event.isComposing,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey,
+      targetIsEditable: isEditableFocused(event.target),
+    });
+    if (action === null) return;
+    if (action === "clear-selection") {
+      const selection = useThreadSelectionStore.getState();
+      if (selection.selectedThreadKeys.size === 0) return;
+      event.preventDefault();
+      selection.clearSelection();
       return;
     }
     const forwarded = new KeyboardEvent(event.type, {

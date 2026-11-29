@@ -50,9 +50,10 @@ const MODIFIER_KEYS = new Set(["Alt", "Control", "Meta", "Shift"]);
 
 /**
  * App shortcuts listen on the main window, so the popout hands them the keys nothing in it
- * used. Plain typing stays in the popout.
+ * used. Plain typing stays in the popout. Escape stays too, since main has its own Escape
+ * handlers, but it still clears a thread selection made in the popout.
  */
-export function shouldForwardPopoutKey(event: {
+export function popoutKeyAction(event: {
   readonly type: string;
   readonly key: string;
   readonly defaultPrevented: boolean;
@@ -61,9 +62,12 @@ export function shouldForwardPopoutKey(event: {
   readonly metaKey: boolean;
   readonly altKey: boolean;
   readonly targetIsEditable: boolean;
-}): boolean {
-  if (event.defaultPrevented || event.isComposing) return false;
-  if (event.type === "keyup") return MODIFIER_KEYS.has(event.key);
-  if (event.targetIsEditable) return false;
-  return event.ctrlKey || event.metaKey || event.altKey || /^F\d{1,2}$/.test(event.key);
+}): "forward" | "clear-selection" | null {
+  if (event.defaultPrevented || event.isComposing) return null;
+  if (event.type === "keyup") return MODIFIER_KEYS.has(event.key) ? "forward" : null;
+  if (event.targetIsEditable) return null;
+  if (event.ctrlKey || event.metaKey || event.altKey || /^F\d{1,2}$/.test(event.key)) {
+    return "forward";
+  }
+  return event.key === "Escape" ? "clear-selection" : null;
 }
