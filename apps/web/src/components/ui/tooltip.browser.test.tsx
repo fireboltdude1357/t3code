@@ -374,3 +374,35 @@ it.each([
   expect(popupBox.left - anchorX).toBeLessThan(12);
   expect(popupBox.top).toBeCloseTo(rowBox.top, 0);
 });
+
+it("opens a keyboard-focused side tooltip without another row's pointer", async () => {
+  await using screen = await render(
+    <div className="py-20">
+      <SharedTooltipProvider>
+        {["First", "Second"].map((name) => (
+          <SharedTooltipTrigger
+            key={name}
+            label={`${name} details`}
+            side="right"
+            align="start"
+            besidePointer
+            render={<button type="button" className="block h-10 w-full" />}
+          >
+            {name}
+          </SharedTooltipTrigger>
+        ))}
+      </SharedTooltipProvider>
+    </div>,
+  );
+  const second = screen.getByRole("button", { name: "Second" });
+  await userEvent.hover(second, { position: { x: 40, y: 20 } });
+  await expect.element(page.getByText("Second details")).toBeVisible();
+  await userEvent.keyboard("{Tab}");
+  await expect.element(page.getByText("First details")).toBeVisible();
+  const pointerX = second.element().getBoundingClientRect().left + 40;
+  const popup = page.getByText("First details").element().closest("[data-slot=tooltip-popup]")!;
+  // The popup slides from the second row's card, so wait for it to settle.
+  await expect
+    .poll(() => Math.abs(popup.getBoundingClientRect().left - pointerX))
+    .toBeGreaterThan(12);
+});
