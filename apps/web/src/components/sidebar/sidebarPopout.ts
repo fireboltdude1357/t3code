@@ -253,8 +253,8 @@ export function popOutSidebar(): boolean {
     if (boundsTimer !== null) clearTimeout(boundsTimer);
     boundsTimer = setTimeout(() => saveBounds(popout), BOUNDS_SAVE_DELAY_MS);
   };
-  // Main's own unload releases first and desktop quits by destroying windows, so this runs only
-  // when the user closed the popout or reloaded it.
+  // Main's own unload releases first, and a desktop quit destroys main before the popout, so its
+  // realm is gone by then. This runs only when the user closed the popout or reloaded it.
   const onPopoutHide = () => {
     saveBounds(popout);
     resetShortcutModifierState();

@@ -1954,6 +1954,57 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  it.effect("keeps main's renderer unthrottled while the popout is open", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const popout = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: main.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const throttling = () => main.setBackgroundThrottling.mock.lastCall?.[0];
+
+        createSidebarPopout(main, popout);
+        assert.isFalse(throttling());
+
+        const closed = popout.windowListeners.get("closed");
+        if (!closed) return yield* Effect.die("popout closed listener was not registered");
+        closed();
+        assert.isTrue(throttling());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("destroys the popout instead of closing it when main closes for a quit", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const popout = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: main.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        createSidebarPopout(main, popout);
+        yield* Ref.set((yield* DesktopState.DesktopState).quitting, true);
+
+        const closeMain = main.windowListeners.get("closed");
+        if (!closeMain) return yield* Effect.die("main closed listener was not registered");
+        closeMain();
+        assert.equal(vi.mocked(popout.window.destroy).mock.calls.length, 1);
+        assert.equal(vi.mocked(popout.window.close).mock.calls.length, 0);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("offers to copy the bare address when right-clicking a mailto link", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();

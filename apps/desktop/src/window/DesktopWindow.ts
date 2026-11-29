@@ -899,10 +899,13 @@ export const make = Effect.gen(function* () {
       }
       sidebarPopouts.set(window, popout);
       runSync(electronWindow.setSidebarPopout(popout));
+      // The popout runs on main's renderer, so throttling a hidden main stalls the popout too.
+      window.webContents.setBackgroundThrottling(false);
       const forgetPopout = () => {
         if (sidebarPopouts.get(window) !== popout) return;
         sidebarPopouts.delete(window);
         runSync(electronWindow.clearSidebarPopout(popout));
+        if (!window.isDestroyed()) window.webContents.setBackgroundThrottling(true);
       };
       popout.on("close", forgetPopout);
       popout.on("closed", forgetPopout);
@@ -1170,7 +1173,7 @@ export const make = Effect.gen(function* () {
         return;
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
-      window.webContents.setBackgroundThrottling(true);
+      window.webContents.setBackgroundThrottling(liveSidebarPopout(window) === null);
       if (persistedSettings.mainWindowMaximized) window.maximize();
       yield* electronWindow.reveal(window);
       yield* dismissConnectingSplash;
@@ -1202,7 +1205,10 @@ export const make = Effect.gen(function* () {
     }
 
     window.on("closed", () => {
-      liveSidebarPopout(window)?.close();
+      // A close would let the popout's renderer record a dock while the app quits.
+      const popout = liveSidebarPopout(window);
+      if (runSync(Ref.get(desktopState.quitting))) popout?.destroy();
+      else popout?.close();
       if (!backendHasStarted) mainClosedDuringStartup = true;
       clearDevelopmentLoadRetry();
       clearBoundsPersist();
