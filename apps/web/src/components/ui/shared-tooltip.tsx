@@ -17,7 +17,13 @@ import { flushSync } from "react-dom";
 import { isElement, isHTMLElement, isNode } from "~/lib/domRealm";
 import { cn } from "~/lib/utils";
 
-import { Tooltip, TooltipPopup, TooltipTrigger, useTooltipScrollTracker } from "./tooltip";
+import {
+  TOOLTIP_COLLISION_PADDING,
+  Tooltip,
+  TooltipPopup,
+  TooltipTrigger,
+  useTooltipScrollTracker,
+} from "./tooltip";
 
 // Base UI's tooltip timing: open after a rest, reopen at once right after another closed.
 const OPEN_DELAY_MS = 600;
@@ -33,6 +39,8 @@ interface SharedTooltipContent {
   readonly align?: "start" | "center" | "end";
   readonly sideOffset?: number;
   readonly holdPositionOnExit?: boolean;
+  /** A left or right popup with no room beside its trigger opens beside the pointer instead. */
+  readonly besidePointer?: boolean;
   readonly variant?: "default" | "glass" | "code";
   readonly className?: string;
 }
@@ -49,6 +57,8 @@ interface HoveredTrigger {
 }
 
 interface SharedTooltipApi {
+  /** Where the pointer last was over a `besidePointer` trigger. */
+  point(clientX: number): void;
   hover(anchor: HTMLElement, content: SharedTooltipContent, onHover: () => void): void;
   leave(anchor: HTMLElement, relatedTarget: EventTarget | null): void;
   show(anchor: HTMLElement, content: SharedTooltipContent, immediate: boolean): void;
@@ -72,13 +82,37 @@ function setAriaDescribedBy(element: HTMLElement, id: string, present: boolean) 
   else element.removeAttribute("aria-describedby");
 }
 
-function createPositionAnchor(anchor: HTMLElement) {
+interface BesidePointer {
+  readonly side: SharedTooltipContent["side"];
+  readonly sideOffset: number;
+  readonly pointerX: () => number | null;
+  readonly popup: () => HTMLElement | null;
+}
+
+function createPositionAnchor(anchor: HTMLElement, beside: BesidePointer | null) {
   let rect: DOMRect | undefined;
   let frozen = false;
+  // Read once the popup opens, so it stays put while the pointer moves along the trigger.
+  let pointerX: number | null | undefined;
+  const measure = () => {
+    const box = anchor.getBoundingClientRect();
+    if (beside === null || (beside.side !== "left" && beside.side !== "right")) return box;
+    const needed =
+      (beside.popup()?.offsetWidth ?? 0) + beside.sideOffset + TOOLTIP_COLLISION_PADDING;
+    const room =
+      beside.side === "right"
+        ? (anchor.ownerDocument.defaultView?.innerWidth ?? Infinity) - box.right
+        : box.left;
+    if (room >= needed) return box;
+    pointerX ??= beside.pointerX();
+    // A keyboard open has no pointer over this trigger.
+    if (pointerX === null || pointerX < box.left || pointerX > box.right) return box;
+    return DOMRect.fromRect({ x: pointerX, y: box.top, width: 0, height: box.height });
+  };
   return {
     contextElement: anchor,
     getBoundingClientRect() {
-      if (!frozen || !rect) rect = anchor.getBoundingClientRect();
+      if (!frozen || !rect) rect = measure();
       return rect;
     },
     freeze() {
@@ -101,6 +135,8 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
   const lastClosedAt = useRef(0);
   const current = useRef<SharedTooltipState | null>(null);
   const hovered = useRef<WeakMap<HTMLElement, HoveredTrigger>>(new WeakMap());
+  const pointerX = useRef<number | null>(null);
+  const popup = useRef<HTMLDivElement | null>(null);
 
   const commit = (next: SharedTooltipState | null) => {
     current.current = next;
@@ -130,7 +166,20 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
       const next = {
         ...content,
         anchor,
-        positionAnchor: content.holdPositionOnExit ? createPositionAnchor(anchor) : undefined,
+        positionAnchor:
+          content.holdPositionOnExit || content.besidePointer
+            ? createPositionAnchor(
+                anchor,
+                content.besidePointer
+                  ? {
+                      side: content.side,
+                      sideOffset: content.sideOffset ?? 4,
+                      pointerX: () => pointerX.current,
+                      popup: () => popup.current,
+                    }
+                  : null,
+              )
+            : undefined,
         open: true,
       };
       // A Root that mounts open skips Base UI's mount transition, so the popup would slide in from (0,0).
@@ -168,8 +217,12 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
       }, CLOSE_GRACE_MS);
     };
     return {
+      point(clientX) {
+        pointerX.current = clientX;
+      },
       hover,
       leave(anchor, relatedTarget) {
+        pointerX.current = null;
         hovered.current.delete(anchor);
         const isOwnActive = current.current?.anchor === anchor && current.current.open;
         const isOwnPending = pending.current?.anchor === anchor;
@@ -246,6 +299,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
           }}
         >
           <TooltipPopup
+            ref={popup}
             id={popupId}
             anchor={state.positionAnchor ?? state.anchor}
             side={state.side ?? "top"}
@@ -274,6 +328,7 @@ export interface SharedTooltipTriggerProps {
   onFocus: (event: FocusEvent<HTMLElement>) => void;
   onBlur: (event: FocusEvent<HTMLElement>) => void;
   onPointerDown: (event: PointerEvent<HTMLElement>) => void;
+  onPointerMove?: (event: PointerEvent<HTMLElement>) => void;
 }
 
 /**
@@ -308,6 +363,7 @@ export function useSharedTooltip(
       if (event.pointerType === "touch" || !enabled) return;
       const trigger = event.currentTarget;
       anchorRef.current = trigger;
+      if (content.besidePointer) api.point(event.clientX);
       // Scrolling the timeline closes it, as it does a TooltipTrigger's.
       api.hover(trigger, content, () =>
         scrollTracker?.hover(trigger, api, () => api.dismiss(trigger)),
@@ -325,6 +381,9 @@ export function useSharedTooltip(
     },
     onBlur: (event) => api.hide(event.currentTarget),
     onPointerDown: (event) => api.dismiss(event.currentTarget),
+    ...(content.besidePointer
+      ? { onPointerMove: (event: PointerEvent<HTMLElement>) => api.point(event.clientX) }
+      : {}),
   };
 }
 
@@ -370,6 +429,7 @@ export function SharedTooltipTrigger({
   align,
   sideOffset,
   holdPositionOnExit = false,
+  besidePointer = false,
   variant,
   className,
   disabled = false,
@@ -381,6 +441,7 @@ export function SharedTooltipTrigger({
   align?: SharedTooltipContent["align"];
   sideOffset?: SharedTooltipContent["sideOffset"];
   holdPositionOnExit?: boolean;
+  besidePointer?: boolean;
   variant?: SharedTooltipContent["variant"];
   className?: SharedTooltipContent["className"];
   disabled?: boolean | undefined;
@@ -392,6 +453,7 @@ export function SharedTooltipTrigger({
       contentKey: label,
       side,
       holdPositionOnExit,
+      besidePointer,
       ...(align ? { align } : {}),
       ...(sideOffset === undefined ? {} : { sideOffset }),
       ...(variant ? { variant } : {}),
