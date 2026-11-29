@@ -14,7 +14,7 @@ import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
 import { usePortalContainer } from "./portal-container";
 
 // Base UI's default, restated because a padding object zeroes the sides it omits.
-const COLLISION_PADDING = 5;
+export const TOOLTIP_COLLISION_PADDING = 5;
 
 const TooltipProvider = TooltipPrimitive.Provider;
 
@@ -121,10 +121,10 @@ function TooltipPositioner(props: TooltipPrimitive.Positioner.Props) {
         holdPositionOnExit && "data-closed:delay-(--default-transition-duration)",
       )}
       collisionPadding={{
-        top: COLLISION_PADDING + titlebarHeight,
-        right: COLLISION_PADDING,
-        bottom: COLLISION_PADDING,
-        left: COLLISION_PADDING,
+        top: TOOLTIP_COLLISION_PADDING + titlebarHeight,
+        right: TOOLTIP_COLLISION_PADDING,
+        bottom: TOOLTIP_COLLISION_PADDING,
+        left: TOOLTIP_COLLISION_PADDING,
       }}
       data-slot="tooltip-positioner"
       {...props}
