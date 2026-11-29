@@ -32,7 +32,8 @@ export function SidebarFolderDrop(props: { children: ReactNode }) {
   const [isActive, setIsActive] = useState(false);
   const openLocalWorkspace = useOpenLocalWorkspace();
   const bridge = window.desktopBridge;
-  const setActive = (active: boolean) => setFileDragActive(setIsActive, active);
+  const setActive = (active: boolean, event: DragEvent) =>
+    setFileDragActive(setIsActive, active, event.currentTarget.ownerDocument.defaultView);
 
   const addFolders = async (folders: File[]) => {
     if (bridge === undefined) {
@@ -85,12 +86,12 @@ export function SidebarFolderDrop(props: { children: ReactNode }) {
   const onDragOver = (event: DragEvent) => {
     if (!isFileDrag(event)) return;
     if (event.defaultPrevented) {
-      setActive(false);
+      setActive(false, event);
       return;
     }
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
-    setActive(true);
+    setActive(true, event);
   };
 
   return (
@@ -101,13 +102,13 @@ export function SidebarFolderDrop(props: { children: ReactNode }) {
       onDragLeave={(event) => {
         if (!isFileDrag(event)) return;
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-        setActive(false);
+        setActive(false, event);
       }}
       onDrop={(event) => {
         if (!isFileDrag(event)) return;
         const claimedByRow = event.defaultPrevented;
         event.preventDefault();
-        setActive(false);
+        setActive(false, event);
         const { files, folders } = splitTransferredFiles(event.dataTransfer);
         if (folders.length > 0) void addFolders(folders);
         if (files.length > 0 && !claimedByRow) {
