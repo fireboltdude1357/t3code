@@ -1,0 +1,76 @@
+import { useSyncExternalStore } from "react";
+
+export type SidebarPopoutState =
+  | { readonly status: "docked" }
+  | { readonly status: "popped"; readonly window: Window; readonly root: HTMLElement };
+
+export const DOCKED: SidebarPopoutState = { status: "docked" };
+
+let state: SidebarPopoutState = DOCKED;
+/** Which window the latest right-click landed in, until its menu has opened. */
+type ContextMenuMark =
+  | { readonly window: "main" }
+  | { readonly window: "popout"; readonly document: Document };
+let contextMenuMark: ContextMenuMark | null = null;
+let contextMenuClearTimer: ReturnType<typeof setTimeout> | null = null;
+const listeners = new Set<() => void>();
+
+export function publishSidebarPopoutState(next: SidebarPopoutState): void {
+  state = next;
+  clearContextMenuMark();
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function getSidebarPopoutState(): SidebarPopoutState {
+  return state;
+}
+
+export function useSidebarPopoutState(): SidebarPopoutState {
+  return useSyncExternalStore(subscribe, getSidebarPopoutState, getSidebarPopoutState);
+}
+
+/** The popout's document while it has focus, for UI the app draws outside React. */
+export function focusedSidebarPopoutDocument(): Document | null {
+  if (state.status !== "popped") return null;
+  return state.window.document.hasFocus() ? state.window.document : null;
+}
+
+/** Where a dialog requested now should portal: the popout's root while it has focus. */
+export function focusedSidebarPopoutRoot(): HTMLElement | null {
+  return state.status === "popped" && focusedSidebarPopoutDocument() !== null ? state.root : null;
+}
+
+/** `root` while its popout is still open, so a dialog it started never draws into a closed window. */
+export function useOpenSidebarPopoutRoot(root: HTMLElement | null): HTMLElement | null {
+  const current = useSidebarPopoutState();
+  return current.status === "popped" && current.root === root ? root : null;
+}
+
+function clearContextMenuMark() {
+  if (contextMenuClearTimer !== null) clearTimeout(contextMenuClearTimer);
+  contextMenuClearTimer = null;
+  contextMenuMark = null;
+}
+
+/**
+ * Marks which window a right-click landed in, since a right-click does not move focus. Cleared on
+ * a task rather than a microtask: microtasks run between the event's listeners, before React's.
+ */
+export function markSidebarPopoutContextMenu(target: Document | "main"): void {
+  clearContextMenuMark();
+  contextMenuMark = target === "main" ? { window: "main" } : { window: "popout", document: target };
+  contextMenuClearTimer = setTimeout(clearContextMenuMark, 0);
+}
+
+/** The popout's document when a menu opening now belongs to it, else null for the main window. */
+export function sidebarPopoutMenuDocument(): Document | null {
+  if (contextMenuMark === null) return focusedSidebarPopoutDocument();
+  return contextMenuMark.window === "popout" ? contextMenuMark.document : null;
+}

@@ -14,6 +14,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
+import { isElement, isHTMLElement, isNode } from "~/lib/domRealm";
 import { cn } from "~/lib/utils";
 
 import { Tooltip, TooltipPopup, TooltipTrigger, useTooltipScrollTracker } from "./tooltip";
@@ -113,9 +114,9 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
   const findHoveredAncestor = (
     relatedTarget: EventTarget | null,
   ): [HTMLElement, HoveredTrigger] | null => {
-    let node: Node | null = relatedTarget instanceof Node ? relatedTarget : null;
+    let node: Node | null = isNode(relatedTarget) ? relatedTarget : null;
     while (node) {
-      if (node instanceof HTMLElement) {
+      if (isHTMLElement(node)) {
         const entry = hovered.current.get(node);
         if (entry) return [node, entry];
       }
@@ -255,7 +256,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
             onMouseEnter={() => api.holdOpen()}
             onMouseLeave={(event) => {
               const next = event.relatedTarget;
-              if (next instanceof Node && state.anchor.contains(next)) return;
+              if (isNode(next) && state.anchor.contains(next)) return;
               api.hide(state.anchor);
             }}
           >
@@ -316,7 +317,7 @@ export function useSharedTooltip(
     // Keyboard focus shows it at once, as Base UI does.
     onFocus: (event) => {
       // A wrapper's handler sees focus bubble from the control inside it, so check the focused element.
-      const focused = event.target instanceof Element ? event.target : event.currentTarget;
+      const focused = isElement(event.target) ? event.target : event.currentTarget;
       if (enabled && focused.matches(":focus-visible")) {
         anchorRef.current = event.currentTarget;
         api.show(event.currentTarget, content, true);
