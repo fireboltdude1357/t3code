@@ -24,6 +24,7 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 ## Sidebar layout and organization
 
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
+- **Pop out** (web/desktop): Click **Pop out sidebar** at the bottom of the sidebar, or run it from the command palette, to move the thread list into its own window, for example on a second monitor. Clicking a thread there opens it in the main window. Choose **Dock sidebar**, or close the window, to bring it back. The desktop app reopens it where you left it, except on Linux with Wayland, where the window manager places it. In a browser, allow pop-ups for the site first, and note that some shortcuts pressed in the popout act on the main tab.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu (on web and desktop, also from the pin button that appears when you hover or focus its card), or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`).
