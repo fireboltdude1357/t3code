@@ -1,4 +1,11 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  AppWindowIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  PanelLeftIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -43,6 +50,12 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import {
+  dockSidebar,
+  requestSidebarPopout,
+  useInSidebarPopout,
+  useSidebarPopoutAllowed,
+} from "./sidebarPopout";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -52,6 +65,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const gt = useGT();
+  // The popout is a narrow window of its own, so it never takes the small-screen header.
+  const inPopout = useInSidebarPopout();
   const backdropVariant = resolveSidebarStageBackdropVariant(
     stageLabel,
     environmentIdentificationMode,
@@ -65,22 +80,24 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     <div
       className={cn(
         "relative flex h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 pr-3",
-        isElectron && "drag-region",
+        isElectron && !inPopout && "drag-region",
       )}
     >
       {backdropVariant ? <SidebarStageBackdrop variant={backdropVariant} /> : null}
-      <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)+1px-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
-        <SidebarTrigger
-          variant={backdropVariant ? "media-navigation" : "ghost"}
-          className="relative top-auto translate-y-0"
-          aria-label={gt("Toggle main sidebar")}
-        />
-      </div>
+      {inPopout ? null : (
+        <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)+1px-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
+          <SidebarTrigger
+            variant={backdropVariant ? "media-navigation" : "ghost"}
+            className="relative top-auto translate-y-0"
+            aria-label={gt("Toggle main sidebar")}
+          />
+        </div>
+      )}
       <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
         <div className="flex shrink-0 items-center gap-1">
-          <SidebarBrand onBackdrop={backdropVariant !== null} />
+          <SidebarBrand onBackdrop={backdropVariant !== null} inPopout={inPopout} />
           {isElectron ? (
-            <div className="hidden items-center md:flex">
+            <div className={cn("items-center", inPopout ? "flex" : "hidden md:flex")}>
               <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
               <HistoryNavigationButton direction="forward" onBackdrop={backdropVariant !== null} />
             </div>
@@ -94,9 +111,35 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           </div>
         ) : null}
       </div>
+      {inPopout ? <DockSidebarButton onBackdrop={backdropVariant !== null} /> : null}
     </div>
   );
 });
+
+function DockSidebarButton({ onBackdrop }: { onBackdrop: boolean }) {
+  const gt = useGT();
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          aria-label={gt("Dock sidebar", {
+            $context: "verb, returns the popped-out sidebar to the main window",
+          })}
+          className={cn("relative z-10", onBackdrop && "top-auto translate-y-0")}
+          onClick={dockSidebar}
+          size="icon-sm"
+          variant={onBackdrop ? "media-navigation" : "ghost"}
+        />
+      }
+      label={gt("Dock sidebar", {
+        $context: "verb, returns the popped-out sidebar to the main window",
+      })}
+      side="bottom"
+    >
+      <PanelLeftIcon className="size-3.5" />
+    </SharedTooltipTrigger>
+  );
+}
 
 export function SidebarBrandWidthProbe({
   isElectron,
@@ -169,13 +212,16 @@ function HistoryNavigationButton({
   );
 }
 
-function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+function SidebarBrand({ onBackdrop, inPopout }: { onBackdrop: boolean; inPopout: boolean }) {
   const gt = useGT();
   return (
     <Link
       aria-label={gt("T3 Code home")}
       className={cn(
-        "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
+        "relative z-10 h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset",
+        inPopout
+          ? "ml-[var(--workspace-controls-left)] flex"
+          : "ml-[var(--workspace-titlebar-content-left)] hidden md:flex",
         onBackdrop ? "text-white" : "text-foreground",
       )}
       to="/"
@@ -235,6 +281,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   });
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
+  const inPopout = useInSidebarPopout();
+  const popoutAllowed = useSidebarPopoutAllowed();
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -305,6 +353,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt("Usage")}
             onClick={handleUsageClick}
           />
+          {inPopout || !popoutAllowed ? null : (
+            <SidebarUtilityItem
+              icon={<AppWindowIcon />}
+              label={gt("Pop out sidebar")}
+              onClick={requestSidebarPopout}
+            />
+          )}
         </>
       )}
       <SidebarThreadUndoNotice />

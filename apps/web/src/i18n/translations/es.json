@@ -13166,5 +13166,11 @@
   "4845d80ee1fe19a3": "Hasta que se resuelva",
   "8ecce321b138f497": "Durante 1 hora",
   "ade891d044b9530c": "Hasta mañana",
-  "c49a17fe2c9e1346": "Descartar aviso"
+  "c49a17fe2c9e1346": "Descartar aviso",
+  "b193f913259c9768": "Acoplar barra lateral",
+  "49378f71ed838087": "Acoplar barra lateral ({shortcut})",
+  "45bab7c513c77c65": "Separar barra lateral",
+  "2d894abf2368445b": "Mover la lista de hilos a su propia ventana",
+  "bd142599b907daca": "No se pudo separar la barra lateral",
+  "54737c2fcbe2a402": "Permite las ventanas emergentes para este sitio y vuelve a intentarlo."
 }
