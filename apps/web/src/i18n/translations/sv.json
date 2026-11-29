@@ -13173,5 +13173,11 @@
   "236911500e5aff7c": "Agenterna väntar hela tiden medan systemet frigör minne.",
   "81aafe06d7fede9a": "Där T3 Code sparar sina data och worktrees",
   "9429f8ff8866edac": "Processor",
-  "79a21371b8db96da": "Arbetet väntar på en ledig processor eller på disken, så agenterna går långsamt."
+  "79a21371b8db96da": "Arbetet väntar på en ledig processor eller på disken, så agenterna går långsamt.",
+  "b193f913259c9768": "Docka sidofältet",
+  "49378f71ed838087": "Docka sidofältet ({shortcut})",
+  "45bab7c513c77c65": "Lossa sidofältet",
+  "2d894abf2368445b": "Flytta trådlistan till ett eget fönster",
+  "bd142599b907daca": "Det gick inte att lossa sidofältet",
+  "54737c2fcbe2a402": "Tillåt popup-fönster för den här webbplatsen och försök sedan igen."
 }
