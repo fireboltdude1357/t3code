@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { dispatchCommandPalette, useCommandPaletteStore } from "../../commandPaletteStore";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { isTerminalFocused } from "../../lib/terminalFocus";
@@ -152,6 +153,21 @@ describe("sidebar popout", () => {
 
     document.body.dispatchEvent(rightClick());
     expect(sidebarPopoutMenuDocument()).toBeNull();
+  });
+
+  it("moves focus to the main window when the palette opens from the popout", () => {
+    using popout = popOut();
+    using _palette = {
+      [Symbol.dispose]: () => dispatchCommandPalette({ _tag: "SetOpen", open: false }),
+    };
+    vi.spyOn(popout.window.document, "hasFocus").mockReturnValue(true);
+    const focusMain = vi.spyOn(window, "focus");
+    using _focus = { [Symbol.dispose]: () => focusMain.mockRestore() };
+
+    dispatchCommandPalette({ _tag: "OpenAddProject" });
+
+    expect(useCommandPaletteStore.getState().open).toBe(true);
+    expect(focusMain).toHaveBeenCalledOnce();
   });
 
   it("clears modifiers held in the popout once it loses focus", () => {
