@@ -78,6 +78,10 @@ export const ContextMenuItemSchema: Schema.Codec<ContextMenuItemSchemaType> = Sc
 export const ContextMenuSource = Schema.Literals(["mouse", "keyboard"]);
 export type ContextMenuSource = typeof ContextMenuSource.Type;
 
+// The popout shares the main renderer's bridge, so its menus name the window they belong to.
+export const ContextMenuTarget = Schema.Literal("sidebar-popout");
+export type ContextMenuTarget = typeof ContextMenuTarget.Type;
+
 export type DesktopUpdateStatus =
   | "disabled"
   | "idle"
@@ -1113,6 +1117,10 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
   pcm: Schema.Uint8Array,
 });
 
+/** The `window.open` target name of the popped-out thread sidebar; desktop allows only this popup. */
+export const SIDEBAR_POPOUT_FRAME_NAME = "t3code-sidebar";
+export const SIDEBAR_POPOUT_MIN_SIZE = { width: 240, height: 320 } as const;
+
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
@@ -1211,6 +1219,7 @@ export interface DesktopBridge {
     items: readonly ContextMenuItem<T>[],
     position?: { x: number; y: number },
     source?: ContextMenuSource,
+    target?: ContextMenuTarget,
   ) => Promise<T | null>;
   receiveProviderAuthCallback: (authorizationUrl: string) => Promise<string>;
   cancelProviderAuthCallback: (authorizationUrl: string) => Promise<void>;
