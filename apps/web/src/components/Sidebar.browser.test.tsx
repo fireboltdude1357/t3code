@@ -752,7 +752,8 @@ function overflowingParts(card: HTMLElement) {
 describe("sidebar thread card layout", () => {
   const states = ["plain", "long", "linked", "working", "pinned"] as const;
   const RUNNING_TERMINALS = ["term-1"];
-  // Heights per thread state, in the order above, including the li's py-0.5.
+  // Heights per thread state at the default 16px interface size, in the order above, including
+  // the li's py-0.5.
   it.each([
     { name: "default", layout: {}, heights: [82, 82, 82, 82, 82] },
     {
@@ -950,15 +951,31 @@ describe("sidebar thread card layout", () => {
       heights: [40, 58, 58, 58, 58],
       environments: 2,
     },
+    {
+      name: "default layout, larger interface text",
+      layout: {},
+      heights: [82, 82, 82, 82, 82],
+      interfaceSize: 20,
+    },
+    {
+      name: "title wrapping, larger interface text",
+      layout: { middle: ["title:wrap"] },
+      heights: [82, 102, 82, 82, 82],
+      reserved: [82, 82, 82, 82, 82],
+      interfaceSize: 20,
+    },
   ])("$name: every card fits the height it reserves", async (row) => {
     const { layout, heights } = row;
     const environments = "environments" in row ? row.environments : 1;
+    const scale = ("interfaceSize" in row ? row.interfaceSize : 16) / 16;
     await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();
     const style = document.createElement("style");
     style.textContent = appCss;
     document.head.append(style);
     stack.defer(() => style.remove());
+    document.documentElement.style.fontSize = `${16 * scale}px`;
+    stack.defer(() => document.documentElement.style.removeProperty("font-size"));
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarRowLayout: layout });
@@ -1079,10 +1096,15 @@ describe("sidebar thread card layout", () => {
         `[data-thread-item$="thread-${state}"]`,
       )!;
       const card = item.querySelector<HTMLElement>("[data-testid=sidebar-row-card] > div")!;
-      const reserved = Number.parseFloat(item.style.containIntrinsicSize.replace("auto ", ""));
-      expect(Math.round(item.getBoundingClientRect().height), state).toBe(heights[index]);
-      expect(reserved + 4, `${state} reserved`).toBe(
-        ("reserved" in row ? row.reserved : heights)[index],
+      const itemStyle = getComputedStyle(item);
+      const reserved =
+        Number.parseFloat(itemStyle.containIntrinsicSize.replace("auto ", "")) +
+        Number.parseFloat(itemStyle.paddingTop) +
+        Number.parseFloat(itemStyle.paddingBottom);
+      expect(item.getBoundingClientRect().height, state).toBeCloseTo(heights[index]! * scale, 0);
+      expect(reserved, `${state} reserved`).toBeCloseTo(
+        ("reserved" in row ? row.reserved : heights)[index]! * scale,
+        0,
       );
       expect(overflowingParts(card), state).toEqual([]);
       if ("top" in layout && layout.top.at(-1) === "time") {
