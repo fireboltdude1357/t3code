@@ -13272,5 +13272,11 @@
   "c9df28d0ed60a48e": "No se pudo convertir en un hilo normal",
   "028a5f6cf861a4da": "Convertir en hilo normal",
   "ebf7cdb4da8f6c59": "No hay ningún proyecto disponible en esta máquina.",
-  "38785e57e9d383b9": "Añadir proyecto y mover"
+  "38785e57e9d383b9": "Añadir proyecto y mover",
+  "b193f913259c9768": "Acoplar barra lateral",
+  "49378f71ed838087": "Acoplar barra lateral ({shortcut})",
+  "45bab7c513c77c65": "Separar barra lateral",
+  "2d894abf2368445b": "Mover la lista de hilos a su propia ventana",
+  "bd142599b907daca": "No se pudo separar la barra lateral",
+  "54737c2fcbe2a402": "Permite las ventanas emergentes para este sitio y vuelve a intentarlo."
 }
