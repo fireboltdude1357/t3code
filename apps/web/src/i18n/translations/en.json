@@ -13290,5 +13290,11 @@
   "38785e57e9d383b9": "Add project and move",
   "47d674b1232b75b5": "{count, plural, =1 {Searched pull requests} other {Searched pull requests {count} times}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tried to search pull requests} other {Tried to search pull requests {count} times}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Searching pull requests} completed {Searched pull requests} failed {Failed to search pull requests} declined {Declined to search pull requests} stopped {Stopped searching pull requests} other {Searching pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Searching pull requests} completed {Searched pull requests} failed {Failed to search pull requests} declined {Declined to search pull requests} stopped {Stopped searching pull requests} other {Searching pull requests}}",
+  "b193f913259c9768": "Dock sidebar",
+  "49378f71ed838087": "Dock sidebar ({shortcut})",
+  "45bab7c513c77c65": "Pop out sidebar",
+  "2d894abf2368445b": "Move the thread list into its own window",
+  "bd142599b907daca": "Could not pop out the sidebar",
+  "54737c2fcbe2a402": "Allow pop-ups for this site, then try again."
 }
