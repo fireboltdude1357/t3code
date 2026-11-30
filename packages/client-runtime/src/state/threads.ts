@@ -527,6 +527,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       history: patch(current.history),
     }));
 
+  // A 404 can arrive before the thread exists, so a miss asks HTTP again while mounted.
+  let httpMisses = 0;
   const setDeleted = Effect.fn("EnvironmentThreadState.setDeleted")(function* () {
     yield* Ref.set(awaitingCompletion, false);
     yield* SubscriptionRef.set(state, {
@@ -675,6 +677,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     );
 
     if (result._tag === "delete") {
+      httpMisses = 0;
       yield* setDeleted();
       return;
     }
@@ -1105,11 +1108,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   let retriedWith: EnvironmentThreadShell | null = null;
 
   yield* markSynchronizing;
-  // A 404 can arrive before the thread exists, so a miss asks HTTP again while mounted.
-  let httpMisses = 0;
-  // An import can bring a deleted thread back under its id, so a deletion kept from an
-  // earlier mount asks the server once, over HTTP, before it parks.
-  let recheckDeletion = initialState.status === "deleted";
   let defectRetries = 0;
   const backOffAfterDefect = Effect.suspend(() => {
     const retryDelay = subscriptionRetryDelay(THREAD_SUBSCRIPTION_RETRY_DELAY, defectRetries);
@@ -1126,11 +1124,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       Effect.fn("EnvironmentThreadState.makeSubscribeInput")(function* (session) {
         yield* startAttempt;
         let current = yield* SubscriptionRef.get(state);
-        // A delete event already cleared this thread. Do not open the socket
-        // until the shell lists it.
-        if (current.status === "deleted" && httpMisses === 0 && !recheckDeletion) {
-          retriedWith = yield* awaitListed(retriedWith);
-        }
+        // Imports can restore a deleted thread under its id. Check once per attempt
+        // for an event-confirmed deletion, distinct from a cold open that got a 404.
+        const recheckDeletion = current.status === "deleted" && httpMisses === 0;
 
         const config = yield* Effect.option(session.initialConfig);
         yield* Ref.set(awaitingCompletion, true);
@@ -1167,7 +1163,6 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           switch (httpResult._tag) {
             case "present": {
               httpMisses = 0;
-              recheckDeletion = false;
               if (canLoadHistory && httpResult.history !== undefined) {
                 yield* Ref.set(acceptsBoundedSocketSnapshots, true);
               }
@@ -1197,8 +1192,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             }
             case "missing": {
               if (recheckDeletion) {
-                // Still deleted: the next attempt waits for the shell to list it.
-                recheckDeletion = false;
+                // Still deleted: ask again once the shell lists the thread.
+                retriedWith = yield* awaitListed(retriedWith);
                 yield* Queue.offer(resubscribes, undefined);
                 return yield* Effect.never;
               }
@@ -1219,8 +1214,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             }
             case "unavailable": {
               if (recheckDeletion) {
-                // Still deleted: the next attempt waits for the shell to list it.
-                recheckDeletion = false;
+                // Still deleted: ask again once the shell lists the thread.
+                retriedWith = yield* awaitListed(retriedWith);
                 yield* Queue.offer(resubscribes, undefined);
                 return yield* Effect.never;
               }
