@@ -28,6 +28,8 @@ export function ThreadHoverCardTrigger({
       side={side}
       align={align}
       sideOffset={sideOffset}
+      // A sidebar as wide as its window, as when popped out, leaves no room beside the row.
+      besidePointer
       variant="glass"
       className={HOVER_CARD_CLASS_NAME}
     />
