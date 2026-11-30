@@ -6,7 +6,10 @@ import {
   type CommandPaletteUiState,
   reduceCommandPaletteUiState,
 } from "./components/CommandPalette.logic";
-import { focusedSidebarPopoutDocument } from "./components/sidebar/sidebarPopoutState";
+import {
+  focusMainWindow,
+  focusedSidebarPopoutDocument,
+} from "./components/sidebar/sidebarPopoutState";
 import { getWorkspaceFocusRequestVersion } from "./lib/workspaceFocus";
 
 const INITIAL_STATE: CommandPaletteUiState = {
@@ -31,7 +34,7 @@ export function dispatchCommandPalette(action: CommandPaletteUiAction): void {
       focusRequest: getWorkspaceFocusRequestVersion(),
     };
     // The palette draws in the main window, so typing must go there.
-    if (focusedSidebarPopoutDocument() !== null) window.focus();
+    if (focusedSidebarPopoutDocument() !== null) focusMainWindow();
   }
   useCommandPaletteStore.setState(next, true);
 }

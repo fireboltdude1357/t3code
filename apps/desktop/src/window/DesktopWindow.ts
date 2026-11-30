@@ -138,6 +138,8 @@ export class DesktopWindow extends Context.Service<
     readonly ensureMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
     readonly revealOrCreateMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
     readonly activate: Effect.Effect<void, DesktopWindowError>;
+    /** On app activation, focuses the main window instead of a sidebar popout that had focus. */
+    readonly focusMainOverSidebarPopout: Effect.Effect<void, DesktopWindowError>;
     readonly createMainIfBackendReady: Effect.Effect<void, DesktopWindowError>;
     readonly showConnectingSplash: Effect.Effect<void>;
     readonly handleBackendReady: (httpBaseUrl: URL) => Effect.Effect<void, DesktopWindowError>;
@@ -249,6 +251,23 @@ function centeredOnPrimaryDisplay(bounds: DisplayBounds): DisplayBounds {
     width,
     height,
   };
+}
+
+function readCursorPointOrNull(): Electron.Point | null {
+  try {
+    return Electron.screen.getCursorScreenPoint();
+  } catch {
+    return null;
+  }
+}
+
+function containsPoint(bounds: DisplayBounds, point: Electron.Point): boolean {
+  return (
+    point.x >= bounds.x &&
+    point.x < bounds.x + bounds.width &&
+    point.y >= bounds.y &&
+    point.y < bounds.y + bounds.height
+  );
 }
 
 function readDisplayBoundsOrEmpty(): readonly DisplayBounds[] {
@@ -1390,6 +1409,26 @@ export const make = Effect.gen(function* () {
       }
       yield* createMainIfBackendReady;
     }).pipe(Effect.withSpan("desktop.window.activate")),
+    focusMainOverSidebarPopout: Effect.gen(function* () {
+      if (yield* Ref.get(desktopState.quitting)) return;
+      const main = yield* currentMainWindow;
+      if (Option.isNone(main) || main.value.isFocused()) return;
+      const popout = liveSidebarPopout(main.value);
+      if (popout === null || pendingMainReveals.has(main.value)) return;
+      // Only the popout hands focus back; another window, such as a preview login popup, keeps it.
+      const focused = Electron.BrowserWindow.getFocusedWindow();
+      if (focused !== null && focused !== popout) return;
+      // A click where the windows overlap was aimed at the popout, and raising main would cover it.
+      const cursor = readCursorPointOrNull();
+      if (
+        cursor !== null &&
+        containsPoint(popout.getBounds(), cursor) &&
+        containsPoint(main.value.getBounds(), cursor)
+      ) {
+        return;
+      }
+      yield* electronWindow.reveal(main.value);
+    }).pipe(Effect.withSpan("desktop.window.focusMainOverSidebarPopout")),
     createMainIfBackendReady,
     showConnectingSplash,
     handleBackendReady: Effect.fn("desktop.window.handleBackendReady")(function* (httpBaseUrl) {
