@@ -42,7 +42,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
-import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import { MainWindowUtilityBar, SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { SidebarPopoutPortal, useRestoredSidebarPopout } from "./sidebar/SidebarPopoutPortal";
 import { dockSidebar, onSidebarDocked } from "./sidebar/sidebarPopout";
 import { getSidebarPopoutState } from "./sidebar/sidebarPopoutState";
@@ -547,12 +547,15 @@ export function AppSidebarLayout({
           </>
         ) : null}
         {popout.status === "popped" ? (
-          <SidebarPopoutPortal
-            popout={popout}
-            routeReveal={sidebarRouteReveal}
-            panelAnimationDurationMs={panelAnimationDurationMs}
-            panelAnimationsActive={routePanelAnimationsActive}
-          />
+          <>
+            <SidebarPopoutPortal
+              popout={popout}
+              routeReveal={sidebarRouteReveal}
+              panelAnimationDurationMs={panelAnimationDurationMs}
+              panelAnimationsActive={routePanelAnimationsActive}
+            />
+            <MainWindowUtilityBar />
+          </>
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
