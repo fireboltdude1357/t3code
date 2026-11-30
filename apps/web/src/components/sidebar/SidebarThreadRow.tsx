@@ -1689,7 +1689,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const titleLineItems = renderLine("middle", tokensFor("middle"));
   // Matches the rendered height so content-visibility reserves the right space before a row paints.
   // A growing title is hinted at one line: a card that has not painted yet can be one line short.
-  // Summed in pixels at a 16px root and set in rem, so the card grows with the interface text size.
+  // Summed in px at the 16px default, then set in rem so the card grows with the interface font
+  // size like its contents do.
   const cardHeight = `${
     (16 +
       20 +
