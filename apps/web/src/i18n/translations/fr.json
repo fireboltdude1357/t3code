@@ -13277,5 +13277,11 @@
   "c9df28d0ed60a48e": "Impossible d’en faire un fil normal",
   "028a5f6cf861a4da": "En faire un fil normal",
   "ebf7cdb4da8f6c59": "Aucun projet n’est disponible sur cette machine.",
-  "38785e57e9d383b9": "Ajouter le projet et déplacer"
+  "38785e57e9d383b9": "Ajouter le projet et déplacer",
+  "b193f913259c9768": "Ancrer la barre latérale",
+  "49378f71ed838087": "Ancrer la barre latérale ({shortcut})",
+  "45bab7c513c77c65": "Détacher la barre latérale",
+  "2d894abf2368445b": "Déplacer la liste des conversations dans sa propre fenêtre",
+  "bd142599b907daca": "Impossible de détacher la barre latérale",
+  "54737c2fcbe2a402": "Autorisez les fenêtres pop-up pour ce site, puis réessayez."
 }
