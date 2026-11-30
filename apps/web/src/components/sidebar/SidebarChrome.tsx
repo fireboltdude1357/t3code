@@ -271,7 +271,15 @@ function SidebarUtilityItem({
   );
 }
 
-const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+/**
+ * The docked sidebar's footer row. While the sidebar is popped out, the main window keeps the
+ * app-level buttons and the popout window keeps only the sidebar's own undo notice.
+ */
+const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
+  placement,
+}: {
+  placement: "sidebar" | "popout-window" | "main-window";
+}) {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
@@ -281,7 +289,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   });
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
-  const inPopout = useInSidebarPopout();
   const popoutAllowed = useSidebarPopoutAllowed();
   const closeMobileSidebar = () => {
     if (isMobile) {
@@ -316,8 +323,18 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigateToMainApp();
   };
 
+  if (placement === "popout-window") {
+    return (
+      <SidebarMenu className="flex-row items-center">
+        <SidebarThreadUndoNotice />
+      </SidebarMenu>
+    );
+  }
+
   return (
-    <SidebarMenu className="flex-row items-center">
+    <SidebarMenu
+      className={placement === "main-window" ? "flex-col items-center" : "flex-row items-center"}
+    >
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
           <SidebarMenuButton onClick={handleBackClick}>
@@ -353,7 +370,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt("Usage")}
             onClick={handleUsageClick}
           />
-          {inPopout || !popoutAllowed ? null : (
+          {placement === "main-window" || !popoutAllowed ? null : (
             <SidebarUtilityItem
               icon={<AppWindowIcon />}
               label={gt("Pop out sidebar")}
@@ -362,19 +379,36 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           )}
         </>
       )}
-      <SidebarThreadUndoNotice />
+      {placement === "sidebar" ? <SidebarThreadUndoNotice /> : null}
       <SidebarUpdatePill />
     </SidebarMenu>
   );
 });
 
 export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
+  const inPopout = useInSidebarPopout();
   return (
     <SidebarFooter>
       <SidebarHostPressureWarning />
       <SidebarProviderUpdatePill />
       <SidebarUpdateArchitectureWarning />
-      <SidebarUtilityMenu />
+      <SidebarUtilityMenu placement={inPopout ? "popout-window" : "sidebar"} />
     </SidebarFooter>
+  );
+});
+
+/**
+ * The sidebar footer's app-level buttons, at the bottom of a narrow rail on the main window's left
+ * while the sidebar is popped out. Beside the content rather than over it, the rail never covers
+ * the composer or the terminal drawer, and they never cover it.
+ */
+export const MainWindowUtilityBar = memo(function MainWindowUtilityBar() {
+  return (
+    <div
+      data-main-window-utility-bar=""
+      className="flex shrink-0 flex-col justify-end self-stretch bg-background p-1.5"
+    >
+      <SidebarUtilityMenu placement="main-window" />
+    </div>
   );
 });

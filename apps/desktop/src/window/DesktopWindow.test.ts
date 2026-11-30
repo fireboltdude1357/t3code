@@ -25,7 +25,11 @@ vi.mock("electron", async (importOriginal) => ({
       setUserAgent: vi.fn(),
     })),
   },
+  BrowserWindow: {
+    getFocusedWindow: vi.fn((): unknown => null),
+  },
   screen: {
+    getCursorScreenPoint: vi.fn(() => ({ x: 5000, y: 5000 })),
     getAllDisplays: vi.fn(() => [
       {
         bounds: { x: 0, y: 0, width: 1920, height: 1080 },
@@ -124,6 +128,7 @@ function makeFakeBrowserWindow() {
     close: vi.fn(),
     destroy: vi.fn(),
     focus: vi.fn(),
+    isFocused: vi.fn(() => false),
     getBounds: vi.fn(() => ({ x: 0, y: 0, width: 1100, height: 780 })),
     getNormalBounds: vi.fn(() => ({ x: 0, y: 0, width: 1100, height: 780 })),
     isDestroyed: vi.fn(() => false),
@@ -1976,6 +1981,51 @@ describe("DesktopWindow", () => {
         if (!closed) return yield* Effect.die("popout closed listener was not registered");
         closed();
         assert.isTrue(throttling());
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("focuses the main window over a sidebar popout when the app activates", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const popout = makeFakeBrowserWindow();
+      const revealed: Electron.BrowserWindow[] = [];
+      const layer = layerTest({
+        window: main.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        onReveal: (window) => revealed.push(window),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        main.windowListeners.get("ready-to-show")?.();
+        yield* Effect.yieldNow;
+        revealed.length = 0;
+
+        yield* desktopWindow.focusMainOverSidebarPopout;
+        assert.deepEqual(revealed, [], "no popout: macOS keeps its own choice");
+
+        createSidebarPopout(main, popout);
+        vi.mocked(main.window.isFocused).mockReturnValue(true);
+        yield* desktopWindow.focusMainOverSidebarPopout;
+        assert.deepEqual(revealed, [], "main already focused");
+
+        vi.mocked(main.window.isFocused).mockReturnValue(false);
+        const focusedWindow = vi.mocked(Electron.BrowserWindow.getFocusedWindow);
+        focusedWindow.mockReturnValueOnce({} as Electron.BrowserWindow);
+        yield* desktopWindow.focusMainOverSidebarPopout;
+        assert.deepEqual(revealed, [], "another popup keeps focus");
+
+        const cursor = vi.mocked(Electron.screen.getCursorScreenPoint);
+        cursor.mockReturnValueOnce({ x: 10, y: 10 });
+        yield* desktopWindow.focusMainOverSidebarPopout;
+        assert.deepEqual(revealed, [], "a click where the windows overlap stays in the popout");
+
+        focusedWindow.mockReturnValueOnce(popout.window);
+        yield* desktopWindow.focusMainOverSidebarPopout;
+        assert.deepEqual(revealed, [main.window]);
       }).pipe(Effect.provide(layer));
     }),
   );

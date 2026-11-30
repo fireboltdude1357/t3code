@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { isForwardingKey } from "../../lib/forwardedKeyScope";
+
 export type SidebarPopoutState =
   | { readonly status: "docked" }
   | { readonly status: "popped"; readonly window: Window; readonly root: HTMLElement };
@@ -42,8 +44,21 @@ export function focusedSidebarPopoutDocument(): Document | null {
   return state.window.document.hasFocus() ? state.window.document : null;
 }
 
-/** Where a dialog requested now should portal: the popout's root while it has focus. */
+/**
+ * Gives the main window keyboard focus. In the desktop app only the main process can move focus
+ * between windows; a renderer `window.focus()` leaves the popout window focused.
+ */
+export function focusMainWindow(): void {
+  if (window.desktopBridge) void window.desktopBridge.revealWindow().catch(() => undefined);
+  else window.focus();
+}
+
+/**
+ * Where a dialog requested now should portal: the popout's root while it has focus. A shortcut
+ * forwarded from the popout acts on the main window, which takes focus right after.
+ */
 export function focusedSidebarPopoutRoot(): HTMLElement | null {
+  if (isForwardingKey()) return null;
   return state.status === "popped" && focusedSidebarPopoutDocument() !== null ? state.root : null;
 }
 
