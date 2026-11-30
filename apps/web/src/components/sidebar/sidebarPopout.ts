@@ -286,7 +286,8 @@ export function popOutSidebar(): boolean {
   };
   const focusMainOnContextMenu = () => {
     markSidebarPopoutContextMenu("main");
-    focusMainWindow();
+    // Plain focus: a right-click on the main window in the background must not activate the app.
+    window.focus();
   };
   popout.addEventListener("resize", onResize);
   popout.addEventListener("blur", onPopoutBlur);

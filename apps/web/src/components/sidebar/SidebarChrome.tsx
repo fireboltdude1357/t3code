@@ -333,10 +333,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
 
   return (
     <SidebarMenu
-      className={
-        // A column fits the 48px side margin the composer keeps at its widest.
-        placement === "main-window" ? "flex-col items-center" : "flex-row items-center"
-      }
+      className={placement === "main-window" ? "flex-col items-center" : "flex-row items-center"}
     >
       {isOnUtilityPage ? (
         <SidebarMenuItem className="min-w-0 flex-1">
@@ -400,10 +397,17 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
   );
 });
 
-/** The sidebar footer's app-level buttons, in the main window's bottom-left while popped out. */
+/**
+ * The sidebar footer's app-level buttons, at the bottom of a narrow rail on the main window's left
+ * while the sidebar is popped out. Beside the content rather than over it, the rail never covers
+ * the composer or the terminal drawer, and they never cover it.
+ */
 export const MainWindowUtilityBar = memo(function MainWindowUtilityBar() {
   return (
-    <div data-main-window-utility-bar="" className="fixed bottom-0 left-0 z-20 flex w-max p-1.5">
+    <div
+      data-main-window-utility-bar=""
+      className="flex shrink-0 flex-col justify-end self-stretch bg-background p-1.5"
+    >
       <SidebarUtilityMenu placement="main-window" />
     </div>
   );

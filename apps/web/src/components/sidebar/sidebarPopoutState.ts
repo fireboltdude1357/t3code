@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { isForwardingKey } from "../../lib/forwardedKeyScope";
+
 export type SidebarPopoutState =
   | { readonly status: "docked" }
   | { readonly status: "popped"; readonly window: Window; readonly root: HTMLElement };
@@ -51,8 +53,12 @@ export function focusMainWindow(): void {
   else window.focus();
 }
 
-/** Where a dialog requested now should portal: the popout's root while it has focus. */
+/**
+ * Where a dialog requested now should portal: the popout's root while it has focus. A shortcut
+ * forwarded from the popout acts on the main window, which takes focus right after.
+ */
 export function focusedSidebarPopoutRoot(): HTMLElement | null {
+  if (isForwardingKey()) return null;
   return state.status === "popped" && focusedSidebarPopoutDocument() !== null ? state.root : null;
 }
 

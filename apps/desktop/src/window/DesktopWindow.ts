@@ -253,6 +253,23 @@ function centeredOnPrimaryDisplay(bounds: DisplayBounds): DisplayBounds {
   };
 }
 
+function readCursorPointOrNull(): Electron.Point | null {
+  try {
+    return Electron.screen.getCursorScreenPoint();
+  } catch {
+    return null;
+  }
+}
+
+function containsPoint(bounds: DisplayBounds, point: Electron.Point): boolean {
+  return (
+    point.x >= bounds.x &&
+    point.x < bounds.x + bounds.width &&
+    point.y >= bounds.y &&
+    point.y < bounds.y + bounds.height
+  );
+}
+
 function readDisplayBoundsOrEmpty(): readonly DisplayBounds[] {
   try {
     return Electron.screen.getAllDisplays().map((display) => display.bounds);
@@ -1396,7 +1413,20 @@ export const make = Effect.gen(function* () {
       if (yield* Ref.get(desktopState.quitting)) return;
       const main = yield* currentMainWindow;
       if (Option.isNone(main) || main.value.isFocused()) return;
-      if (liveSidebarPopout(main.value) === null || pendingMainReveals.has(main.value)) return;
+      const popout = liveSidebarPopout(main.value);
+      if (popout === null || pendingMainReveals.has(main.value)) return;
+      // Only the popout hands focus back; another window, such as a preview login popup, keeps it.
+      const focused = Electron.BrowserWindow.getFocusedWindow();
+      if (focused !== null && focused !== popout) return;
+      // A click where the windows overlap was aimed at the popout, and raising main would cover it.
+      const cursor = readCursorPointOrNull();
+      if (
+        cursor !== null &&
+        containsPoint(popout.getBounds(), cursor) &&
+        containsPoint(main.value.getBounds(), cursor)
+      ) {
+        return;
+      }
       yield* electronWindow.reveal(main.value);
     }).pipe(Effect.withSpan("desktop.window.focusMainOverSidebarPopout")),
     createMainIfBackendReady,

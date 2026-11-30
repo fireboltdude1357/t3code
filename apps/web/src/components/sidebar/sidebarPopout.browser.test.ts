@@ -15,7 +15,12 @@ import {
   retainSidebarPopoutHost,
   wasSidebarPoppedOut,
 } from "./sidebarPopout";
-import { getSidebarPopoutState, sidebarPopoutMenuDocument } from "./sidebarPopoutState";
+import {
+  focusedSidebarPopoutRoot,
+  getSidebarPopoutState,
+  sidebarPopoutMenuDocument,
+} from "./sidebarPopoutState";
+import { dispatchForwardedKey } from "../../lib/forwardedKeyScope";
 
 const mutationsDelivered = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
@@ -208,6 +213,19 @@ describe("sidebar popout", () => {
 
     expect(received).toEqual(["k"]);
     expect(shortcut.defaultPrevented).toBe(true);
+  });
+
+  it("opens a dialog from a forwarded shortcut in the main window", () => {
+    using popout = popOut();
+    vi.spyOn(popout.window.document, "hasFocus").mockReturnValue(true);
+    let forwardedRoot: HTMLElement | null | undefined;
+
+    dispatchForwardedKey(() => {
+      forwardedRoot = focusedSidebarPopoutRoot();
+    });
+
+    expect(forwardedRoot).toBeNull();
+    expect(focusedSidebarPopoutRoot()).toBe(popout.root);
   });
 
   it("has the desktop app focus the main window after a shortcut it handled", () => {

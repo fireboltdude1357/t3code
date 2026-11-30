@@ -25,7 +25,11 @@ vi.mock("electron", async (importOriginal) => ({
       setUserAgent: vi.fn(),
     })),
   },
+  BrowserWindow: {
+    getFocusedWindow: vi.fn((): unknown => null),
+  },
   screen: {
+    getCursorScreenPoint: vi.fn(() => ({ x: 5000, y: 5000 })),
     getAllDisplays: vi.fn(() => [
       {
         bounds: { x: 0, y: 0, width: 1920, height: 1080 },
@@ -2009,6 +2013,17 @@ describe("DesktopWindow", () => {
         assert.deepEqual(revealed, [], "main already focused");
 
         vi.mocked(main.window.isFocused).mockReturnValue(false);
+        const focusedWindow = vi.mocked(Electron.BrowserWindow.getFocusedWindow);
+        focusedWindow.mockReturnValueOnce({} as Electron.BrowserWindow);
+        yield* desktopWindow.focusMainOverSidebarPopout;
+        assert.deepEqual(revealed, [], "another popup keeps focus");
+
+        const cursor = vi.mocked(Electron.screen.getCursorScreenPoint);
+        cursor.mockReturnValueOnce({ x: 10, y: 10 });
+        yield* desktopWindow.focusMainOverSidebarPopout;
+        assert.deepEqual(revealed, [], "a click where the windows overlap stays in the popout");
+
+        focusedWindow.mockReturnValueOnce(popout.window);
         yield* desktopWindow.focusMainOverSidebarPopout;
         assert.deepEqual(revealed, [main.window]);
       }).pipe(Effect.provide(layer));
