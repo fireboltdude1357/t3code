@@ -13286,5 +13286,11 @@
   "c9df28d0ed60a48e": "Det gick inte att göra den till en vanlig tråd",
   "028a5f6cf861a4da": "Gör till vanlig tråd",
   "ebf7cdb4da8f6c59": "Det finns inget tillgängligt projekt på den här maskinen.",
-  "38785e57e9d383b9": "Lägg till projekt och flytta"
+  "38785e57e9d383b9": "Lägg till projekt och flytta",
+  "b193f913259c9768": "Docka sidofältet",
+  "49378f71ed838087": "Docka sidofältet ({shortcut})",
+  "45bab7c513c77c65": "Lossa sidofältet",
+  "2d894abf2368445b": "Flytta trådlistan till ett eget fönster",
+  "bd142599b907daca": "Det gick inte att lossa sidofältet",
+  "54737c2fcbe2a402": "Tillåt popup-fönster för den här webbplatsen och försök sedan igen."
 }

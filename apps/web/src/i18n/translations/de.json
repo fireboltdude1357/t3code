@@ -13279,5 +13279,11 @@
   "c9df28d0ed60a48e": "Der Thread konnte nicht zu einem normalen Thread gemacht werden",
   "028a5f6cf861a4da": "Zu normalem Thread machen",
   "ebf7cdb4da8f6c59": "Auf diesem Rechner ist kein Projekt verfügbar.",
-  "38785e57e9d383b9": "Projekt hinzufügen und verschieben"
+  "38785e57e9d383b9": "Projekt hinzufügen und verschieben",
+  "b193f913259c9768": "Seitenleiste andocken",
+  "49378f71ed838087": "Seitenleiste andocken ({shortcut})",
+  "45bab7c513c77c65": "Seitenleiste abdocken",
+  "2d894abf2368445b": "Die Thread-Liste in ein eigenes Fenster verschieben",
+  "bd142599b907daca": "Seitenleiste konnte nicht abgedockt werden",
+  "54737c2fcbe2a402": "Erlaube Pop-ups für diese Website und versuche es dann erneut."
 }
