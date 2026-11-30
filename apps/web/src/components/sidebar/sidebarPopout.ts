@@ -26,6 +26,7 @@ import {
 } from "./sidebarPopout.logic";
 import {
   DOCKED,
+  focusMainWindow,
   getSidebarPopoutState,
   markSidebarPopoutContextMenu,
   publishSidebarPopoutState,
@@ -205,7 +206,7 @@ function forwardUnhandledKeys(popout: Window): () => void {
     if (!forwarded.defaultPrevented) return;
     event.preventDefault();
     // The shortcut acted on the main window, such as opening the command palette.
-    if (event.type === "keydown") window.focus();
+    if (event.type === "keydown") focusMainWindow();
   };
   popout.addEventListener("keydown", forward);
   popout.addEventListener("keyup", forward);
@@ -285,7 +286,7 @@ export function popOutSidebar(): boolean {
   };
   const focusMainOnContextMenu = () => {
     markSidebarPopoutContextMenu("main");
-    window.focus();
+    focusMainWindow();
   };
   popout.addEventListener("resize", onResize);
   popout.addEventListener("blur", onPopoutBlur);

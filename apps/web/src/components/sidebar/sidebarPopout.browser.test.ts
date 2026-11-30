@@ -1,3 +1,4 @@
+import type { DesktopBridge } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { dispatchCommandPalette, useCommandPaletteStore } from "../../commandPaletteStore";
@@ -207,6 +208,40 @@ describe("sidebar popout", () => {
 
     expect(received).toEqual(["k"]);
     expect(shortcut.defaultPrevented).toBe(true);
+  });
+
+  it("has the desktop app focus the main window after a shortcut it handled", () => {
+    using popout = popOut();
+    const revealWindow = vi.fn(() => Promise.resolve());
+    const focusMain = vi.spyOn(window, "focus");
+    window.desktopBridge = { revealWindow } as unknown as DesktopBridge;
+    using _desktop = {
+      [Symbol.dispose]: () => {
+        delete window.desktopBridge;
+        focusMain.mockRestore();
+      },
+    };
+    const handle = (event: KeyboardEvent) => {
+      if (event.key === "o") event.preventDefault();
+    };
+    window.addEventListener("keydown", handle);
+    using _listener = { [Symbol.dispose]: () => window.removeEventListener("keydown", handle) };
+
+    const press = (key: string) =>
+      popout.window.document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key,
+          metaKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    press("y");
+    expect(revealWindow, "the main window ignored the shortcut").not.toHaveBeenCalled();
+    press("o");
+    expect(revealWindow).toHaveBeenCalledOnce();
+    expect(focusMain).not.toHaveBeenCalled();
   });
 
   it("does not let a forwarded shortcut read the main window's stale focus", () => {

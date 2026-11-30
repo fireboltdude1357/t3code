@@ -42,6 +42,15 @@ export function focusedSidebarPopoutDocument(): Document | null {
   return state.window.document.hasFocus() ? state.window.document : null;
 }
 
+/**
+ * Gives the main window keyboard focus. In the desktop app only the main process can move focus
+ * between windows; a renderer `window.focus()` leaves the popout window focused.
+ */
+export function focusMainWindow(): void {
+  if (window.desktopBridge) void window.desktopBridge.revealWindow().catch(() => undefined);
+  else window.focus();
+}
+
 /** Where a dialog requested now should portal: the popout's root while it has focus. */
 export function focusedSidebarPopoutRoot(): HTMLElement | null {
   return state.status === "popped" && focusedSidebarPopoutDocument() !== null ? state.root : null;

@@ -138,6 +138,8 @@ export class DesktopWindow extends Context.Service<
     readonly ensureMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
     readonly revealOrCreateMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
     readonly activate: Effect.Effect<void, DesktopWindowError>;
+    /** On app activation, focuses the main window instead of a sidebar popout that had focus. */
+    readonly focusMainOverSidebarPopout: Effect.Effect<void, DesktopWindowError>;
     readonly createMainIfBackendReady: Effect.Effect<void, DesktopWindowError>;
     readonly showConnectingSplash: Effect.Effect<void>;
     readonly handleBackendReady: (httpBaseUrl: URL) => Effect.Effect<void, DesktopWindowError>;
@@ -1390,6 +1392,13 @@ export const make = Effect.gen(function* () {
       }
       yield* createMainIfBackendReady;
     }).pipe(Effect.withSpan("desktop.window.activate")),
+    focusMainOverSidebarPopout: Effect.gen(function* () {
+      if (yield* Ref.get(desktopState.quitting)) return;
+      const main = yield* currentMainWindow;
+      if (Option.isNone(main) || main.value.isFocused()) return;
+      if (liveSidebarPopout(main.value) === null || pendingMainReveals.has(main.value)) return;
+      yield* electronWindow.reveal(main.value);
+    }).pipe(Effect.withSpan("desktop.window.focusMainOverSidebarPopout")),
     createMainIfBackendReady,
     showConnectingSplash,
     handleBackendReady: Effect.fn("desktop.window.handleBackendReady")(function* (httpBaseUrl) {
