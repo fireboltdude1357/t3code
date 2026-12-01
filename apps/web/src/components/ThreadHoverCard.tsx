@@ -1,9 +1,37 @@
 import type { ComponentProps, ReactNode } from "react";
-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { SharedTooltipTrigger, type SharedTooltipPlacement } from "./ui/shared-tooltip";
 import { TooltipPopup } from "./ui/tooltip";
 import { cn } from "~/lib/utils";
 
 const HOVER_CARD_CLASS_NAME = "max-w-80 text-left whitespace-normal";
+// `max-w-80`, in rem so it follows the interface text size.
+const CARD_MAX_WIDTH_REM = 20;
+// The tooltip's collision padding.
+const EDGE_PADDING_PX = 5;
+
+/**
+ * A row with no room beside it for the card, as in the popped-out sidebar, gets it across its full
+ * width directly below, or above for a row in the window's lower half.
+ */
+function placeBelowWithoutRoom(
+  trigger: HTMLElement,
+  sideOffset: number,
+): SharedTooltipPlacement | null {
+  const view = trigger.ownerDocument.defaultView;
+  if (!view) return null;
+  const rem = Number.parseFloat(
+    view.getComputedStyle(trigger.ownerDocument.documentElement).fontSize,
+  );
+  const needed = CARD_MAX_WIDTH_REM * rem + sideOffset + EDGE_PADDING_PX;
+  const row = trigger.getBoundingClientRect();
+  if (view.innerWidth - row.right >= needed) return null;
+  return {
+    side: row.top + row.height / 2 > view.innerHeight / 2 ? "top" : "bottom",
+    align: "start",
+    overTriggers: true,
+    className: "w-(--anchor-width) max-w-none",
+  };
+}
 
 export function ThreadHoverCardPopup({ className, ...props }: ComponentProps<typeof TooltipPopup>) {
   return (
@@ -28,8 +56,7 @@ export function ThreadHoverCardTrigger({
       side={side}
       align={align}
       sideOffset={sideOffset}
-      // A sidebar as wide as its window, as when popped out, leaves no room beside the row.
-      besidePointer
+      place={(trigger) => placeBelowWithoutRoom(trigger, sideOffset)}
       variant="glass"
       className={HOVER_CARD_CLASS_NAME}
     />
@@ -46,7 +73,7 @@ export function ThreadHoverCard({
   footer?: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 max-w-80 flex-col gap-2 px-1 py-2">
+    <div className="flex min-w-0 flex-col gap-2 px-1 py-2">
       <div className="min-w-0 truncate text-xs leading-tight font-medium text-foreground">
         {title}
       </div>

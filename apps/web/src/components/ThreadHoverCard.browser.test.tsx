@@ -1,0 +1,104 @@
+import { expect, it } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { render } from "../../test/render";
+import { ThreadHoverCardTrigger } from "./ThreadHoverCard";
+import { SharedTooltipProvider } from "./ui/shared-tooltip";
+
+function Rows({ className, rowClassName }: { className: string; rowClassName: string }) {
+  return (
+    <SharedTooltipProvider>
+      <div className={className}>
+        {["First", "Second", "Third"].map((name) => (
+          <ThreadHoverCardTrigger
+            key={name}
+            card={
+              <div className="h-24 w-56">
+                <div>{name} details</div>
+              </div>
+            }
+            render={<button type="button" className={`block h-10 shrink-0 ${rowClassName}`} />}
+          >
+            {name}
+          </ThreadHoverCardTrigger>
+        ))}
+      </div>
+    </SharedTooltipProvider>
+  );
+}
+
+// Wide enough for a card beside a narrow row.
+async function useViewport() {
+  const previous = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(800, 600);
+  return { [Symbol.asyncDispose]: () => page.viewport(previous.width, previous.height) };
+}
+
+const box = (element: Element) => element.getBoundingClientRect();
+const card = (name: string) =>
+  page.getByText(`${name} details`).element().closest("[data-slot=tooltip-popup]")!;
+
+it("opens beside a row with room for the card", async () => {
+  await using _viewport = await useViewport();
+  await using screen = await render(<Rows className="py-20" rowClassName="w-40" />);
+  const row = screen.getByRole("button", { name: "First" });
+  await userEvent.hover(row);
+  await expect.element(page.getByText("First details")).toBeVisible();
+  await expect
+    .poll(() => box(card("First")).left - box(row.element()).right)
+    .toBeGreaterThanOrEqual(0);
+  expect(box(card("First")).left - box(row.element()).right).toBeLessThan(12);
+});
+
+it("opens below a row with no room beside it, across the row's width", async () => {
+  await using _viewport = await useViewport();
+  await using screen = await render(<Rows className="px-2 py-20" rowClassName="w-full" />);
+  const first = screen.getByRole("button", { name: "First" });
+  await userEvent.hover(first);
+  await expect.element(page.getByText("First details")).toBeVisible();
+  const rowBox = box(first.element());
+  await expect.poll(() => box(card("First")).top).toBeGreaterThanOrEqual(rowBox.bottom);
+  const cardBox = box(card("First"));
+  expect(cardBox.top - rowBox.bottom).toBeLessThan(12);
+  expect(cardBox.left).toBeCloseTo(rowBox.left, 0);
+  expect(cardBox.width).toBeCloseTo(rowBox.width, 0);
+});
+
+it("waits for a rest on each covered row instead of following a sweep", async () => {
+  await using _viewport = await useViewport();
+  await using screen = await render(<Rows className="px-2 py-20" rowClassName="w-full" />);
+  await userEvent.hover(screen.getByRole("button", { name: "First" }));
+  await expect.element(page.getByText("First details")).toBeVisible();
+
+  const shown = new Set<string>();
+  const observer = new MutationObserver(() => {
+    for (const name of ["Second", "Third"]) {
+      if (document.body.textContent?.includes(`${name} details`)) shown.add(name);
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  using _observer = { [Symbol.dispose]: () => observer.disconnect() };
+
+  // The pointer passes through the card to the rows under it.
+  await userEvent.hover(screen.getByRole("button", { name: "Second" }));
+  await expect.element(page.getByText("First details")).not.toBeInTheDocument();
+  const third = screen.getByRole("button", { name: "Third" });
+  await userEvent.hover(third);
+  await expect.element(page.getByText("Third details")).toBeVisible();
+  expect([...shown]).toEqual(["Third"]);
+  await expect
+    .poll(() => box(card("Third")).top)
+    .toBeGreaterThanOrEqual(box(third.element()).bottom);
+});
+
+it("opens above a row with no room beside or below it", async () => {
+  await using _viewport = await useViewport();
+  await using screen = await render(
+    <Rows className="flex h-screen flex-col justify-end px-2 pb-2" rowClassName="w-full" />,
+  );
+  const third = screen.getByRole("button", { name: "Third" });
+  await userEvent.hover(third);
+  await expect.element(page.getByText("Third details")).toBeVisible();
+  await expect.poll(() => box(card("Third")).bottom).toBeLessThanOrEqual(box(third.element()).top);
+});
