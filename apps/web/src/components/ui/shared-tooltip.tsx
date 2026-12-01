@@ -44,9 +44,11 @@ export interface SharedTooltipPlacement {
   readonly align: NonNullable<SharedTooltipContent["align"]>;
   /**
    * The popup lies over other triggers. The pointer passes through to them, and the popup opens
-   * only after a rest on each one instead of following a sweep across them.
+   * only after a rest on each one instead of following a sweep across them. It never falls back
+   * to the other axis, where it would cover its own trigger.
    */
   readonly overTriggers: boolean;
+  readonly variant?: SharedTooltipContent["variant"];
   readonly className?: string;
 }
 
@@ -199,14 +201,16 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
       // Hover-only triggers can move as soon as the pointer leaves, during the close grace period.
       current.current.positionAnchor?.freeze();
       clearTimer();
-      timer.current = setTimeout(
-        () => {
-          if (current.current?.open) lastClosedAt.current = performance.now();
-          if (current.current) commit({ ...current.current, open: false });
-        },
-        // The pointer passes through a popup over other triggers, so there is no travel into it.
-        current.current.placement?.overTriggers ? 0 : CLOSE_GRACE_MS,
-      );
+      // The pointer passes through a popup over other triggers, so there is no travel into it,
+      // and the next trigger waits for its own rest.
+      if (current.current.placement?.overTriggers) {
+        commit({ ...current.current, open: false });
+        return;
+      }
+      timer.current = setTimeout(() => {
+        if (current.current?.open) lastClosedAt.current = performance.now();
+        if (current.current) commit({ ...current.current, open: false });
+      }, CLOSE_GRACE_MS);
     };
     return {
       hover,
@@ -293,7 +297,10 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
             side={state.side ?? "top"}
             align={state.align ?? "center"}
             sideOffset={state.sideOffset ?? 4}
-            variant={state.variant ?? "default"}
+            variant={state.placement?.variant ?? state.variant ?? "default"}
+            {...(state.placement?.overTriggers
+              ? { collisionAvoidance: { fallbackAxisSide: "none" } }
+              : {})}
             className={cn(
               state.placement?.overTriggers ? "pointer-events-none" : "pointer-events-auto",
               state.className,

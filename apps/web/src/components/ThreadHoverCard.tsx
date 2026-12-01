@@ -29,9 +29,11 @@ function placeBelowWithoutRoom(
     side: row.bottom > (view.innerHeight * 2) / 3 ? "top" : "bottom",
     align: "start",
     overTriggers: true,
-    // Inset from the row's edges and raised, so it reads as a card over the list, not a row in it.
+    // Opaque, inset from the row's edges and with a bright rim, so it reads as a card over the
+    // list rather than a row in it, and the rows under it don't show through.
+    variant: "default",
     className:
-      "ms-1 w-[calc(var(--anchor-width)-0.5rem)] max-w-none shadow-2xl shadow-black/60 data-ending-style:transition-none",
+      "ms-1 w-[calc(var(--anchor-width)-0.5rem)] max-w-none border-foreground/20 data-ending-style:transition-none",
   };
 }
 
