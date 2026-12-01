@@ -13305,5 +13305,11 @@
   "987dc6b9898eff50": "Workflow run",
   "cc33fdbe7deb587e": "Select a run first",
   "e3588d60727537d6": "Could not move the queued message to the stash",
-  "4cc9772e657ae667": "The message is still queued."
+  "4cc9772e657ae667": "The message is still queued.",
+  "b193f913259c9768": "Dock sidebar",
+  "49378f71ed838087": "Dock sidebar ({shortcut})",
+  "45bab7c513c77c65": "Pop out sidebar",
+  "2d894abf2368445b": "Move the thread list into its own window",
+  "bd142599b907daca": "Could not pop out the sidebar",
+  "54737c2fcbe2a402": "Allow pop-ups for this site, then try again."
 }
