@@ -13280,5 +13280,11 @@
   "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Se buscaron pull requests} failed {No se pudieron buscar pull requests} declined {Se rechazó la búsqueda de pull requests} stopped {Se detuvo la búsqueda de pull requests} other {Buscando pull requests}}",
   "0ab16faca23d31b4": "Adjuntar al chat",
   "5fa1bf9356566f49": "Abre el chat del que procede esta captura e inténtalo de nuevo.",
-  "fe58cbefbe807434": "Reintenta o elimina las cargas de archivos fallidas antes de guardar este prompt"
+  "fe58cbefbe807434": "Reintenta o elimina las cargas de archivos fallidas antes de guardar este prompt",
+  "b193f913259c9768": "Acoplar barra lateral",
+  "49378f71ed838087": "Acoplar barra lateral ({shortcut})",
+  "45bab7c513c77c65": "Separar barra lateral",
+  "2d894abf2368445b": "Mover la lista de hilos a su propia ventana",
+  "bd142599b907daca": "No se pudo separar la barra lateral",
+  "54737c2fcbe2a402": "Permite las ventanas emergentes para este sitio y vuelve a intentarlo."
 }
