@@ -13282,5 +13282,11 @@
   "bd9130b2a7ca2500": "{count, plural, =1 {Tentou buscar pull requests} other {Tentou buscar pull requests {count} vezes}}",
   "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Pull requests buscados} failed {Falha ao buscar pull requests} declined {Busca de pull requests recusada} stopped {Busca de pull requests interrompida} other {Buscando pull requests}}",
   "0ab16faca23d31b4": "Anexar ao chat",
-  "5fa1bf9356566f49": "Abra o chat de onde veio esta captura e tente novamente."
+  "5fa1bf9356566f49": "Abra o chat de onde veio esta captura e tente novamente.",
+  "b193f913259c9768": "Acoplar barra lateral",
+  "49378f71ed838087": "Acoplar barra lateral ({shortcut})",
+  "45bab7c513c77c65": "Destacar barra lateral",
+  "2d894abf2368445b": "Mover a lista de threads para uma janela própria",
+  "bd142599b907daca": "Não foi possível destacar a barra lateral",
+  "54737c2fcbe2a402": "Permita pop-ups para este site e tente novamente."
 }
