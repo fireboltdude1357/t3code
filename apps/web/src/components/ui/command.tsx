@@ -1,6 +1,6 @@
 import { Dialog as CommandDialogPrimitive } from "@base-ui/react/dialog";
 import { SearchIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type * as React from "react";
 import { cn } from "~/lib/utils";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
@@ -57,8 +57,30 @@ function CommandDialogViewport({ className, ...props }: CommandDialogPrimitive.V
   );
 }
 
+const POPUP =
+  '[data-open]:is([data-slot="menu-popup"],[data-slot="select-popup"],[data-slot="popover-popup"],[data-slot="combobox-popup"])';
+const canFocus = (el: HTMLElement | null): el is HTMLElement =>
+  !!(el && el !== el.ownerDocument.body && !el.closest(":disabled,[inert]")) &&
+  el.checkVisibility({ visibilityProperty: true });
 // Rendered inside the portal, so it mounts each time the palette opens.
-function CloseOpenPopups(): null {
+// The palette renders in the popped-out sidebar's window when opened there, so the open popup
+// and its trigger live in that window's document.
+function CloseOpenPopups({
+  triggerRef,
+  ownerDocument,
+}: {
+  triggerRef: React.RefObject<HTMLElement | null>;
+  ownerDocument: Document;
+}) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- capture the open popup trigger before focus moves or popups close
+  useLayoutEffect(() => {
+    const byId = (el: Element) =>
+      ownerDocument.getElementById(el.getAttribute("aria-controls") ?? "");
+    const open = [
+      ...ownerDocument.querySelectorAll<HTMLElement>("[data-popup-open][aria-controls]"),
+    ];
+    triggerRef.current = open.find((el) => !el.closest(POPUP) && byId(el)?.closest(POPUP)) ?? null;
+  }, [ownerDocument, triggerRef]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- popups opened before the palette would stay drawn above it
   useEffect(closeOpenPopups, []);
   return null;
@@ -67,15 +89,43 @@ function CloseOpenPopups(): null {
 function CommandDialogPopup({
   className,
   children,
+  finalFocus,
   onBackdropPointerDown,
   ...props
 }: CommandDialogPrimitive.Popup.Props & {
   onBackdropPointerDown?: React.PointerEventHandler<HTMLDivElement>;
 }) {
   const popupRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const portalContainer = usePortalContainer();
+  // A popup open under the palette had focus, and that element is hidden once the popup closes,
+  // so fall back to the popup's trigger.
+  const resolveFinalFocus: CommandDialogPrimitive.Popup.Props["finalFocus"] = (closeType) => {
+    const next = typeof finalFocus === "function" ? finalFocus(closeType) : (finalFocus ?? true);
+    if (next === false || next === undefined) return false;
+    // A function makes the return explicit, which drops Base UI's check that focus has not
+    // already moved elsewhere; keep that check for the default.
+    const ownerDocument = popupRef.current?.ownerDocument ?? document;
+    const active = ownerDocument.activeElement;
+    if (
+      next === true &&
+      typeof finalFocus !== "function" &&
+      active &&
+      active !== ownerDocument.body &&
+      !popupRef.current?.contains(active)
+    )
+      return false;
+    const target = next === true || next === null ? null : "current" in next ? next.current : next;
+    if (canFocus(target)) return target;
+    const trigger = triggerRef.current;
+    return canFocus(trigger) ? trigger : (target ?? true);
+  };
   return (
-    <CommandDialogPortal container={usePortalContainer()}>
-      <CloseOpenPopups />
+    <CommandDialogPortal container={portalContainer}>
+      <CloseOpenPopups
+        triggerRef={triggerRef}
+        ownerDocument={portalContainer?.ownerDocument ?? document}
+      />
       <CommandDialogBackdrop onPointerDown={onBackdropPointerDown} />
       <CommandDialogViewport>
         <CommandDialogPrimitive.Popup
@@ -86,6 +136,7 @@ function CommandDialogPopup({
               'input:not(:disabled):not([aria-hidden="true"])',
             ) ?? true
           }
+          finalFocus={resolveFinalFocus}
           ref={popupRef}
           className={cn(
             DIALOG_POPUP_CLASS,
