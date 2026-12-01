@@ -1,9 +1,14 @@
 import { useGT } from "gt-react";
-import { useEffect, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 import { isElectron } from "../../env";
 import ThreadSidebar from "../Sidebar";
+import {
+  HOVER_CARD_VARIANT_KEY,
+  HOVER_CARD_VARIANTS,
+  readHoverCardVariant,
+} from "../ThreadHoverCard";
 import { PortalContainerProvider } from "../ui/portal-container";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { Sidebar } from "../ui/sidebar";
@@ -55,11 +60,42 @@ export function SidebarPopoutPortal({
             >
               <ThreadSidebar routeReveal={routeReveal} />
             </Sidebar>
+            {import.meta.env.DEV ? <HoverCardVariantSwitcher /> : null}
           </div>
         </SharedTooltipProvider>
       </PortalContainerProvider>
     </SidebarPopoutContext>,
     popout.root,
+  );
+}
+
+// PROTOTYPE: flips the hover card variant in the popout.
+function HoverCardVariantSwitcher() {
+  const [variant, setVariant] = useState(readHoverCardVariant);
+  return (
+    <div
+      data-hover-card-switcher=""
+      className="fixed right-2 bottom-12 z-50 flex gap-0.5 rounded-md border border-border bg-popover p-0.5 text-[11px] shadow"
+    >
+      {HOVER_CARD_VARIANTS.map((option) => (
+        <button
+          key={option}
+          type="button"
+          data-variant={option}
+          className={
+            option === variant
+              ? "rounded bg-accent px-1.5 py-0.5 text-foreground"
+              : "rounded px-1.5 py-0.5 text-muted-foreground"
+          }
+          onClick={() => {
+            window.localStorage.setItem(HOVER_CARD_VARIANT_KEY, option);
+            setVariant(option);
+          }}
+        >
+          {option}
+        </button>
+      ))}
+    </div>
   );
 }
 

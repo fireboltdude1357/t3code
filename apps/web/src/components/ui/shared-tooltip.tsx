@@ -5,6 +5,7 @@ import {
   use,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FocusEvent,
@@ -12,7 +13,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import { isElement, isHTMLElement, isNode } from "~/lib/domRealm";
 import { cn } from "~/lib/utils";
@@ -41,13 +42,87 @@ interface SharedTooltipContent {
   readonly holdPositionOnExit?: boolean;
   /** A left or right popup with no room beside its trigger opens beside the pointer instead. */
   readonly besidePointer?: boolean;
+  /** Chooses where the popup opens, read when it opens. */
+  readonly place?: (trigger: HTMLElement) => SharedTooltipPlacement | null;
   readonly variant?: "default" | "glass" | "code";
   readonly className?: string;
 }
 
+export interface SharedTooltipPlacement {
+  readonly rect: () => DOMRect;
+  readonly side: NonNullable<SharedTooltipContent["side"]>;
+  readonly align: NonNullable<SharedTooltipContent["align"]>;
+  /** The pointer passes through to whatever is under the popup. */
+  readonly passThrough?: boolean;
+  /** Draws the popup in another window instead, which `show` sizes and places. */
+  readonly outside?: SharedTooltipOutsideHost;
+}
+
+export interface SharedTooltipOutsideHost {
+  readonly root: HTMLElement;
+  readonly show: (size: { readonly width: number; readonly height: number }) => void;
+  readonly hide: () => void;
+}
+
+function OutsidePopup({
+  host,
+  open,
+  children,
+}: {
+  host: SharedTooltipOutsideHost;
+  open: boolean;
+  children: ReactNode;
+}) {
+  const card = useRef<HTMLDivElement | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sizes and shows the card's desktop window, an external system
+  useLayoutEffect(() => {
+    const element = card.current;
+    if (!open || !element) {
+      host.hide();
+      return;
+    }
+    const show = () => host.show({ width: element.offsetWidth, height: element.offsetHeight });
+    show();
+    const observer = new ResizeObserver(show);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [host, open]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the card's desktop window when the popup unmounts
+  useEffect(() => () => host.hide(), [host]);
+  return createPortal(
+    <div
+      ref={card}
+      className="absolute top-0 left-0 w-max max-w-80 overflow-hidden rounded-md border bg-popover px-2 text-xs leading-snug text-popover-foreground"
+    >
+      {children}
+    </div>,
+    host.root,
+  );
+}
+
+function placedAnchor(anchor: HTMLElement, placement: SharedTooltipPlacement) {
+  let rect: DOMRect | undefined;
+  let frozen = false;
+  return {
+    contextElement: anchor,
+    getBoundingClientRect() {
+      if (!frozen || !rect) rect = placement.rect();
+      return rect;
+    },
+    freeze() {
+      frozen = true;
+    },
+  };
+}
+
 interface SharedTooltipState extends SharedTooltipContent {
   readonly anchor: HTMLElement;
-  readonly positionAnchor: ReturnType<typeof createPositionAnchor> | undefined;
+  /** Where `place` opened it, so a refresh keeps that side. */
+  readonly placement: SharedTooltipPlacement | null;
+  readonly positionAnchor:
+    | ReturnType<typeof createPositionAnchor>
+    | ReturnType<typeof placedAnchor>
+    | undefined;
   readonly open: boolean;
 }
 
@@ -163,11 +238,15 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
   const [api] = useState<SharedTooltipApi>(() => {
     const show: SharedTooltipApi["show"] = (anchor, content, immediate) => {
       clearTimer();
+      const placement = content.place?.(anchor) ?? null;
       const next = {
         ...content,
+        ...(placement ? { side: placement.side, align: placement.align } : {}),
         anchor,
-        positionAnchor:
-          content.holdPositionOnExit || content.besidePointer
+        placement,
+        positionAnchor: placement
+          ? placedAnchor(anchor, placement)
+          : content.holdPositionOnExit || content.besidePointer
             ? createPositionAnchor(
                 anchor,
                 content.besidePointer
@@ -247,17 +326,23 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
         }
         const active = current.current;
         if (!active || active.anchor !== anchor) return;
+        // A placed popup keeps the side it opened on.
+        const { side, align } = active.placement ? active : content;
         if (
           active.contentKey === content.contentKey &&
-          active.side === content.side &&
-          active.align === content.align &&
+          active.side === side &&
+          active.align === align &&
           active.sideOffset === content.sideOffset &&
           active.variant === content.variant &&
           active.className === content.className
         ) {
           return;
         }
-        commit({ ...active, ...content });
+        commit({
+          ...active,
+          ...content,
+          ...(active.placement ? { side: active.side, align: active.align } : {}),
+        });
       },
       hide,
       dismiss(anchor) {
@@ -292,7 +377,11 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
   return (
     <SharedTooltipContext value={api}>
       {children}
-      {state ? (
+      {state?.placement?.outside ? (
+        <OutsidePopup host={state.placement.outside} open={state.open}>
+          {state.render()}
+        </OutsidePopup>
+      ) : state ? (
         <Tooltip
           open={state.open}
           onOpenChange={(open) => {
@@ -307,7 +396,10 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
             align={state.align ?? "center"}
             sideOffset={state.sideOffset ?? 4}
             variant={state.variant ?? "default"}
-            className={cn("pointer-events-auto", state.className)}
+            className={cn(
+              state.placement?.passThrough ? "pointer-events-none" : "pointer-events-auto",
+              state.className,
+            )}
             onMouseEnter={() => api.holdOpen()}
             onMouseLeave={(event) => {
               const next = event.relatedTarget;
@@ -434,6 +526,7 @@ export function SharedTooltipTrigger({
   sideOffset,
   holdPositionOnExit = false,
   besidePointer = false,
+  place,
   variant,
   className,
   disabled = false,
@@ -446,6 +539,7 @@ export function SharedTooltipTrigger({
   sideOffset?: SharedTooltipContent["sideOffset"];
   holdPositionOnExit?: boolean;
   besidePointer?: boolean;
+  place?: SharedTooltipContent["place"];
   variant?: SharedTooltipContent["variant"];
   className?: SharedTooltipContent["className"];
   disabled?: boolean | undefined;
@@ -458,6 +552,7 @@ export function SharedTooltipTrigger({
       side,
       holdPositionOnExit,
       besidePointer,
+      ...(place ? { place } : {}),
       ...(align ? { align } : {}),
       ...(sideOffset === undefined ? {} : { sideOffset }),
       ...(variant ? { variant } : {}),

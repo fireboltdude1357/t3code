@@ -16,10 +16,16 @@ import {
   type DatabaseMigrationProgress,
   type DesktopSnapShotEvent,
   DEFAULT_CLIENT_SETTINGS,
+  SIDEBAR_HOVER_CARD_FRAME_NAME,
   SIDEBAR_POPOUT_FRAME_NAME,
   SIDEBAR_POPOUT_MIN_SIZE,
 } from "@t3tools/contracts";
 
+import {
+  markSidebarHoverCard,
+  sidebarHoverCardOf,
+  sidebarHoverCardWindowOptions,
+} from "./sidebarHoverCard.ts";
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopClerk from "../app/DesktopClerk.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -882,6 +888,16 @@ export const make = Effect.gen(function* () {
       return { action: "deny" } as const;
     };
     window.webContents.setWindowOpenHandler((details) => {
+      if (details.url === "about:blank" && details.frameName === SIDEBAR_HOVER_CARD_FRAME_NAME) {
+        const popout = liveSidebarPopout(window);
+        if (popout === null || sidebarHoverCardOf(popout) !== null) {
+          return openWebLinksExternally(details);
+        }
+        return {
+          action: "allow",
+          overrideBrowserWindowOptions: sidebarHoverCardWindowOptions(popout),
+        };
+      }
       if (
         details.url !== "about:blank" ||
         details.frameName !== SIDEBAR_POPOUT_FRAME_NAME ||
@@ -911,6 +927,16 @@ export const make = Effect.gen(function* () {
       };
     });
     window.webContents.on("did-create-window", (popout, { frameName }) => {
+      if (frameName === SIDEBAR_HOVER_CARD_FRAME_NAME) {
+        if (popout.webContents.opener !== window.webContents.mainFrame) {
+          popout.destroy();
+          return;
+        }
+        markSidebarHoverCard(popout);
+        popout.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+        popout.webContents.on("will-navigate", (event) => event.preventDefault());
+        return;
+      }
       if (frameName !== SIDEBAR_POPOUT_FRAME_NAME) return;
       // Sandboxed iframes with allow-popups can open the same name; only the app's own frame may.
       if (popout.webContents.opener !== window.webContents.mainFrame) {

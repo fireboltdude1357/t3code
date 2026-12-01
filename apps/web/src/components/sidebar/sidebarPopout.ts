@@ -24,6 +24,7 @@ import {
   SidebarPopoutBounds,
   sidebarPopoutFeatures,
 } from "./sidebarPopout.logic";
+import { closeSidebarHoverCardWindow } from "./sidebarHoverCardWindow";
 import {
   DOCKED,
   focusMainWindow,
@@ -124,7 +125,10 @@ const touchesStylesheets = (record: MutationRecord) =>
   Array.from(record.addedNodes).some(isStylesheet) ||
   Array.from(record.removedNodes).some(isStylesheet);
 
-function prepareDocument(popout: Window): { root: HTMLElement; dispose: () => void } {
+export function prepareDocument(
+  popout: Window,
+  rootClassName = "flex h-dvh flex-col overflow-hidden bg-sidebar text-sidebar-foreground",
+): { root: HTMLElement; dispose: () => void } {
   const target = popout.document;
   const title = target.createElement("title");
   title.textContent = m(msg("Threads"));
@@ -157,7 +161,7 @@ function prepareDocument(popout: Window): { root: HTMLElement; dispose: () => vo
   const stopTheme = subscribeThemeCss((css) => themeSheet.replaceSync(css));
 
   const root = target.createElement("div");
-  root.className = "flex h-dvh flex-col overflow-hidden bg-sidebar text-sidebar-foreground";
+  root.className = rootClassName;
   target.body.replaceChildren(root);
   return {
     root,
@@ -297,6 +301,7 @@ export function popOutSidebar(): boolean {
   window.addEventListener("pagehide", onMainHide);
   teardown = () => {
     if (boundsTimer !== null) clearTimeout(boundsTimer);
+    closeSidebarHoverCardWindow();
     dispose();
     stopForwarding();
     popout.removeEventListener("resize", onResize);

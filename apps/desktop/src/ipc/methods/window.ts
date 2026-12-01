@@ -13,6 +13,7 @@ import {
   PickFolderOptionsSchema,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   REMOTE_CAPABLE_EDITOR_IDS,
+  SidebarHoverCardPlacementSchema,
   SystemSettingsPaneSchema,
   type DesktopEnvironmentBootstrap,
   type PickedThemeFile,
@@ -27,6 +28,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Ref from "effect/Ref";
+import { placeSidebarHoverCard, sidebarHoverCardOf } from "../../window/sidebarHoverCard.ts";
 import * as DesktopState from "../../app/DesktopState.ts";
 
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
@@ -521,6 +523,27 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
       return;
     }
     yield* electronWindow.reveal(window.value);
+  }),
+});
+
+export const placeSidebarHoverCardWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PLACE_SIDEBAR_HOVER_CARD_CHANNEL,
+  payload: Schema.NullOr(SidebarHoverCardPlacementSchema),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.placeSidebarHoverCard")(function* (placement, event) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const window = yield* electronWindow.main;
+    const popout = yield* electronWindow.sidebarPopout;
+    if (
+      event === undefined ||
+      Option.isNone(window) ||
+      Option.isNone(popout) ||
+      window.value.webContents.id !== event.sender.id
+    ) {
+      return;
+    }
+    const card = sidebarHoverCardOf(popout.value);
+    if (card !== null) placeSidebarHoverCard(popout.value, card, placement);
   }),
 });
 

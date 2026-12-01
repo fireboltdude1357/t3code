@@ -1120,6 +1120,22 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 /** The `window.open` target name of the popped-out thread sidebar; desktop allows only this popup. */
 export const SIDEBAR_POPOUT_FRAME_NAME = "t3code-sidebar";
 export const SIDEBAR_POPOUT_MIN_SIZE = { width: 240, height: 320 } as const;
+/** The `window.open` target name of the popout's thread hover card, a window beside the popout. */
+export const SIDEBAR_HOVER_CARD_FRAME_NAME = "t3code-sidebar-card";
+
+const RectSchema = Schema.Struct({
+  x: Schema.Finite,
+  y: Schema.Finite,
+  width: Schema.Finite,
+  height: Schema.Finite,
+});
+/** A popout row, in the popout's CSS pixels, and the card's size to open beside it. */
+export const SidebarHoverCardPlacementSchema = Schema.Struct({
+  row: RectSchema,
+  width: Schema.Finite,
+  height: Schema.Finite,
+});
+export type SidebarHoverCardPlacement = typeof SidebarHoverCardPlacementSchema.Type;
 
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
@@ -1141,6 +1157,8 @@ export interface DesktopBridge {
    * only the main process can spend a notification click's activation token.
    */
   revealWindow: () => Promise<void>;
+  /** Shows the popout's hover card window beside the popout at `row`, or hides it for `null`. */
+  placeSidebarHoverCard?: (placement: SidebarHoverCardPlacement | null) => Promise<void>;
   /**
    * The OS locale as a BCP-47 tag, which the renderer cannot read for itself:
    * the packaged app ships only the `en-US` Chromium locale pak, so
