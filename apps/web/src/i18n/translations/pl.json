@@ -13295,5 +13295,11 @@
   "5fa1bf9356566f49": "Otwórz czat, z którego pochodzi ten zrzut ekranu lub nagranie, i spróbuj ponownie.",
   "fe58cbefbe807434": "Ponów albo usuń nieudane przesyłanie plików przed odłożeniem tego promptu",
   "987dc6b9898eff50": "Uruchomienie przepływu pracy",
-  "cc33fdbe7deb587e": "Najpierw wybierz uruchomienie"
+  "cc33fdbe7deb587e": "Najpierw wybierz uruchomienie",
+  "b193f913259c9768": "Zadokuj panel boczny",
+  "49378f71ed838087": "Zadokuj panel boczny ({shortcut})",
+  "45bab7c513c77c65": "Odłącz panel boczny",
+  "2d894abf2368445b": "Przenieś listę wątków do osobnego okna",
+  "bd142599b907daca": "Nie udało się odłączyć panelu bocznego",
+  "54737c2fcbe2a402": "Zezwól na wyskakujące okna dla tej witryny, a potem spróbuj ponownie."
 }
