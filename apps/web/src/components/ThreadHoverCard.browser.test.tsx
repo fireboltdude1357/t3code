@@ -4,7 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../test/render";
 import { ThreadHoverCardTrigger } from "./ThreadHoverCard";
-import { SharedTooltipProvider } from "./ui/shared-tooltip";
+import { SharedTooltipProvider, SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 function Rows({ className, rowClassName }: { className: string; rowClassName: string }) {
   return (
@@ -18,9 +18,22 @@ function Rows({ className, rowClassName }: { className: string; rowClassName: st
                 <div>{name} details</div>
               </div>
             }
-            render={<button type="button" className={`block h-10 shrink-0 ${rowClassName}`} />}
+            render={
+              <div
+                role="group"
+                aria-label={name}
+                className={`flex h-10 shrink-0 items-center justify-between ${rowClassName}`}
+              />
+            }
           >
             {name}
+            <SharedTooltipTrigger
+              side="top"
+              label={`Settle ${name}`}
+              render={<button type="button" className="px-2" />}
+            >
+              Settle
+            </SharedTooltipTrigger>
           </ThreadHoverCardTrigger>
         ))}
       </div>
@@ -42,7 +55,7 @@ const card = (name: string) =>
 it("opens beside a row with room for the card", async () => {
   await using _viewport = await useViewport();
   await using screen = await render(<Rows className="py-20" rowClassName="w-40" />);
-  const row = screen.getByRole("button", { name: "First" });
+  const row = screen.getByRole("group", { name: "First" });
   await userEvent.hover(row);
   await expect.element(page.getByText("First details")).toBeVisible();
   await expect
@@ -51,24 +64,42 @@ it("opens beside a row with room for the card", async () => {
   expect(box(card("First")).left - box(row.element()).right).toBeLessThan(12);
 });
 
-it("opens below a row with no room beside it, across the row's width", async () => {
+it("opens below a row with no room beside it, inset across the row's width", async () => {
   await using _viewport = await useViewport();
   await using screen = await render(<Rows className="px-2 py-20" rowClassName="w-full" />);
-  const first = screen.getByRole("button", { name: "First" });
+  const first = screen.getByRole("group", { name: "First" });
   await userEvent.hover(first);
   await expect.element(page.getByText("First details")).toBeVisible();
   const rowBox = box(first.element());
   await expect.poll(() => box(card("First")).top).toBeGreaterThanOrEqual(rowBox.bottom);
   const cardBox = box(card("First"));
   expect(cardBox.top - rowBox.bottom).toBeLessThan(12);
-  expect(cardBox.left).toBeCloseTo(rowBox.left, 0);
-  expect(cardBox.width).toBeCloseTo(rowBox.width, 0);
+  expect(cardBox.left).toBeCloseTo(rowBox.left + 4, 0);
+  expect(cardBox.width).toBeCloseTo(rowBox.width - 8, 0);
+});
+
+it("closes a row's card at once when the pointer reaches one of the row's buttons", async () => {
+  await using _viewport = await useViewport();
+  await using screen = await render(<Rows className="px-2 py-20" rowClassName="w-full" />);
+  const first = screen.getByRole("group", { name: "First" });
+  await userEvent.hover(first);
+  await expect.element(page.getByText("First details")).toBeVisible();
+  const popup = card("First");
+
+  const settle = first.getByRole("button", { name: "Settle" });
+  await userEvent.hover(settle);
+  await expect.element(page.getByText("First details")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Settle First")).toBeVisible();
+  // The button's label opens as a popup of its own, above the button.
+  const label = page.getByText("Settle First").element().closest("[data-slot=tooltip-popup]")!;
+  expect(label).not.toBe(popup);
+  await expect.poll(() => box(label).bottom).toBeLessThanOrEqual(box(settle.element()).top);
 });
 
 it("waits for a rest on each covered row instead of following a sweep", async () => {
   await using _viewport = await useViewport();
   await using screen = await render(<Rows className="px-2 py-20" rowClassName="w-full" />);
-  await userEvent.hover(screen.getByRole("button", { name: "First" }));
+  await userEvent.hover(screen.getByRole("group", { name: "First" }));
   await expect.element(page.getByText("First details")).toBeVisible();
 
   const shown = new Set<string>();
@@ -81,9 +112,9 @@ it("waits for a rest on each covered row instead of following a sweep", async ()
   using _observer = { [Symbol.dispose]: () => observer.disconnect() };
 
   // The pointer passes through the card to the rows under it.
-  await userEvent.hover(screen.getByRole("button", { name: "Second" }));
+  await userEvent.hover(screen.getByRole("group", { name: "Second" }));
   await expect.element(page.getByText("First details")).not.toBeInTheDocument();
-  const third = screen.getByRole("button", { name: "Third" });
+  const third = screen.getByRole("group", { name: "Third" });
   await userEvent.hover(third);
   await expect.element(page.getByText("Third details")).toBeVisible();
   expect([...shown]).toEqual(["Third"]);
@@ -97,7 +128,7 @@ it("opens above a row with no room beside or below it", async () => {
   await using screen = await render(
     <Rows className="flex h-screen flex-col justify-end px-2 pb-2" rowClassName="w-full" />,
   );
-  const third = screen.getByRole("button", { name: "Third" });
+  const third = screen.getByRole("group", { name: "Third" });
   await userEvent.hover(third);
   await expect.element(page.getByText("Third details")).toBeVisible();
   await expect.poll(() => box(card("Third")).bottom).toBeLessThanOrEqual(box(third.element()).top);

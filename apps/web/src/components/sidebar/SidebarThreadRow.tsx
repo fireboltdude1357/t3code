@@ -1862,7 +1862,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   )
                 ) : !props.settlementSupported ? null : variantAction === "unsettle" ? (
                   <SharedTooltipTrigger
-                    side="right"
+                    side="top"
                     render={
                       <button
                         type="button"
@@ -1885,7 +1885,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   </SharedTooltipTrigger>
                 ) : (
                   <SharedTooltipTrigger
-                    side="right"
+                    side="top"
                     render={
                       <button
                         type="button"
@@ -2049,7 +2049,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     ) : null}
                     {props.settlementSupported ? (
                       <SharedTooltipTrigger
-                        side="right"
+                        side="top"
                         render={
                           <button
                             type="button"

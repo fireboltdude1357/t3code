@@ -162,15 +162,19 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
       };
       // A Root that mounts open skips Base UI's mount transition, so the popup would slide in from (0,0).
       if (!current.current) flushSync(() => commit({ ...next, open: false }));
+      const active = current.current;
+      if (active?.open && active.anchor === anchor) {
+        commit(next);
+        return;
+      }
+      if (active?.open && (placement?.overTriggers || active.placement?.overTriggers)) {
+        // A popup over other triggers closes at once, so it never moves to or turns into the next.
+        commit({ ...active, open: false });
+      }
       const open = current.current?.open === true;
-      if (placement?.overTriggers) {
-        // Over other triggers, it waits for a rest on each one instead of following a sweep.
-        if (open && current.current?.anchor === anchor) {
-          commit(next);
-          return;
-        }
-        if (open && current.current) commit({ ...current.current, open: false });
-      } else if (immediate || open || performance.now() - lastClosedAt.current < REOPEN_WINDOW_MS) {
+      const reopen = performance.now() - lastClosedAt.current < REOPEN_WINDOW_MS;
+      // Over other triggers, it waits for a rest on each one instead of following a sweep.
+      if (!placement?.overTriggers && (immediate || open || reopen)) {
         commit(next);
         return;
       }
@@ -356,7 +360,7 @@ export function useSharedTooltip(
       );
     },
     onPointerLeave: (event) => api.leave(event.currentTarget, event.relatedTarget),
-    // Keyboard focus shows it at once, as Base UI does.
+    // Keyboard focus shows it at once, as Base UI does, except over other triggers.
     onFocus: (event) => {
       // A wrapper's handler sees focus bubble from the control inside it, so check the focused element.
       const focused = isElement(event.target) ? event.target : event.currentTarget;

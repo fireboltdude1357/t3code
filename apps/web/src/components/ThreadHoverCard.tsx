@@ -10,8 +10,8 @@ const CARD_MAX_WIDTH_REM = 20;
 const EDGE_PADDING_PX = 5;
 
 /**
- * A row with no room beside it for the card, as in the popped-out sidebar, gets it across its full
- * width directly below, or above for a row in the window's lower half.
+ * A row with no room beside it for the card, as in the popped-out sidebar, gets it across its
+ * width directly below, or above for a row in the window's bottom third.
  */
 function placeBelowWithoutRoom(
   trigger: HTMLElement,
@@ -26,10 +26,12 @@ function placeBelowWithoutRoom(
   const row = trigger.getBoundingClientRect();
   if (view.innerWidth - row.right >= needed) return null;
   return {
-    side: row.top + row.height / 2 > view.innerHeight / 2 ? "top" : "bottom",
+    side: row.bottom > (view.innerHeight * 2) / 3 ? "top" : "bottom",
     align: "start",
     overTriggers: true,
-    className: "w-(--anchor-width) max-w-none",
+    // Inset from the row's edges and raised, so it reads as a card over the list, not a row in it.
+    className:
+      "ms-1 w-[calc(var(--anchor-width)-0.5rem)] max-w-none shadow-2xl shadow-black/60 data-ending-style:transition-none",
   };
 }
 
@@ -74,7 +76,7 @@ export function ThreadHoverCard({
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-2 px-1 py-2">
-      <div className="min-w-0 truncate text-xs leading-tight font-medium text-foreground">
+      <div className="min-w-0 text-xs leading-tight font-medium wrap-break-word text-foreground">
         {title}
       </div>
       <div className="grid gap-1.5 pl-0.5 text-xs text-muted-foreground">{children}</div>
