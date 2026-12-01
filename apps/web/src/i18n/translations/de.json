@@ -13296,5 +13296,11 @@
   "5fa1bf9356566f49": "Öffne den Chat, aus dem diese Aufnahme stammt, und versuche es erneut.",
   "fe58cbefbe807434": "Versuche fehlgeschlagene Datei-Uploads erneut oder entferne sie, bevor du diesen Prompt ablegst",
   "987dc6b9898eff50": "Workflow-Lauf",
-  "cc33fdbe7deb587e": "Wähle zuerst einen Lauf aus"
+  "cc33fdbe7deb587e": "Wähle zuerst einen Lauf aus",
+  "b193f913259c9768": "Seitenleiste andocken",
+  "49378f71ed838087": "Seitenleiste andocken ({shortcut})",
+  "45bab7c513c77c65": "Seitenleiste abdocken",
+  "2d894abf2368445b": "Die Thread-Liste in ein eigenes Fenster verschieben",
+  "bd142599b907daca": "Seitenleiste konnte nicht abgedockt werden",
+  "54737c2fcbe2a402": "Erlaube Pop-ups für diese Website und versuche es dann erneut."
 }
