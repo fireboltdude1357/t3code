@@ -466,7 +466,8 @@ const SHELF_COPY = {
   },
   bot: {
     label: "Bots",
-    count: "{count, plural, one {{count} bot thread} other {{count} bot threads}}",
+    count: ({ count }: { count: number }) =>
+      count === 1 ? `${count} bot thread` : `${count} bot threads`,
     collapse: "Collapses the bot threads.",
     expand: "Expands the bot threads.",
   },
