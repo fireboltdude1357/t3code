@@ -9,6 +9,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
+  type ScopedThreadRef,
   type ThreadId as ThreadIdType,
 } from "@t3tools/contracts";
 import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
@@ -27,7 +28,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient } from "effect/http";
-import { Atom } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
 import { observeServerTime } from "../clock.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -45,6 +46,7 @@ import {
   subscriptionRetryDelay,
 } from "../rpc/client.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
 import {
   applyOrchestrationV2ProjectionEvent,
   restoreCachedProjectionVisibility,
@@ -252,9 +254,14 @@ function hasMissingPendingQuestionCard(projection: OrchestrationV2ThreadProjecti
   return true;
 }
 
+/**
+ * `shellEntry` is the environment shell's entry for this thread, or null while
+ * the shell does not list it. A deleted state retries as soon as it lists one.
+ */
 export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make")(function* (
   threadId: ThreadIdType,
   resumeCache?: ThreadResumeCache,
+  shellEntry: Stream.Stream<EnvironmentThreadShell | null> = Stream.never,
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const cache = yield* Persistence.EnvironmentCacheStore;
@@ -1114,6 +1121,22 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     );
   });
 
+  // A draft reserves its thread id before the server creates it, so a 404 can
+  // be premature. Resolves once the shell lists the thread with an entry other
+  // than `missed`, the one the last failed retry used, so a stale entry cannot
+  // retry more than once.
+  const awaitListed = Effect.fn("EnvironmentThreadState.awaitListed")(function* (
+    missed: EnvironmentThreadShell | null,
+  ) {
+    const entry = yield* shellEntry.pipe(
+      Stream.filter((entry) => entry !== null && entry !== missed),
+      Stream.runHead,
+    );
+    return Option.isSome(entry) ? entry.value : yield* Effect.never;
+  });
+  // The shell entry the last shell-driven retry used. It outlives resubscriptions.
+  let retriedWith: EnvironmentThreadShell | null = null;
+
   yield* markSynchronizing;
   let defectRetries = 0;
   const backOffAfterDefect = Effect.suspend(() => {
@@ -1191,18 +1214,34 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               break;
             }
             case "missing": {
-              if (recheckDeletion) return yield* Effect.never;
+              if (recheckDeletion) {
+                // Still deleted: ask again once the shell lists the thread.
+                retriedWith = yield* awaitListed(retriedWith);
+                yield* Queue.offer(resubscribes, undefined);
+                return yield* Effect.never;
+              }
               if (current.status !== "deleted") yield* setDeleted();
               // A 404 also means "not created yet". Only a delete event may outlive this mount.
               if (resumeCache?.owner === owner) resumeCache.snapshot = undefined;
-              yield* Effect.sleep(
-                subscriptionRetryDelay(THREAD_SUBSCRIPTION_RETRY_DELAY, httpMisses++),
+              // Ask again after the backoff, or as soon as the shell lists the thread.
+              yield* Effect.race(
+                Effect.sleep(subscriptionRetryDelay(THREAD_SUBSCRIPTION_RETRY_DELAY, httpMisses++)),
+                awaitListed(retriedWith).pipe(
+                  Effect.map((entry) => {
+                    retriedWith = entry;
+                  }),
+                ),
               );
               yield* Queue.offer(resubscribes, undefined);
               return yield* Effect.never;
             }
             case "unavailable": {
-              if (recheckDeletion) return yield* Effect.never;
+              if (recheckDeletion) {
+                // Still deleted: ask again once the shell lists the thread.
+                retriedWith = yield* awaitListed(retriedWith);
+                yield* Queue.offer(resubscribes, undefined);
+                return yield* Effect.never;
+              }
               break;
             }
           }
@@ -1303,13 +1342,16 @@ const environmentRemovals = (environmentId: EnvironmentIdType) =>
 function threadStateChanges(
   environmentId: EnvironmentIdType,
   threadId: ThreadIdType,
-  resumeCache?: ThreadResumeCache,
+  resumeCache: ThreadResumeCache,
+  shellEntry: Stream.Stream<EnvironmentThreadShell | null>,
 ) {
   return Stream.merge(
     followStreamInEnvironment(
       environmentId,
       Stream.unwrap(
-        makeEnvironmentThreadState(threadId, resumeCache).pipe(Effect.map(SubscriptionRef.changes)),
+        makeEnvironmentThreadState(threadId, resumeCache, shellEntry).pipe(
+          Effect.map(SubscriptionRef.changes),
+        ),
       ),
     ),
     environmentRemovals(environmentId).pipe(Stream.as(EMPTY_ENVIRONMENT_THREAD_STATE)),
@@ -1324,6 +1366,10 @@ export function createEnvironmentThreadStateAtoms<R, E>(
     | R,
     E
   >,
+  options: {
+    /** The environment shell's entry for a thread, or null while it is not listed. */
+    readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+  },
 ) {
   // Cache definitions must outlive collectible live-atom definitions. The
   // registry retains these nodes without retaining environment or RPC scopes.
@@ -1344,7 +1390,13 @@ export function createEnvironmentThreadStateAtoms<R, E>(
         (get) => {
           get.mount(resumeAtom);
           const resume = get.once(resumeAtom);
-          const live = threadStateChanges(environmentId, threadId, resume);
+          // `get.stream` would keep each wait's subscription until the atom is
+          // disposed. `toStream` releases it when the wait ends.
+          const shellEntry = AtomRegistry.toStream(
+            get.registry,
+            options.threadShellAtom({ environmentId, threadId }),
+          );
+          const live = threadStateChanges(environmentId, threadId, resume, shellEntry);
           return resume.snapshot === undefined
             ? live
             : Stream.concat(Stream.succeed(cachedThreadState(resume.snapshot.state)), live);
