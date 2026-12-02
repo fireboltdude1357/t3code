@@ -14,6 +14,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
+import { isElement, isHTMLElement, isNode } from "~/lib/domRealm";
 import { cn } from "~/lib/utils";
 
 import {
@@ -38,12 +39,28 @@ interface SharedTooltipContent {
   readonly align?: "start" | "center" | "end";
   readonly sideOffset?: number;
   readonly holdPositionOnExit?: boolean;
+  /** Read as the popup opens; a placement overrides `side` and `align`, and `null` keeps them. */
+  readonly place?: (trigger: HTMLElement) => SharedTooltipPlacement | null;
   readonly variant?: "default" | "glass" | "code";
+  readonly className?: string;
+}
+
+export interface SharedTooltipPlacement {
+  readonly side: NonNullable<SharedTooltipContent["side"]>;
+  readonly align: NonNullable<SharedTooltipContent["align"]>;
+  /**
+   * The popup lies over other triggers. The pointer passes through to them, and the popup opens
+   * only after a rest on each one instead of following a sweep across them. It never falls back
+   * to the other axis, where it would cover its own trigger.
+   */
+  readonly overTriggers: boolean;
+  readonly variant?: SharedTooltipContent["variant"];
   readonly className?: string;
 }
 
 interface SharedTooltipState extends SharedTooltipContent {
   readonly anchor: HTMLElement;
+  readonly placement: SharedTooltipPlacement | null;
   readonly positionAnchor: ReturnType<typeof createPositionAnchor> | undefined;
   readonly open: boolean;
   /** Jump to the new anchor instead of sliding there from the previous one. */
@@ -79,10 +96,28 @@ function setAriaDescribedBy(element: HTMLElement, id: string, present: boolean) 
   else element.removeAttribute("aria-describedby");
 }
 
+/** New content for an open or pending popup, which stays on the side it was placed on. */
+function withContent(state: SharedTooltipState, content: SharedTooltipContent): SharedTooltipState {
+  const { placement } = state;
+  return {
+    ...state,
+    ...content,
+    ...(placement ? { side: placement.side, align: placement.align } : {}),
+  };
+}
+
 // Sliding between unlike tooltips (a row's side card and its button's label) sweeps the popup across
-// the row under the pointer, stealing its hover; only like tooltips, as in a toolbar, glide.
-function isLikePlacement(a: SharedTooltipContent, b: SharedTooltipContent) {
-  return a.side === b.side && a.align === b.align && a.variant === b.variant;
+// the row under the pointer, stealing its hover; only like tooltips, as in a toolbar, glide. A
+// placement decides the side, align and variant the popup really shows.
+function isLikePlacement(
+  a: SharedTooltipContent & { readonly placement: SharedTooltipPlacement | null },
+  b: SharedTooltipContent & { readonly placement: SharedTooltipPlacement | null },
+) {
+  return (
+    a.side === b.side &&
+    a.align === b.align &&
+    (a.placement?.variant ?? a.variant) === (b.placement?.variant ?? b.variant)
+  );
 }
 
 function createPositionAnchor(anchor: HTMLElement) {
@@ -127,9 +162,9 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
   const findHoveredAncestor = (
     relatedTarget: EventTarget | null,
   ): [HTMLElement, HoveredTrigger] | null => {
-    let node: Node | null = relatedTarget instanceof Node ? relatedTarget : null;
+    let node: Node | null = isNode(relatedTarget) ? relatedTarget : null;
     while (node) {
-      if (node instanceof HTMLElement) {
+      if (isHTMLElement(node)) {
         const entry = hovered.current.get(node);
         if (entry) return [node, entry];
       }
@@ -140,19 +175,35 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
   const [api] = useState<SharedTooltipApi>(() => {
     const show: SharedTooltipApi["show"] = (anchor, content, immediate) => {
       clearTimer();
-      const active = current.current?.open ? current.current : null;
-      const next = {
+      const placement = content.place?.(anchor) ?? null;
+      const showing = current.current?.open ? current.current : null;
+      const placed = {
         ...content,
+        ...(placement ? { side: placement.side, align: placement.align } : {}),
+        placement,
+      };
+      const next = {
+        ...placed,
         anchor,
         positionAnchor: content.holdPositionOnExit ? createPositionAnchor(anchor) : undefined,
         open: true,
-        instant: active !== null && active.anchor !== anchor && !isLikePlacement(active, content),
+        instant: showing !== null && showing.anchor !== anchor && !isLikePlacement(showing, placed),
       };
       // A Root that mounts open skips Base UI's mount transition, so the popup would slide in from (0,0).
       if (!current.current) flushSync(() => commit({ ...next, open: false }));
+      const active = current.current;
+      if (active?.open && active.anchor === anchor) {
+        commit(next);
+        return;
+      }
+      if (active?.open && (placement?.overTriggers || active.placement?.overTriggers)) {
+        // A popup over other triggers closes at once, so it never moves to or turns into the next.
+        commit({ ...active, open: false });
+      }
       const open = current.current?.open === true;
       const reopen = performance.now() - lastClosedAt.current < REOPEN_WINDOW_MS;
-      if (immediate || open || reopen) {
+      // Over other triggers, it waits for a rest on each one instead of following a sweep.
+      if (!placement?.overTriggers && (immediate || open || reopen)) {
         commit(next);
         return;
       }
@@ -177,6 +228,12 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
       // Hover-only triggers can move as soon as the pointer leaves, during the close grace period.
       current.current.positionAnchor?.freeze();
       clearTimer();
+      // The pointer passes through a popup over other triggers, so there is no travel into it,
+      // and the next trigger waits for its own rest.
+      if (current.current.placement?.overTriggers) {
+        commit({ ...current.current, open: false });
+        return;
+      }
       timer.current = setTimeout(() => {
         if (current.current?.open) lastClosedAt.current = performance.now();
         if (current.current) commit({ ...current.current, open: false });
@@ -204,21 +261,22 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
         const existingHover = hovered.current.get(anchor);
         if (existingHover) hovered.current.set(anchor, { ...existingHover, content });
         if (pending.current?.anchor === anchor) {
-          pending.current = { ...pending.current, ...content };
+          pending.current = withContent(pending.current, content);
         }
         const active = current.current;
         if (!active || active.anchor !== anchor) return;
+        const next = withContent(active, content);
         if (
-          active.contentKey === content.contentKey &&
-          active.side === content.side &&
-          active.align === content.align &&
-          active.sideOffset === content.sideOffset &&
-          active.variant === content.variant &&
-          active.className === content.className
+          active.contentKey === next.contentKey &&
+          active.side === next.side &&
+          active.align === next.align &&
+          active.sideOffset === next.sideOffset &&
+          active.variant === next.variant &&
+          active.className === next.className
         ) {
           return;
         }
-        commit({ ...active, ...content });
+        commit(next);
       },
       hide,
       dismiss(anchor) {
@@ -266,13 +324,20 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
             side={state.side ?? "top"}
             align={state.align ?? "center"}
             sideOffset={state.sideOffset ?? 4}
-            variant={state.variant ?? "default"}
+            variant={state.placement?.variant ?? state.variant ?? "default"}
             instantPosition={state.instant}
-            className={cn("pointer-events-auto", state.className)}
+            {...(state.placement?.overTriggers
+              ? { collisionAvoidance: { fallbackAxisSide: "none" } }
+              : {})}
+            className={cn(
+              state.placement?.overTriggers ? "pointer-events-none" : "pointer-events-auto",
+              state.className,
+              state.placement?.className,
+            )}
             onMouseEnter={() => api.holdOpen()}
             onMouseLeave={(event) => {
               const next = event.relatedTarget;
-              if (next instanceof Node && state.anchor.contains(next)) return;
+              if (isNode(next) && state.anchor.contains(next)) return;
               api.hide(state.anchor);
             }}
           >
@@ -335,10 +400,10 @@ export function useSharedTooltip(
       );
     },
     onPointerLeave: (event) => api.leave(event.currentTarget, event.relatedTarget),
-    // Keyboard focus shows it at once, as Base UI does.
+    // Keyboard focus shows it at once, as Base UI does, except over other triggers.
     onFocus: (event) => {
       // A wrapper's handler sees focus bubble from the control inside it, so check the focused element.
-      const focused = event.target instanceof Element ? event.target : event.currentTarget;
+      const focused = isElement(event.target) ? event.target : event.currentTarget;
       if (enabled && focused.matches(":focus-visible")) {
         anchorRef.current = event.currentTarget;
         api.show(event.currentTarget, content, true);
@@ -391,6 +456,7 @@ export function SharedTooltipTrigger({
   align,
   sideOffset,
   holdPositionOnExit = false,
+  place,
   variant,
   className,
   disabled = false,
@@ -402,6 +468,7 @@ export function SharedTooltipTrigger({
   align?: SharedTooltipContent["align"];
   sideOffset?: SharedTooltipContent["sideOffset"];
   holdPositionOnExit?: boolean;
+  place?: SharedTooltipContent["place"];
   variant?: SharedTooltipContent["variant"];
   className?: SharedTooltipContent["className"];
   disabled?: boolean | undefined;
@@ -413,6 +480,7 @@ export function SharedTooltipTrigger({
       contentKey: label,
       side,
       holdPositionOnExit,
+      ...(place ? { place } : {}),
       ...(align ? { align } : {}),
       ...(sideOffset === undefined ? {} : { sideOffset }),
       ...(variant ? { variant } : {}),
