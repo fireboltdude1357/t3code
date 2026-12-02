@@ -63,6 +63,8 @@ interface SharedTooltipState extends SharedTooltipContent {
   readonly placement: SharedTooltipPlacement | null;
   readonly positionAnchor: ReturnType<typeof createPositionAnchor> | undefined;
   readonly open: boolean;
+  /** Jump to the new anchor instead of sliding there from the previous one. */
+  readonly instant: boolean;
 }
 
 interface HoveredTrigger {
@@ -102,6 +104,20 @@ function withContent(state: SharedTooltipState, content: SharedTooltipContent): 
     ...content,
     ...(placement ? { side: placement.side, align: placement.align } : {}),
   };
+}
+
+// Sliding between unlike tooltips (a row's side card and its button's label) sweeps the popup across
+// the row under the pointer, stealing its hover; only like tooltips, as in a toolbar, glide. A
+// placement decides the side, align and variant the popup really shows.
+function isLikePlacement(
+  a: SharedTooltipContent & { readonly placement: SharedTooltipPlacement | null },
+  b: SharedTooltipContent & { readonly placement: SharedTooltipPlacement | null },
+) {
+  return (
+    a.side === b.side &&
+    a.align === b.align &&
+    (a.placement?.variant ?? a.variant) === (b.placement?.variant ?? b.variant)
+  );
 }
 
 function createPositionAnchor(anchor: HTMLElement) {
@@ -160,13 +176,18 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
     const show: SharedTooltipApi["show"] = (anchor, content, immediate) => {
       clearTimer();
       const placement = content.place?.(anchor) ?? null;
-      const next = {
+      const showing = current.current?.open ? current.current : null;
+      const placed = {
         ...content,
         ...(placement ? { side: placement.side, align: placement.align } : {}),
         placement,
+      };
+      const next = {
+        ...placed,
         anchor,
         positionAnchor: content.holdPositionOnExit ? createPositionAnchor(anchor) : undefined,
         open: true,
+        instant: showing !== null && showing.anchor !== anchor && !isLikePlacement(showing, placed),
       };
       // A Root that mounts open skips Base UI's mount transition, so the popup would slide in from (0,0).
       if (!current.current) flushSync(() => commit({ ...next, open: false }));
@@ -304,6 +325,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
             align={state.align ?? "center"}
             sideOffset={state.sideOffset ?? 4}
             variant={state.placement?.variant ?? state.variant ?? "default"}
+            instantPosition={state.instant}
             {...(state.placement?.overTriggers
               ? { collisionAvoidance: { fallbackAxisSide: "none" } }
               : {})}

@@ -110,7 +110,10 @@ function TooltipTrigger(props: TooltipPrimitive.Trigger.Props) {
   );
 }
 
-function TooltipPositioner(props: TooltipPrimitive.Positioner.Props) {
+function TooltipPositioner({
+  instantPosition = false,
+  ...props
+}: TooltipPrimitive.Positioner.Props & { instantPosition?: boolean }) {
   const titlebarHeight = useNativeTitlebarHeight();
   const holdPositionOnExit = use(TooltipScrollContext)?.holdPositionOnExit;
   return (
@@ -119,6 +122,7 @@ function TooltipPositioner(props: TooltipPrimitive.Positioner.Props) {
         "pointer-events-none z-[140] max-w-(--available-width) transition-[top,left,right,bottom,transform] data-instant:transition-none",
         // Defer repositioning until the popup's fade finishes when its trigger scrolls away.
         holdPositionOnExit && "data-closed:delay-(--default-transition-duration)",
+        instantPosition && "transition-none",
       )}
       collisionPadding={{
         top: COLLISION_PADDING + titlebarHeight,
@@ -140,6 +144,7 @@ function TooltipPopup({
   variant = "default",
   anchor,
   collisionAvoidance,
+  instantPosition = false,
   children,
   ...props
 }: TooltipPrimitive.Popup.Props & {
@@ -149,6 +154,8 @@ function TooltipPopup({
   variant?: "default" | "glass" | "code";
   anchor?: TooltipPrimitive.Positioner.Props["anchor"];
   collisionAvoidance?: TooltipPrimitive.Positioner.Props["collisionAvoidance"];
+  /** Move to a new anchor at once rather than sliding from the previous one. */
+  instantPosition?: boolean;
 }) {
   return (
     <TooltipPrimitive.Portal container={usePortalContainer()}>
@@ -158,6 +165,7 @@ function TooltipPopup({
         side={side}
         sideOffset={sideOffset}
         {...(collisionAvoidance ? { collisionAvoidance } : {})}
+        instantPosition={instantPosition}
       >
         <TooltipPrimitive.Popup
           className={cn(
