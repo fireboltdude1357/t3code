@@ -344,25 +344,26 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
-  it.effect("adds missing defaults when the only leftover is a removed command's default", () =>
+  it.effect("leaves a file holding a removed command's default unwritten at startup", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
       const keybindings = yield* Keybindings.Keybindings;
-      const custom = { key: "mod+j", command: "terminal.toggle" } as const;
-      yield* fs.writeFileString(
-        keybindingsConfigPath,
-        JSON.stringify([
-          { key: "mod+shift+0", command: "home.open", when: "!terminalFocus" },
-          custom,
-        ]),
-      );
+      const original = `[
+  // mine
+  { "key": "mod+shift+0", "command": "home.open", "when": "!terminalFocus" },
+  { "key": "mod+j", "command": "terminal.toggle" },
+]
+`;
+      yield* fs.writeFileString(keybindingsConfigPath, original);
 
       yield* keybindings.syncDefaultKeybindingsOnStartup;
-      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
-      assert.deepInclude(persisted, custom);
-      assert.isTrue(persisted.some((rule) => rule.command === "workspace.focusNext"));
-      assert.deepEqual((yield* keybindings.loadConfigState).issues, []);
+      assert.equal(yield* fs.readFileString(keybindingsConfigPath), original);
+      const configState = yield* keybindings.loadConfigState;
+      assert.deepEqual(configState.issues, []);
+      assert.isTrue(
+        configState.keybindings.some((binding) => binding.command === "workspace.focusNext"),
+      );
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
