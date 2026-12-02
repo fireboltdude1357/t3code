@@ -33,6 +33,7 @@ import {
 } from "./sidebarPopoutState";
 
 const BOUNDS_SAVE_DELAY_MS = 300;
+const STYLESHEET_WAIT_MS = 2000;
 
 let teardown: (() => void) | null = null;
 let mountedHosts = 0;
@@ -124,7 +125,12 @@ const touchesStylesheets = (record: MutationRecord) =>
   Array.from(record.addedNodes).some(isStylesheet) ||
   Array.from(record.removedNodes).some(isStylesheet);
 
-function prepareDocument(popout: Window): { root: HTMLElement; dispose: () => void } {
+function prepareDocument(popout: Window): {
+  root: HTMLElement;
+  /** Settles once the copied stylesheet links have loaded; null when there are none. */
+  styled: Promise<void> | null;
+  dispose: () => void;
+} {
   const target = popout.document;
   const title = target.createElement("title");
   title.textContent = m(msg("Threads"));
@@ -156,11 +162,32 @@ function prepareDocument(popout: Window): { root: HTMLElement; dispose: () => vo
   target.adoptedStyleSheets = [themeSheet];
   const stopTheme = subscribeThemeCss((css) => themeSheet.replaceSync(css));
 
+  const links = Array.from(clones.values()).filter((clone) =>
+    clone.matches('link[href]:not([href=""]):not([disabled])'),
+  );
+  const styled =
+    links.length === 0
+      ? null
+      : Promise.race([
+          Promise.all(
+            links.map(
+              (link) =>
+                new Promise<void>((resolve) => {
+                  link.addEventListener("load", () => resolve(), { once: true });
+                  link.addEventListener("error", () => resolve(), { once: true });
+                }),
+            ),
+          ),
+          // A link that never settles, such as one removed before it loaded, stops the wait here.
+          new Promise<void>((resolve) => setTimeout(resolve, STYLESHEET_WAIT_MS)),
+        ]).then(() => undefined);
+
   const root = target.createElement("div");
   root.className = "flex h-dvh flex-col overflow-hidden bg-sidebar text-sidebar-foreground";
   target.body.replaceChildren(root);
   return {
     root,
+    styled,
     dispose: () => {
       headObserver.disconnect();
       htmlObserver.disconnect();
@@ -252,7 +279,7 @@ export function popOutSidebar(): boolean {
   );
   if (!popout) return false;
 
-  const { root, dispose } = prepareDocument(popout);
+  const { root, styled, dispose } = prepareDocument(popout);
   const stopForwarding = forwardUnhandledKeys(popout);
   let boundsTimer: ReturnType<typeof setTimeout> | null = null;
   const onResize = () => {
@@ -307,7 +334,14 @@ export function popOutSidebar(): boolean {
     window.removeEventListener("pagehide", onMainHide);
   };
   rememberPoppedOut(true);
-  publishSidebarPopoutState({ status: "popped", window: popout, root });
+  const popped = { status: "popped", window: popout, root, styled: styled === null } as const;
+  publishSidebarPopoutState(popped);
+  // The sidebar renders once its copied stylesheets load. Rendered unstyled, Input's 5000000s
+  // background transition would keep the browser's white, and rows moving as the CSS lands would
+  // read to the shift guard as a shift under the pointer.
+  void styled?.then(() => {
+    if (getSidebarPopoutState() === popped) publishSidebarPopoutState({ ...popped, styled: true });
+  });
   return true;
 }
 

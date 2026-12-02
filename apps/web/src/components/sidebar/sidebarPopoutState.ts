@@ -4,7 +4,13 @@ import { isForwardingKey } from "../../lib/forwardedKeyScope";
 
 export type SidebarPopoutState =
   | { readonly status: "docked" }
-  | { readonly status: "popped"; readonly window: Window; readonly root: HTMLElement };
+  | {
+      readonly status: "popped";
+      readonly window: Window;
+      readonly root: HTMLElement;
+      /** Whether the popout's copied stylesheets have loaded, so the sidebar can render there. */
+      readonly styled: boolean;
+    };
 
 export const DOCKED: SidebarPopoutState = { status: "docked" };
 

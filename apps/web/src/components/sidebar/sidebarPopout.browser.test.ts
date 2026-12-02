@@ -2,6 +2,7 @@ import type { DesktopBridge } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { dispatchCommandPalette, useCommandPaletteStore } from "../../commandPaletteStore";
+import { fakeTimers } from "../../../test/render";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { isTerminalFocused } from "../../lib/terminalFocus";
@@ -54,6 +55,8 @@ describe("sidebar popout", () => {
     };
 
     using popout = popOut();
+    // Style tags apply at once, so there is nothing to wait for.
+    expect(getSidebarPopoutState()).toMatchObject({ styled: true });
     expect(popout.root.ownerDocument).toBe(popout.window.document);
     const html = popout.window.document.documentElement;
     expect(html.classList.contains("popout-test-theme")).toBe(true);
@@ -68,6 +71,56 @@ describe("sidebar popout", () => {
 
     expect(popout.window.getComputedStyle(probe).color).toBe("rgb(4, 5, 6)");
     expect(html.classList.contains("popout-test-theme")).toBe(false);
+  });
+
+  it("marks the popout styled once its stylesheet links load", async () => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = URL.createObjectURL(new Blob([""], { type: "text/css" }));
+    await new Promise((resolve) => {
+      link.addEventListener("load", resolve, { once: true });
+      document.head.append(link);
+    });
+    using _link = {
+      [Symbol.dispose]: () => {
+        link.remove();
+        URL.revokeObjectURL(link.href);
+      },
+    };
+
+    using popout = popOut();
+    const clone = Array.from(
+      popout.window.document.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
+    ).find((candidate) => candidate.href === link.href);
+    expect(clone?.sheet).toBeNull();
+    expect(getSidebarPopoutState()).toMatchObject({ styled: false });
+
+    await vi.waitFor(() => expect(getSidebarPopoutState()).toMatchObject({ styled: true }));
+    expect(clone?.sheet).not.toBeNull();
+  });
+
+  it("renders the sidebar anyway when a stylesheet link never settles", async () => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = URL.createObjectURL(new Blob([""], { type: "text/css" }));
+    document.head.append(link);
+    using _link = {
+      [Symbol.dispose]: () => {
+        link.remove();
+        URL.revokeObjectURL(link.href);
+      },
+    };
+    using _timers = fakeTimers();
+
+    using _popout = popOut();
+    // Its clone goes too, before it loaded, so it never fires load or error.
+    link.remove();
+    await mutationsDelivered();
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(getSidebarPopoutState()).toMatchObject({ styled: false });
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(getSidebarPopoutState()).toMatchObject({ styled: true });
   });
 
   it("mirrors the body class but not the main body's transient styles", async () => {

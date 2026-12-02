@@ -37,6 +37,7 @@ export function SidebarPopoutPortal({
 }) {
   const gt = useGT();
   const style = { "--panel-animation-duration": `${panelAnimationDurationMs}ms` } as CSSProperties;
+  if (!popout.styled) return null;
   return createPortal(
     <SidebarPopoutContext value={true}>
       <PortalContainerProvider value={popout.root}>
@@ -51,7 +52,7 @@ export function SidebarPopoutPortal({
               className="h-full w-full"
               data-app-sidebar=""
               role="navigation"
-              aria-label={gt("Threads")}
+              aria-label={gt`Threads`}
             >
               <ThreadSidebar routeReveal={routeReveal} />
             </Sidebar>
