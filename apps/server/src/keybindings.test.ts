@@ -320,6 +320,33 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("drops an untouched default for a removed command on startup", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const keybindings = yield* Keybindings.Keybindings;
+      const retired = { key: "mod+shift+0", command: "home.open", when: "!terminalFocus" };
+      const edited = { key: "mod+shift+9", command: "home.open" };
+      const persistedCommands = Effect.map(fs.readFileString(keybindingsConfigPath), (raw) =>
+        (JSON.parse(raw) as ReadonlyArray<{ readonly command: string }>).map(
+          (entry) => entry.command,
+        ),
+      );
+
+      yield* fs.writeFileString(
+        keybindingsConfigPath,
+        JSON.stringify([retired, { key: "mod+j", command: "terminal.toggle" }]),
+      );
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.notInclude(yield* persistedCommands, "home.open");
+      assert.deepEqual((yield* keybindings.loadConfigState).issues, []);
+
+      yield* fs.writeFileString(keybindingsConfigPath, JSON.stringify([edited]));
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.deepEqual(yield* persistedCommands, ["home.open"]);
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("leaves a customized command without the late default", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;

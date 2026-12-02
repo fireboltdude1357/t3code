@@ -118,6 +118,23 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   },
 ];
 
+// Defaults this fork once wrote into keybindings.json for commands it has since removed (Home).
+// An exact copy is the fork's own leftover, so startup deletes it instead of reporting it as invalid.
+const RETIRED_DEFAULT_KEYBINDINGS: ReadonlyArray<Readonly<Record<string, string>>> = [
+  { key: "mod+shift+0", command: "home.open", when: "!terminalFocus" },
+];
+
+function isRetiredDefaultKeybinding(entry: unknown): boolean {
+  return (
+    Predicate.isObject(entry) &&
+    RETIRED_DEFAULT_KEYBINDINGS.some(
+      (retired) =>
+        Object.keys(entry).length === Object.keys(retired).length &&
+        Object.entries(retired).every(([field, value]) => entry[field] === value),
+    )
+  );
+}
+
 function keybindingShortcutContext(rule: KeybindingRule): string | null {
   const parsed = parseKeybindingShortcut(rule.key);
   if (!parsed) return null;
@@ -490,6 +507,13 @@ const make = Effect.gen(function* () {
         }
         yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
         return;
+      }
+
+      const rawEntries = decodeRawKeybindingsEntriesExit(yield* readRawConfig);
+      if (rawEntries._tag === "Success" && rawEntries.value.some(isRetiredDefaultKeybinding)) {
+        yield* writeConfigAtomically(
+          rawEntries.value.filter((entry) => !isRetiredDefaultKeybinding(entry)),
+        );
       }
 
       const runtimeConfig = yield* loadRuntimeCustomKeybindingsConfig();
