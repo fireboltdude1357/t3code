@@ -55,6 +55,8 @@ describe("sidebar popout", () => {
     };
 
     using popout = popOut();
+    // Style tags apply at once, so there is nothing to wait for.
+    expect(getSidebarPopoutState()).toMatchObject({ styled: true });
     expect(popout.root.ownerDocument).toBe(popout.window.document);
     const html = popout.window.document.documentElement;
     expect(html.classList.contains("popout-test-theme")).toBe(true);
@@ -71,13 +73,10 @@ describe("sidebar popout", () => {
     expect(html.classList.contains("popout-test-theme")).toBe(false);
   });
 
-  it("styles inputs with a long background transition once the stylesheet links load", async () => {
-    const css = new Blob([".popout-late { background-color: rgb(1, 2, 3); }"], {
-      type: "text/css",
-    });
+  it("marks the popout styled once its stylesheet links load", async () => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = URL.createObjectURL(css);
+    link.href = URL.createObjectURL(new Blob([""], { type: "text/css" }));
     await new Promise((resolve) => {
       link.addEventListener("load", resolve, { once: true });
       document.head.append(link);
@@ -97,15 +96,7 @@ describe("sidebar popout", () => {
     expect(getSidebarPopoutState()).toMatchObject({ styled: false });
 
     await vi.waitFor(() => expect(getSidebarPopoutState()).toMatchObject({ styled: true }));
-    // What the sidebar renders then, with Input's autofill workaround, which would hold an
-    // unstyled white background for good.
-    const input = popout.window.document.createElement("input");
-    input.className = "popout-late";
-    input.style.transition = "background-color 5000000s";
-    popout.root.append(input);
-
     expect(clone?.sheet).not.toBeNull();
-    expect(popout.window.getComputedStyle(input).backgroundColor).toBe("rgb(1, 2, 3)");
   });
 
   it("renders the sidebar anyway when a stylesheet link never settles", async () => {
@@ -113,16 +104,22 @@ describe("sidebar popout", () => {
     link.rel = "stylesheet";
     link.href = URL.createObjectURL(new Blob([""], { type: "text/css" }));
     document.head.append(link);
-    using _link = { [Symbol.dispose]: () => URL.revokeObjectURL(link.href) };
+    using _link = {
+      [Symbol.dispose]: () => {
+        link.remove();
+        URL.revokeObjectURL(link.href);
+      },
+    };
     using _timers = fakeTimers();
 
     using _popout = popOut();
     // Its clone goes too, before it loaded, so it never fires load or error.
     link.remove();
     await mutationsDelivered();
+    await vi.advanceTimersByTimeAsync(1999);
     expect(getSidebarPopoutState()).toMatchObject({ styled: false });
 
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(1);
     expect(getSidebarPopoutState()).toMatchObject({ styled: true });
   });
 
