@@ -338,7 +338,10 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         JSON.stringify([retired, { key: "mod+j", command: "terminal.toggle" }]),
       );
       yield* keybindings.syncDefaultKeybindingsOnStartup;
-      assert.notInclude(yield* persistedCommands, "home.open");
+      const cleaned = yield* persistedCommands;
+      assert.notInclude(cleaned, "home.open");
+      assert.include(cleaned, "terminal.toggle");
+      assert.include(cleaned, "workspace.focusNext");
       assert.deepEqual((yield* keybindings.loadConfigState).issues, []);
 
       yield* fs.writeFileString(keybindingsConfigPath, JSON.stringify([edited]));

@@ -513,6 +513,13 @@ const make = Effect.gen(function* () {
       if (rawEntries._tag === "Success" && rawEntries.value.some(isRetiredDefaultKeybinding)) {
         yield* writeConfigAtomically(
           rawEntries.value.filter((entry) => !isRetiredDefaultKeybinding(entry)),
+        ).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("could not remove retired default keybindings", {
+              path: keybindingsConfigPath,
+              error: error.detail,
+            }),
+          ),
         );
       }
 
