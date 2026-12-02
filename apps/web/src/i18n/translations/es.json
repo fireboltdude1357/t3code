@@ -16776,6 +16776,8 @@
     ]
   ],
   "fef2638aa5e797f4": "Mostrar error completo",
+  "7a414af5f17e0cdb": ["A \"", ["font"], "\" le faltan letras latinas"],
+  "55ae5ce8170939ff": "El texto de T3 Code las necesita, así que se mantuvo la fuente actual.",
   "66900542779613c5": ["\"", ["font"], "\" no es monoespaciada"],
   "dda62607690bac8e": "El código y la terminal necesitan una fuente de ancho fijo, así que se mantuvo la fuente actual.",
   "6a328224de0502b9": "predeterminada",
