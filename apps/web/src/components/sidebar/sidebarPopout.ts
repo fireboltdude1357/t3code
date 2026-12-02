@@ -158,6 +158,21 @@ function prepareDocument(popout: Window): { root: HTMLElement; dispose: () => vo
 
   const root = target.createElement("div");
   root.className = "flex h-dvh flex-col overflow-hidden bg-sidebar text-sidebar-foreground";
+  // Cloned links load after the sidebar renders, and Input's 5000000s background transition
+  // would keep the unstyled white. Content that was never displayed has nothing to transition from.
+  const links = Array.from(clones.values()).filter((clone) => clone.matches("link"));
+  if (links.length > 0) {
+    root.style.display = "none";
+    void Promise.all(
+      links.map(
+        (link) =>
+          new Promise((resolve) => {
+            link.addEventListener("load", resolve, { once: true });
+            link.addEventListener("error", resolve, { once: true });
+          }),
+      ),
+    ).then(() => root.style.removeProperty("display"));
+  }
   target.body.replaceChildren(root);
   return {
     root,

@@ -70,6 +70,37 @@ describe("sidebar popout", () => {
     expect(html.classList.contains("popout-test-theme")).toBe(false);
   });
 
+  it("styles inputs with a long background transition once the stylesheet links load", async () => {
+    const css = new Blob([".popout-late { background-color: rgb(1, 2, 3); }"], {
+      type: "text/css",
+    });
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = URL.createObjectURL(css);
+    await new Promise((resolve) => {
+      link.addEventListener("load", resolve, { once: true });
+      document.head.append(link);
+    });
+    using _link = {
+      [Symbol.dispose]: () => {
+        link.remove();
+        URL.revokeObjectURL(link.href);
+      },
+    };
+
+    using popout = popOut();
+    // Input's autofill workaround, which would hold the unstyled white background for good.
+    const input = popout.window.document.createElement("input");
+    input.className = "popout-late";
+    input.style.transition = "background-color 5000000s";
+    popout.root.append(input);
+    popout.window.getComputedStyle(input).backgroundColor;
+    const clone = popout.window.document.head.querySelector('link[rel="stylesheet"]');
+    await new Promise((resolve) => clone?.addEventListener("load", resolve, { once: true }));
+
+    expect(popout.window.getComputedStyle(input).backgroundColor).toBe("rgb(1, 2, 3)");
+  });
+
   it("mirrors the body class but not the main body's transient styles", async () => {
     using popout = popOut();
     const body = popout.window.document.body;
