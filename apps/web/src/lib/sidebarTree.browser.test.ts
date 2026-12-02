@@ -185,4 +185,40 @@ describe("sidebar keyboard navigation", () => {
       expect(document.activeElement).toBe(document.body);
     }
   });
+
+  it("navigates a list rendered in another window, as in the popped-out sidebar", async () => {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    using _frame = { [Symbol.dispose]: () => frame.remove() };
+    const frameDocument = frame.contentDocument;
+    if (!frameDocument) throw new Error("iframe has no document");
+    const root = frameDocument.createElement("div");
+    frameDocument.body.append(root);
+    const row = (id: string) => {
+      const element = frameDocument.createElement("button");
+      element.dataset.sidebarRow = id;
+      root.append(element);
+      return element;
+    };
+    const first = row("first");
+    const second = row("second");
+    using _tree = { [Symbol.dispose]: installSidebarTree(root) };
+
+    first.focus();
+    press(first, "ArrowDown");
+    expect(frameDocument.activeElement).toBe(second);
+
+    const menus: MouseEvent[] = [];
+    second.addEventListener("contextmenu", (event) => menus.push(event));
+    press(second, "ContextMenu");
+    second.dispatchEvent(
+      new KeyboardEvent("keyup", { key: "ContextMenu", bubbles: true, cancelable: true }),
+    );
+    expect(menus.map((event) => event.button)).toEqual([-1]);
+
+    second.remove();
+    const remounted = row("second");
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    expect(frameDocument.activeElement).toBe(remounted);
+  });
 });

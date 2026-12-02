@@ -35,6 +35,8 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { PortalContainerProvider } from "../ui/portal-container";
+import { useOpenSidebarPopoutRoot } from "../sidebar/sidebarPopoutState";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { type ChatFileAttachment, isImageAttachment } from "../../types";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -47,14 +49,18 @@ function useThreadGuestShare(threadRef: ScopedThreadRef | null): ThreadGuestShar
 }
 
 export function GuestShareDialogHost() {
-  const threadRef = useAtomValue(guestShareDialogThreadAtom);
-  if (threadRef === null) return null;
+  const request = useAtomValue(guestShareDialogThreadAtom);
+  const container = useOpenSidebarPopoutRoot(request?.container ?? null);
+  if (request === null) return null;
+  const { threadRef } = request;
   return (
-    <GuestShareDialog
-      key={`${threadRef.environmentId}:${threadRef.threadId}`}
-      threadRef={threadRef}
-      onClose={() => appAtomRegistry.set(guestShareDialogThreadAtom, null)}
-    />
+    <PortalContainerProvider value={container}>
+      <GuestShareDialog
+        key={`${threadRef.environmentId}:${threadRef.threadId}`}
+        threadRef={threadRef}
+        onClose={() => appAtomRegistry.set(guestShareDialogThreadAtom, null)}
+      />
+    </PortalContainerProvider>
   );
 }
 
