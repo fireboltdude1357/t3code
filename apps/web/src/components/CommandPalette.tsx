@@ -86,8 +86,16 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
+  AppWindowIcon,
+  PanelLeftIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import {
+  dockSidebar,
+  requestSidebarPopout,
+  useSidebarPopoutAllowed,
+} from "./sidebar/sidebarPopout";
+import { useSidebarPopoutState } from "./sidebar/sidebarPopoutState";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -811,6 +819,8 @@ function OpenCommandPaletteDialog(props: {
     : activeDraftThread
       ? scopeThreadRef(activeDraftThread.environmentId, activeDraftThread.threadId)
       : null;
+  const sidebarPoppedOut = useSidebarPopoutState().status === "popped";
+  const sidebarPopoutAllowed = useSidebarPopoutAllowed();
   const activeThreadPreviewOpen = useRightPanelStore(
     (state) => selectActiveRightPanel(state.byThreadKey, previewPanelThreadRef) === "preview",
   );
@@ -1533,6 +1543,33 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (portForwardItem) actionItems.push(portForwardItem);
+
+  if (sidebarPoppedOut) {
+    actionItems.push({
+      kind: "action",
+      value: "action:dock-sidebar",
+      searchTerms: ["dock", "sidebar", "threads", "window", "monitor"],
+      title: gt({
+        context: "verb, returns the popped-out sidebar to the main window",
+      })`Dock sidebar`,
+      icon: <PanelLeftIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        dockSidebar();
+      },
+    });
+  } else if (sidebarPopoutAllowed) {
+    actionItems.push({
+      kind: "action",
+      value: "action:pop-out-sidebar",
+      searchTerms: ["pop out", "sidebar", "threads", "window", "monitor", "detach"],
+      title: gt`Pop out sidebar`,
+      description: gt`Move the thread list into its own window`,
+      icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        requestSidebarPopout();
+      },
+    });
+  }
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"
