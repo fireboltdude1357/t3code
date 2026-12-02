@@ -119,7 +119,8 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
 ];
 
 // Defaults this fork once wrote into keybindings.json for commands it has since removed (Home).
-// An exact copy is the fork's own leftover, so startup deletes it instead of reporting it as invalid.
+// Loading skips an exact copy instead of reporting it, so it neither warns nor blocks the
+// startup default sync. An entry the user changed is still reported.
 const RETIRED_DEFAULT_KEYBINDINGS: ReadonlyArray<Readonly<Record<string, string>>> = [
   { key: "mod+shift+0", command: "home.open", when: "!terminalFocus" },
 ];
@@ -371,6 +372,7 @@ const make = Effect.gen(function* () {
     const keybindings: KeybindingRule[] = [];
     const issues: ServerConfigIssue[] = [];
     for (const [index, entry] of decodedEntries.value.entries()) {
+      if (isRetiredDefaultKeybinding(entry)) continue;
       const decodedRule = decodeKeybindingRuleExit(entry);
       if (decodedRule._tag === "Failure") {
         const detail = Cause.pretty(decodedRule.cause);
@@ -507,20 +509,6 @@ const make = Effect.gen(function* () {
         }
         yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
         return;
-      }
-
-      const rawEntries = decodeRawKeybindingsEntriesExit(yield* readRawConfig);
-      if (rawEntries._tag === "Success" && rawEntries.value.some(isRetiredDefaultKeybinding)) {
-        yield* writeConfigAtomically(
-          rawEntries.value.filter((entry) => !isRetiredDefaultKeybinding(entry)),
-        ).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("could not remove retired default keybindings", {
-              path: keybindingsConfigPath,
-              error: error.detail,
-            }),
-          ),
-        );
       }
 
       const runtimeConfig = yield* loadRuntimeCustomKeybindingsConfig();

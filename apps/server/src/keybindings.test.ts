@@ -12,7 +12,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ServerConfig from "./config.ts";
 import * as Keybindings from "./keybindings.ts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SharedKeybindings from "@t3tools/shared/keybindings";
 import { KeybindingsConfigError, MAX_KEYBINDINGS_COUNT } from "@t3tools/contracts";
 
@@ -321,58 +320,50 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
-  it.effect("drops an untouched default for a removed command on startup", () =>
+  it.effect("ignores an untouched default for a removed command", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
       const keybindings = yield* Keybindings.Keybindings;
       const retired = { key: "mod+shift+0", command: "home.open", when: "!terminalFocus" };
-      const edited = { key: "mod+shift+9", command: "home.open" };
-      const persistedCommands = Effect.map(fs.readFileString(keybindingsConfigPath), (raw) =>
-        (JSON.parse(raw) as ReadonlyArray<{ readonly command: string }>).map(
-          (entry) => entry.command,
-        ),
-      );
-
       yield* fs.writeFileString(
         keybindingsConfigPath,
-        JSON.stringify([retired, { key: "mod+j", command: "terminal.toggle" }]),
+        JSON.stringify([
+          retired,
+          { ...retired, note: "mine" },
+          { key: "mod+shift+9", command: "home.open" },
+          { key: "mod+j", command: "terminal.toggle" },
+        ]),
       );
-      yield* keybindings.syncDefaultKeybindingsOnStartup;
-      const cleaned = yield* persistedCommands;
-      assert.notInclude(cleaned, "home.open");
-      assert.include(cleaned, "terminal.toggle");
-      assert.include(cleaned, "workspace.focusNext");
-      assert.deepEqual((yield* keybindings.loadConfigState).issues, []);
 
-      yield* fs.writeFileString(keybindingsConfigPath, JSON.stringify([edited]));
-      yield* keybindings.syncDefaultKeybindingsOnStartup;
-      assert.deepEqual(yield* persistedCommands, ["home.open"]);
+      const { issues } = yield* keybindings.loadConfigState;
+      assert.deepEqual(
+        issues.map((issue) => issue.kind === "keybindings.invalid-entry" && issue.index),
+        [1, 2],
+      );
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
-  // Windows and root ignore directory permissions, so the write would succeed there.
-  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32" || process.getuid?.() === 0)(
-    "keeps starting when it cannot remove a retired default",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
-        const keybindings = yield* Keybindings.Keybindings;
-        const original = JSON.stringify([
+  it.effect("adds missing defaults when the only leftover is a removed command's default", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const keybindings = yield* Keybindings.Keybindings;
+      const custom = { key: "mod+j", command: "terminal.toggle" } as const;
+      yield* fs.writeFileString(
+        keybindingsConfigPath,
+        JSON.stringify([
           { key: "mod+shift+0", command: "home.open", when: "!terminalFocus" },
-        ]);
-        yield* fs.writeFileString(keybindingsConfigPath, original);
-        const configDirectory = path.dirname(keybindingsConfigPath);
-        yield* Effect.acquireRelease(fs.chmod(configDirectory, 0o555), () =>
-          Effect.orDie(fs.chmod(configDirectory, 0o755)),
-        );
+          custom,
+        ]),
+      );
 
-        yield* keybindings.syncDefaultKeybindingsOnStartup;
-        assert.equal(yield* fs.readFileString(keybindingsConfigPath), original);
-        assert.lengthOf((yield* keybindings.loadConfigState).issues, 1);
-      }).pipe(Effect.scoped, Effect.provide(layerKeybindings())),
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.deepInclude(persisted, custom);
+      assert.isTrue(persisted.some((rule) => rule.command === "workspace.focusNext"));
+      assert.deepEqual((yield* keybindings.loadConfigState).issues, []);
+    }).pipe(Effect.provide(layerKeybindings())),
   );
 
   it.effect("leaves a customized command without the late default", () =>
