@@ -16870,6 +16870,8 @@
     ]
   ],
   "fef2638aa5e797f4": "Afficher l’erreur complète",
+  "7a414af5f17e0cdb": ["Il manque des lettres latines à « ", ["font"], " »"],
+  "55ae5ce8170939ff": "Le texte de T3 Code en a besoin, la police actuelle a donc été conservée.",
   "66900542779613c5": ["« ", ["font"], " » n’est pas à chasse fixe"],
   "dda62607690bac8e": "Le code et le terminal nécessitent une police à chasse fixe, la police actuelle a donc été conservée.",
   "6a328224de0502b9": "par défaut",
