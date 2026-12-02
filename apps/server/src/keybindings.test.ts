@@ -350,6 +350,27 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("keeps starting when it cannot remove a retired default", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const keybindings = yield* Keybindings.Keybindings;
+      const original = JSON.stringify([
+        { key: "mod+shift+0", command: "home.open", when: "!terminalFocus" },
+      ]);
+      yield* fs.writeFileString(keybindingsConfigPath, original);
+      const configDirectory = path.dirname(keybindingsConfigPath);
+      yield* Effect.acquireRelease(fs.chmod(configDirectory, 0o555), () =>
+        Effect.orDie(fs.chmod(configDirectory, 0o755)),
+      );
+
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.equal(yield* fs.readFileString(keybindingsConfigPath), original);
+      assert.lengthOf((yield* keybindings.loadConfigState).issues, 1);
+    }).pipe(Effect.scoped, Effect.provide(layerKeybindings())),
+  );
+
   it.effect("leaves a customized command without the late default", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
