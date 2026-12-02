@@ -18,8 +18,8 @@ import {
 import * as DateTime from "effect/DateTime";
 import { createModelCapabilities, createModelSelection } from "@t3tools/shared/model";
 import { usageLimitBlockedRun } from "@t3tools/shared/orchestrationV2ThreadError";
-import { decodeOptions, mFallback } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, type Msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 import { describe, expect, it } from "vite-plus/test";
 
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
@@ -32,6 +32,7 @@ import {
   deriveResumableRunId,
   deriveRunlessWorkStartedAt,
   deriveThreadActivityRun,
+  pendingProviderStartup,
   deriveThreadRuntime,
   formatModelSelectionEffort,
   formatProviderSubagentStatus,
@@ -454,6 +455,54 @@ describe("thread execution presentation", () => {
       instanceId: openRun.providerInstanceId,
       driver: session.driver,
     });
+    // A live session reaches its turn at once, so only a reported step shows before it.
+    const live = { ...starting, providerSessions: [{ ...session, status: "ready" as const }] };
+    expect(deriveThreadActivityRun(live)?.providerStartingLabel).toBeUndefined();
+    expect(
+      deriveThreadActivityRun({
+        ...live,
+        providerSessions: [{ ...session, status: "ready" as const, startupPhase: "launch" }],
+      })?.providerStartingLabel,
+    ).toBe("Starting Claude");
+    expect(
+      deriveThreadActivityRun({
+        ...starting,
+        providerSessions: [{ ...session, status: "stopped" as const }],
+      })?.providerStartingLabel,
+    ).toBe("Starting Claude");
+    expect(pendingProviderStartup(live, openRun.providerInstanceId)).toBeNull();
+    // Another provider's live session does not launch the one a send switches to.
+    expect(pendingProviderStartup(live, ProviderInstanceId.make("other-provider"))).toEqual({
+      phase: undefined,
+    });
+    expect(pendingProviderStartup(starting, openRun.providerInstanceId)).toEqual({
+      phase: undefined,
+    });
+    expect(pendingProviderStartup(null, openRun.providerInstanceId)).toEqual({ phase: undefined });
+    // A live session whose process is gone says so before the send reaches the server.
+    expect(
+      pendingProviderStartup(
+        { ...live, providerSessions: [{ ...session, status: "ready", startupPhase: "launch" }] },
+        openRun.providerInstanceId,
+      ),
+    ).toEqual({ phase: "launch" });
+    // A step another thread's start reported does not hold this thread's send.
+    expect(
+      pendingProviderStartup(
+        {
+          ...live,
+          providerSessions: [
+            {
+              ...session,
+              status: "ready",
+              startupPhase: "mcp",
+              startupPhaseThreadId: ThreadId.make("another-thread"),
+            },
+          ],
+        },
+        openRun.providerInstanceId,
+      ),
+    ).toBeNull();
 
     const providerTurnId = ProviderTurnId.make("provider-turn-starting");
     const turnStarted = {
@@ -952,17 +1001,15 @@ describe("presentProviderGoal", () => {
   });
 });
 
-// A Japanese catalogue for the duration units only, keyed by source message like the real one.
-const JAPANESE_UNITS: Record<string, string> = {
-  "{minutes}m {seconds}s": "{minutes}分{seconds}秒",
-};
-const japaneseUnits = ((encodedMsg: string, options?: Parameters<MFunctionType>[1]) => {
-  const vars: Record<string, unknown> = { ...decodeOptions(encodedMsg), ...options };
-  const translated = JAPANESE_UNITS[String(vars.$_source)];
-  return translated === undefined
-    ? mFallback(encodedMsg, options)
-    : translated.replace(/\{(\w+)\}/g, (_, key: string) => String(vars[key]));
-}) as MFunctionType;
+// A Japanese translation of the minutes-and-seconds duration only.
+const MINUTES_AND_SECONDS = JSON.stringify([["minutes"], "m ", ["seconds"], "s"]);
+const japaneseUnits = ((message: string | Msg, values?: Parameters<M>[1]) => {
+  if (typeof message === "string" || JSON.stringify(message.tree) !== MINUTES_AND_SECONDS) {
+    return mFallback(message, values);
+  }
+  const { minutes, seconds } = { ...message.values, ...values };
+  return `${String(minutes)}分${String(seconds)}秒`;
+}) as M;
 
 describe("duration units follow the app language", () => {
   it("in the goal usage line", () => {
