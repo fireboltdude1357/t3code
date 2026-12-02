@@ -2,6 +2,7 @@ import type { DesktopBridge } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { dispatchCommandPalette, useCommandPaletteStore } from "../../commandPaletteStore";
+import { fakeTimers } from "../../../test/render";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { isTerminalFocused } from "../../lib/terminalFocus";
@@ -89,16 +90,40 @@ describe("sidebar popout", () => {
     };
 
     using popout = popOut();
-    // Input's autofill workaround, which would hold the unstyled white background for good.
+    const clone = Array.from(
+      popout.window.document.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
+    ).find((candidate) => candidate.href === link.href);
+    expect(clone?.sheet).toBeNull();
+    expect(getSidebarPopoutState()).toMatchObject({ styled: false });
+
+    await vi.waitFor(() => expect(getSidebarPopoutState()).toMatchObject({ styled: true }));
+    // What the sidebar renders then, with Input's autofill workaround, which would hold an
+    // unstyled white background for good.
     const input = popout.window.document.createElement("input");
     input.className = "popout-late";
     input.style.transition = "background-color 5000000s";
     popout.root.append(input);
-    popout.window.getComputedStyle(input).backgroundColor;
-    const clone = popout.window.document.head.querySelector('link[rel="stylesheet"]');
-    await new Promise((resolve) => clone?.addEventListener("load", resolve, { once: true }));
 
+    expect(clone?.sheet).not.toBeNull();
     expect(popout.window.getComputedStyle(input).backgroundColor).toBe("rgb(1, 2, 3)");
+  });
+
+  it("renders the sidebar anyway when a stylesheet link never settles", async () => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = URL.createObjectURL(new Blob([""], { type: "text/css" }));
+    document.head.append(link);
+    using _link = { [Symbol.dispose]: () => URL.revokeObjectURL(link.href) };
+    using _timers = fakeTimers();
+
+    using _popout = popOut();
+    // Its clone goes too, before it loaded, so it never fires load or error.
+    link.remove();
+    await mutationsDelivered();
+    expect(getSidebarPopoutState()).toMatchObject({ styled: false });
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(getSidebarPopoutState()).toMatchObject({ styled: true });
   });
 
   it("mirrors the body class but not the main body's transient styles", async () => {
