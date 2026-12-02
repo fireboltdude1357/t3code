@@ -20,7 +20,10 @@ it("closes the guest share, handoff and workspace dialogs when the route leaves 
   openThreadWorkspaceDialog(threadA, "project");
 
   retainThreadOverlaysForThread(scopedThreadKey(threadA));
-  expect(appAtomRegistry.get(guestShareDialogThreadAtom)).toEqual(threadA);
+  expect(appAtomRegistry.get(guestShareDialogThreadAtom)).toEqual({
+    threadRef: threadA,
+    container: null,
+  });
   expect(appAtomRegistry.get(threadHandoffDialogThreadAtom)).toEqual(threadA);
   expect(appAtomRegistry.get(threadWorkspaceDialogAtom)).toEqual({
     thread: threadA,

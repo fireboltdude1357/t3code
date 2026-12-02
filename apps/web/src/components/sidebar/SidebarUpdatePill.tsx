@@ -586,7 +586,9 @@ function SidebarUpdateControl() {
                 onKeyDownCapture={(event) => {
                   if (
                     event.key === "Escape" &&
-                    releaseNotesPopupRef.current?.contains(document.activeElement)
+                    releaseNotesPopupRef.current?.contains(
+                      event.currentTarget.ownerDocument.activeElement,
+                    )
                   ) {
                     suppressReleaseNotesFocusOpen.current = true;
                   }

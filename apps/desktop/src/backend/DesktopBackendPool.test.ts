@@ -212,6 +212,7 @@ function layerPool(
           ensureMain: Effect.die("unexpected window ensure"),
           revealOrCreateMain: Effect.die("unexpected window reveal"),
           activate: Effect.die("unexpected window activate"),
+          focusMainOverSidebarPopout: Effect.void,
           createMainIfBackendReady: Effect.die("unexpected window create"),
           showConnectingSplash: Effect.void,
           handleBackendReady: () => options.onReady ?? Effect.void,
