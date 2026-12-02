@@ -52,7 +52,7 @@ export function SidebarPopoutPortal({
               className="h-full w-full"
               data-app-sidebar=""
               role="navigation"
-              aria-label={gt("Threads")}
+              aria-label={gt`Threads`}
             >
               <ThreadSidebar routeReveal={routeReveal} />
             </Sidebar>
