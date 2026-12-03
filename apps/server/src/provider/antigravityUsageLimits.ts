@@ -59,6 +59,16 @@ const UsageOutput = Schema.Struct({
 });
 const decodeUsageOutput = Schema.decodeUnknownOption(Schema.fromJsonString(UsageOutput));
 
+const decodeTokenFile = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ id_token_email: Schema.optional(Schema.String) })),
+);
+
+/** One quota read of an instance's sign-in; the email lets clients merge one account across machines. */
+export interface AntigravityUsageRead {
+  readonly usageLimits: ServerProviderUsageLimits;
+  readonly email: string | undefined;
+}
+
 const WINDOWS: Record<
   string,
   { kind: ServerProviderUsageWindow["kind"]; label: string; mins: number }
@@ -209,20 +219,32 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     );
   });
 
-  return {
-    probe: read.pipe(
-      Effect.scoped,
-      Effect.timeout("30 seconds"),
-      Effect.catch(() =>
-        Effect.map(DateTime.now, (now) =>
-          makeUnavailableUsageLimits({
-            checkedAt: DateTime.formatIso(now),
-            reason: "probeFailed",
-            message: FAILED_MESSAGE,
-          }),
-        ),
+  const readEmail = fs.readFileString(tokenPath).pipe(
+    Effect.map(
+      (text) => Option.getOrUndefined(decodeTokenFile(text))?.id_token_email?.trim() || undefined,
+    ),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+  const usageLimits = read.pipe(
+    Effect.scoped,
+    Effect.timeout("30 seconds"),
+    Effect.catch(() =>
+      Effect.map(DateTime.now, (now) =>
+        makeUnavailableUsageLimits({
+          checkedAt: DateTime.formatIso(now),
+          reason: "probeFailed",
+          message: FAILED_MESSAGE,
+        }),
       ),
     ),
+  );
+
+  return {
+    probe: Effect.all({
+      usageLimits,
+      email: readEmail,
+    }) satisfies Effect.Effect<AntigravityUsageRead>,
     // Sign-out removes the copied credential with the instance's own.
     clear: fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore),
   };
