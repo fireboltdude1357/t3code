@@ -2,8 +2,6 @@ import { msg, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { Atom } from "effect/reactivity";
 
 import { APP_VERSION } from "~/branding";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
@@ -24,7 +22,6 @@ import {
   collectServerUpdateTargets,
   collectUpdateEverythingResult,
   describeUpdateEverything,
-  resolveFleetTargetVersion,
   runUpdateEverything,
   type SkippedMachine,
   type UpdateRunMachine,
@@ -54,17 +51,16 @@ export function isHostedByThisApp(
 
 export type ReportLocalUpdateError = (title: string, description: string) => void;
 
-const noRegistryLookupAtom = Atom.make(AsyncResult.initial<null>());
-
 /**
  * `channelSwitch` makes the run move the fleet to that release's track instead of updating it.
- * `lookUpNewest` asks the registry for the newest release upstream; the fork never does (see
- * `registry` below).
+ * Upstream's third argument asks the npm registry for the newest release. The fork ignores it: fork
+ * releases are published on GitHub, and the registry's newest nightly can be one this fork never
+ * built, so servers keep the version this app found.
  */
 export function useUpdateEverything(
   localUpdateVersion: string | null,
   channelSwitch?: ChannelSwitchRelease,
-  lookUpNewest = false,
+  _lookUpNewest = false,
 ) {
   const { environments } = useEnvironments();
   const resolve = useMessages();
@@ -82,22 +78,14 @@ export function useUpdateEverything(
     canMaintain: canUpdateServer(sessionStates[index]!),
     updateState: updateStates[index]!,
   }));
-  // Fork: fork releases are published on GitHub, not npm, and the registry's newest nightly can
-  // be one this fork never built. Servers keep the version this app found.
-  const registry = useAtomValue(noRegistryLookupAtom);
-  const targetVersion = resolveFleetTargetVersion(
-    localUpdateVersion ?? APP_VERSION,
-    AsyncResult.isSuccess(registry) ? (registry.value?.version ?? null) : null,
-  );
+  const targetVersion = localUpdateVersion ?? APP_VERSION;
   // A track switch's target came from the release feed already.
   const { targets: behindServers, skipped: unreachable } = channelSwitch
     ? collectChannelSwitchTargets(machines, channelSwitch, resolve)
     : collectServerUpdateTargets(machines, targetVersion, resolve);
-  // Fork: servers install fork releases from GitHub (cliReleaseDownloadBaseUrl)
-  // or their desktop app's feed.
-  // Fleet's fork-build.sh publishes only the linux-x64 CLI archive, so other
-  // boot-service servers are skipped instead of failing on a missing archive.
-  // Track-only hosts install nothing, so they need no archive.
+  // Fork: servers install fork releases from GitHub (cliReleaseDownloadBaseUrl) or their desktop
+  // app's feed. fork-build.sh publishes only the linux-x64 CLI archive, so other boot-service
+  // servers are skipped instead of failing on a missing archive. Track-only hosts install nothing.
   const platformById = new Map(
     machines.map((machine) => [machine.environmentId, machine.serverConfig?.environment.platform]),
   );
