@@ -1,5 +1,6 @@
 import { type ComponentProps, useLayoutEffect, useRef } from "react";
 
+import { isHTMLElement, isText } from "~/lib/domRealm";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
@@ -77,7 +78,7 @@ function fitPendingHeads() {
   const heads = [...pendingFits].filter((head) => head.isConnected);
   pendingFits.clear();
   const overflowing = heads.map(
-    (head) => head.scrollWidth > head.clientWidth && head.firstChild instanceof Text,
+    (head) => head.scrollWidth > head.clientWidth && isText(head.firstChild),
   );
   heads.forEach((head, index) => head.toggleAttribute("data-overflow", overflowing[index]));
   const slacks = heads.map((head, index) => (overflowing[index] ? measureSlack(head) : 0));
@@ -85,13 +86,13 @@ function fitPendingHeads() {
     const slack = slacks[index]!;
     head.style.clipPath = slack > 0 ? `inset(-0.25em ${slack}px -0.25em 0)` : "";
     const tail = head.nextElementSibling;
-    if (tail instanceof HTMLElement) tail.style.translate = slack > 0 ? `-${slack}px 0` : "";
+    if (isHTMLElement(tail)) tail.style.translate = slack > 0 ? `-${slack}px 0` : "";
   });
 }
 
 function measureSlack(head: HTMLElement) {
   const text = head.firstChild as Text;
-  const range = document.createRange();
+  const range = head.ownerDocument.createRange();
   const left = head.getBoundingClientRect().left;
   const width = head.clientWidth;
   const widthTo = (end: number) => {
