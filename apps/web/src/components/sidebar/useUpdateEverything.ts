@@ -51,12 +51,17 @@ export function isHostedByThisApp(
 
 export type ReportLocalUpdateError = (title: string, description: string) => void;
 
-/** `channelSwitch` makes the run move the fleet to that release's track instead of updating it. */
+/**
+ * `channelSwitch` makes the run move the fleet to that release's track instead of updating it.
+ * Upstream's third argument asks the npm registry for the newest release. The fork ignores it: fork
+ * releases are published on GitHub, and the registry's newest nightly can be one this fork never
+ * built, so servers keep the version this app found.
+ */
 export function useUpdateEverything(
   localUpdateVersion: string | null,
   channelSwitch?: ChannelSwitchRelease,
+  _lookUpNewest = false,
 ) {
-  const targetVersion = localUpdateVersion ?? APP_VERSION;
   const { environments } = useEnvironments();
   const resolve = useMessages();
   const environmentIds = environmentIdsKey(environments.map(({ environmentId }) => environmentId));
@@ -73,15 +78,14 @@ export function useUpdateEverything(
     canMaintain: canUpdateServer(sessionStates[index]!),
     updateState: updateStates[index]!,
   }));
+  const targetVersion = localUpdateVersion ?? APP_VERSION;
   // A track switch's target came from the release feed already.
   const { targets: behindServers, skipped: unreachable } = channelSwitch
     ? collectChannelSwitchTargets(machines, channelSwitch, resolve)
     : collectServerUpdateTargets(machines, targetVersion, resolve);
-  // Fork: servers install fork releases from GitHub (cliReleaseDownloadBaseUrl)
-  // or their desktop app's feed.
-  // Fleet's fork-build.sh publishes only the linux-x64 CLI archive, so other
-  // boot-service servers are skipped instead of failing on a missing archive.
-  // Track-only hosts install nothing, so they need no archive.
+  // Fork: servers install fork releases from GitHub (cliReleaseDownloadBaseUrl) or their desktop
+  // app's feed. fork-build.sh publishes only the linux-x64 CLI archive, so other boot-service
+  // servers are skipped instead of failing on a missing archive. Track-only hosts install nothing.
   const platformById = new Map(
     machines.map((machine) => [machine.environmentId, machine.serverConfig?.environment.platform]),
   );
