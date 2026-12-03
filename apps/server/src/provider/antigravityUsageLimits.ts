@@ -148,20 +148,10 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     "antigravity-oauth-token",
   );
 
-  const read = Effect.gen(function* () {
-    const checkedAt = DateTime.formatIso(yield* DateTime.now);
-    // API-key and Agent Platform sign-ins have no account quota.
-    if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
-      return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
-    }
-    if (!(yield* fs.exists(tokenPath))) {
-      yield* fs.remove(usageTokenPath, { force: true });
-      return makeUnavailableUsageLimits({
-        checkedAt,
-        reason: "unsupported",
-        message: SIGN_IN_MESSAGE,
-      });
-    }
+  const readLimits = Effect.fn("AntigravityUsage.readLimits")(function* (
+    token: string,
+    checkedAt: string,
+  ) {
     const executable = yield* input.executable;
     if (
       executable.version !== null &&
@@ -175,7 +165,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     }
     // Copy each time so the read follows the instance's current sign-in, not an older account.
     yield* fs.makeDirectory(path.dirname(usageTokenPath), { recursive: true, mode: 0o700 });
-    yield* fs.copyFile(tokenPath, usageTokenPath);
+    yield* fs.writeFileString(usageTokenPath, token, { mode: 0o600 });
     yield* fs.chmod(usageTokenPath, 0o600);
     const child = yield* spawner.spawn(
       ChildProcess.make(executable.executablePath, ["usage", "--json"], {
@@ -219,32 +209,49 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     );
   });
 
-  const readEmail = fs.readFileString(tokenPath).pipe(
-    Effect.map(
-      (text) => Option.getOrUndefined(decodeTokenFile(text))?.id_token_email?.trim() || undefined,
-    ),
-    Effect.orElseSucceed(() => undefined),
-  );
-
-  const usageLimits = read.pipe(
-    Effect.scoped,
-    Effect.timeout("30 seconds"),
-    Effect.catch(() =>
-      Effect.map(DateTime.now, (now) =>
-        makeUnavailableUsageLimits({
-          checkedAt: DateTime.formatIso(now),
-          reason: "probeFailed",
-          message: FAILED_MESSAGE,
+  const read = Effect.gen(function* () {
+    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    // API-key and Agent Platform sign-ins have no Google account, so no quota or email.
+    if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
+      return {
+        usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" }),
+        email: undefined,
+      } satisfies AntigravityUsageRead;
+    }
+    if (!(yield* fs.exists(tokenPath))) {
+      yield* fs.remove(usageTokenPath, { force: true });
+      return {
+        usageLimits: makeUnavailableUsageLimits({
+          checkedAt,
+          reason: "unsupported",
+          message: SIGN_IN_MESSAGE,
         }),
-      ),
-    ),
-  );
+        email: undefined,
+      } satisfies AntigravityUsageRead;
+    }
+    // One read feeds both agy's copy and the email, so a concurrent sign-in cannot mix two accounts.
+    const token = yield* fs.readFileString(tokenPath);
+    return {
+      usageLimits: yield* readLimits(token, checkedAt),
+      email: Option.getOrUndefined(decodeTokenFile(token))?.id_token_email?.trim() || undefined,
+    } satisfies AntigravityUsageRead;
+  });
 
   return {
-    probe: Effect.all({
-      usageLimits,
-      email: readEmail,
-    }) satisfies Effect.Effect<AntigravityUsageRead>,
+    probe: read.pipe(
+      Effect.scoped,
+      Effect.timeout("30 seconds"),
+      Effect.catch(() =>
+        Effect.map(DateTime.now, (now): AntigravityUsageRead => ({
+          usageLimits: makeUnavailableUsageLimits({
+            checkedAt: DateTime.formatIso(now),
+            reason: "probeFailed",
+            message: FAILED_MESSAGE,
+          }),
+          email: undefined,
+        })),
+      ),
+    ),
     // Sign-out removes the copied credential with the instance's own.
     clear: fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore),
   };

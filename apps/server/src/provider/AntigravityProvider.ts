@@ -347,16 +347,22 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       options.probeUsage.pipe(
         Effect.flatMap(({ usageLimits: probed, email }) =>
           SubscriptionRef.update(metadata, (state) => {
-            const { email: _previousEmail, ...auth } = state.draft.auth;
+            const { email: previousEmail, ...auth } = state.draft.auth;
+            const usageLimits = resolveUsageLimitsAfterProbe({
+              published: state.draft.usageLimits,
+              probed,
+            });
+            // Limits kept from a failed read keep their account's email, so they never merge into another account.
+            const accountEmail = usageLimits === state.draft.usageLimits ? previousEmail : email;
             return {
               ...state,
               draft: {
                 ...state.draft,
-                auth: email ? { ...auth, email } : auth,
-                usageLimits: resolveUsageLimitsAfterProbe({
-                  published: state.draft.usageLimits,
-                  probed,
-                }),
+                auth:
+                  accountEmail && auth.status !== "unauthenticated"
+                    ? { ...auth, email: accountEmail }
+                    : auth,
+                usageLimits,
               },
             };
           }),
