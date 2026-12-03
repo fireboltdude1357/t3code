@@ -11,13 +11,15 @@ interface WorkspaceFileDragEvent {
   };
   readonly relatedTarget: EventTarget | null;
   readonly currentTarget: {
+    readonly ownerDocument: Document;
     contains(target: Node | null): boolean;
   };
   preventDefault(): void;
 }
 
 interface WorkspaceFileDropHost {
-  setDragActive(active: boolean): void;
+  /** `view` is the drop target's window, which differs from `window` in the sidebar popout. */
+  setDragActive(active: boolean, view: Window | null): void;
   addFiles(files: File[]): void;
   addFolders(folders: File[]): void;
 }
@@ -60,24 +62,24 @@ export function makeWorkspaceFileDropHandlers(host: WorkspaceFileDropHost) {
       if (!isFileDrag(event)) return;
       event.preventDefault();
       if (movedWithinDropTarget(event)) return;
-      host.setDragActive(true);
+      host.setDragActive(true, event.currentTarget.ownerDocument.defaultView);
     },
     onDragOver(event: WorkspaceFileDragEvent) {
       if (!isFileDrag(event)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
-      host.setDragActive(true);
+      host.setDragActive(true, event.currentTarget.ownerDocument.defaultView);
     },
     onDragLeave(event: WorkspaceFileDragEvent) {
       if (!isFileDrag(event)) return;
       event.preventDefault();
       if (movedWithinDropTarget(event)) return;
-      host.setDragActive(false);
+      host.setDragActive(false, event.currentTarget.ownerDocument.defaultView);
     },
     onDrop(event: WorkspaceFileDragEvent) {
       if (!isFileDrag(event)) return;
       event.preventDefault();
-      host.setDragActive(false);
+      host.setDragActive(false, event.currentTarget.ownerDocument.defaultView);
       const { files, folders } = splitTransferredFiles(event.dataTransfer);
       if (files.length > 0) host.addFiles(files);
       if (folders.length > 0) host.addFolders(folders);
