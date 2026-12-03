@@ -76,6 +76,9 @@ function layerElectronWindow(destroyAll: Effect.Effect<void> = Effect.void) {
     focusedMainOrFirst: Effect.die("unexpected focused window read"),
     setMain: () => Effect.void,
     clearMain: () => Effect.void,
+    sidebarPopout: Effect.succeedNone,
+    setSidebarPopout: () => Effect.void,
+    clearSidebarPopout: () => Effect.void,
     prepareReveal: () => Effect.succeed(false),
     reveal: () => Effect.void,
     sendAll: () => Effect.void,
@@ -87,6 +90,7 @@ function layerElectronWindow(destroyAll: Effect.Effect<void> = Effect.void) {
 function layerDesktopWindow(
   input: {
     readonly activate?: Effect.Effect<void>;
+    readonly focusMainOverSidebarPopout?: Effect.Effect<void>;
     readonly flushMainWindowBounds?: Effect.Effect<void>;
   } = {},
 ) {
@@ -95,6 +99,7 @@ function layerDesktopWindow(
     ensureMain: Effect.die("unexpected window creation"),
     revealOrCreateMain: Effect.die("unexpected window creation"),
     activate: input.activate ?? Effect.void,
+    focusMainOverSidebarPopout: input.focusMainOverSidebarPopout ?? Effect.void,
     createMainIfBackendReady: Effect.void,
     showConnectingSplash: Effect.void,
     handleBackendReady: () => Effect.void,
@@ -358,6 +363,37 @@ describe("DesktopLifecycle", () => {
           appListeners.get("activate")?.();
 
           assert.equal(activationCount, 0);
+        }),
+      ).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("focuses the main window over a sidebar popout on every app activation", () =>
+    Effect.gen(function* () {
+      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const focused = yield* Deferred.make<void>();
+      const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform: "darwin",
+        isDevelopment: false,
+      } as DesktopEnvironment.DesktopEnvironment["Service"]);
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(layerElectronApp(appListeners)),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow()),
+        Layer.provideMerge(
+          layerDesktopWindow({ focusMainOverSidebarPopout: Deferred.succeed(focused, undefined) }),
+        ),
+        Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          yield* lifecycle.register;
+          appListeners.get("did-become-active")?.();
+          yield* Deferred.await(focused);
         }),
       ).pipe(Effect.provide(layer));
     }),
