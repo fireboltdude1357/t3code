@@ -1,4 +1,7 @@
+import { isForwardingKey } from "./forwardedKeyScope";
+
 export function isPreviewFocused(): boolean {
+  if (isForwardingKey()) return false;
   const activeElement = document.activeElement;
   if (!(activeElement instanceof HTMLElement)) return false;
   if (!activeElement.isConnected) return false;
@@ -14,6 +17,7 @@ export function isPreviewFocused(): boolean {
 
 /** Narrower than isPreviewFocused, whose panel also hosts PR, diff, files and other surfaces. */
 export function isBrowserSurfaceFocused(): boolean {
+  if (isForwardingKey()) return false;
   const activeElement = document.activeElement;
   if (!(activeElement instanceof HTMLElement) || !activeElement.isConnected) return false;
   if (activeElement.tagName.toLowerCase() === "webview") return true;
