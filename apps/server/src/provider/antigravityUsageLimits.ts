@@ -121,6 +121,9 @@ function antigravityUsageOutputToLimits(
       });
 }
 
+const failedLimits = (checkedAt: string) =>
+  makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed", message: FAILED_MESSAGE });
+
 export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(function* (input: {
   readonly profileDirectory: string;
   readonly authMethod: AntigravitySettings["authMethod"];
@@ -202,11 +205,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     }
     return yield* Effect.logWarning("Antigravity usage read failed.", {
       exitCode: Number(exitCode),
-    }).pipe(
-      Effect.as(
-        makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed", message: FAILED_MESSAGE }),
-      ),
-    );
+    }).pipe(Effect.as(failedLimits(checkedAt)));
   });
 
   const read = Effect.gen(function* () {
@@ -232,22 +231,21 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     // One read feeds both agy's copy and the email, so a concurrent sign-in cannot mix two accounts.
     const token = yield* fs.readFileString(tokenPath);
     return {
-      usageLimits: yield* readLimits(token, checkedAt),
+      // A failed or slow agy still leaves the token's email, so only the limits fall back.
+      usageLimits: yield* readLimits(token, checkedAt).pipe(
+        Effect.scoped,
+        Effect.timeout("30 seconds"),
+        Effect.orElseSucceed(() => failedLimits(checkedAt)),
+      ),
       email: Option.getOrUndefined(decodeTokenFile(token))?.id_token_email?.trim() || undefined,
     } satisfies AntigravityUsageRead;
   });
 
   return {
     probe: read.pipe(
-      Effect.scoped,
-      Effect.timeout("30 seconds"),
       Effect.catch(() =>
         Effect.map(DateTime.now, (now): AntigravityUsageRead => ({
-          usageLimits: makeUnavailableUsageLimits({
-            checkedAt: DateTime.formatIso(now),
-            reason: "probeFailed",
-            message: FAILED_MESSAGE,
-          }),
+          usageLimits: failedLimits(DateTime.formatIso(now)),
           email: undefined,
         })),
       ),
