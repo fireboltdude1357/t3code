@@ -59,6 +59,16 @@ const UsageOutput = Schema.Struct({
 });
 const decodeUsageOutput = Schema.decodeUnknownOption(Schema.fromJsonString(UsageOutput));
 
+const decodeTokenFile = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ id_token_email: Schema.optional(Schema.String) })),
+);
+
+/** One quota read of an instance's sign-in; the email lets clients merge one account across machines. */
+export interface AntigravityUsageRead {
+  readonly usageLimits: ServerProviderUsageLimits;
+  readonly email: string | undefined;
+}
+
 const WINDOWS: Record<
   string,
   { kind: ServerProviderUsageWindow["kind"]; label: string; mins: number }
@@ -111,6 +121,9 @@ function antigravityUsageOutputToLimits(
       });
 }
 
+const failedLimits = (checkedAt: string) =>
+  makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed", message: FAILED_MESSAGE });
+
 export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(function* (input: {
   readonly profileDirectory: string;
   readonly authMethod: AntigravitySettings["authMethod"];
@@ -138,20 +151,10 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     "antigravity-oauth-token",
   );
 
-  const read = Effect.gen(function* () {
-    const checkedAt = DateTime.formatIso(yield* DateTime.now);
-    // API-key and Agent Platform sign-ins have no account quota.
-    if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
-      return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
-    }
-    if (!(yield* fs.exists(tokenPath))) {
-      yield* fs.remove(usageTokenPath, { force: true });
-      return makeUnavailableUsageLimits({
-        checkedAt,
-        reason: "unsupported",
-        message: SIGN_IN_MESSAGE,
-      });
-    }
+  const readLimits = Effect.fn("AntigravityUsage.readLimits")(function* (
+    token: string,
+    checkedAt: string,
+  ) {
     const executable = yield* input.executable;
     if (
       executable.version !== null &&
@@ -165,7 +168,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     }
     // Copy each time so the read follows the instance's current sign-in, not an older account.
     yield* fs.makeDirectory(path.dirname(usageTokenPath), { recursive: true, mode: 0o700 });
-    yield* fs.copyFile(tokenPath, usageTokenPath);
+    yield* fs.writeFileString(usageTokenPath, token, { mode: 0o600 });
     yield* fs.chmod(usageTokenPath, 0o600);
     const child = yield* spawner.spawn(
       ChildProcess.make(executable.executablePath, ["usage", "--json"], {
@@ -202,25 +205,49 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     }
     return yield* Effect.logWarning("Antigravity usage read failed.", {
       exitCode: Number(exitCode),
-    }).pipe(
-      Effect.as(
-        makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed", message: FAILED_MESSAGE }),
+    }).pipe(Effect.as(failedLimits(checkedAt)));
+  });
+
+  const read = Effect.gen(function* () {
+    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    // API-key and Agent Platform sign-ins have no Google account, so no quota or email.
+    if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
+      return {
+        usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" }),
+        email: undefined,
+      } satisfies AntigravityUsageRead;
+    }
+    if (!(yield* fs.exists(tokenPath))) {
+      yield* fs.remove(usageTokenPath, { force: true });
+      return {
+        usageLimits: makeUnavailableUsageLimits({
+          checkedAt,
+          reason: "unsupported",
+          message: SIGN_IN_MESSAGE,
+        }),
+        email: undefined,
+      } satisfies AntigravityUsageRead;
+    }
+    // One read feeds both agy's copy and the email, so a concurrent sign-in cannot mix two accounts.
+    const token = yield* fs.readFileString(tokenPath);
+    return {
+      // A failed or slow agy still leaves the token's email, so only the limits fall back.
+      usageLimits: yield* readLimits(token, checkedAt).pipe(
+        Effect.scoped,
+        Effect.timeout("30 seconds"),
+        Effect.orElseSucceed(() => failedLimits(checkedAt)),
       ),
-    );
+      email: Option.getOrUndefined(decodeTokenFile(token))?.id_token_email?.trim() || undefined,
+    } satisfies AntigravityUsageRead;
   });
 
   return {
     probe: read.pipe(
-      Effect.scoped,
-      Effect.timeout("30 seconds"),
       Effect.catch(() =>
-        Effect.map(DateTime.now, (now) =>
-          makeUnavailableUsageLimits({
-            checkedAt: DateTime.formatIso(now),
-            reason: "probeFailed",
-            message: FAILED_MESSAGE,
-          }),
-        ),
+        Effect.map(DateTime.now, (now): AntigravityUsageRead => ({
+          usageLimits: failedLimits(DateTime.formatIso(now)),
+          email: undefined,
+        })),
       ),
     ),
     // Sign-out removes the copied credential with the instance's own.

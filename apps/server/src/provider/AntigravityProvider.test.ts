@@ -141,6 +141,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly enabled?: boolean;
     readonly safe?: boolean;
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
+    readonly accountEmail?: Effect.Effect<string | undefined>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   } = {},
 ) {
@@ -157,7 +158,14 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     {
       stampIdentity: (snapshot) => Effect.succeed({ ...snapshot, instanceId, driver }),
       ...(options.auth ? { auth: options.auth } : {}),
-      ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
+      ...(options.probeUsage
+        ? {
+            probeUsage: Effect.all({
+              usageLimits: options.probeUsage,
+              email: options.accountEmail ?? Effect.undefined,
+            }),
+          }
+        : {}),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
         : {}),
@@ -1157,6 +1165,98 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       } satisfies ServerProviderUsageLimits;
       yield* Deferred.succeed(readResult, limits);
       expect((yield* published)?.usageLimits).toEqual(limits);
+    }),
+  );
+
+  it.effect("publishes the quota read's account email until the account changes", () =>
+    Effect.gen(function* () {
+      const limits = {
+        checkedAt: "2026-10-09T12:00:00.000Z",
+        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
+      } satisfies ServerProviderUsageLimits;
+      const email = yield* Ref.make<string | undefined>("me@example.com");
+      const harness = yield* makeHarness({
+        probeUsage: Effect.succeed(limits),
+        accountEmail: Ref.get(email),
+      });
+      const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
+      yield* harness.initialize;
+      expect((yield* published)?.auth.email).toBe("me@example.com");
+      yield* harness.provider.onSessionStarted(started);
+      expect((yield* harness.provider.snapshot.getSnapshot).auth.email).toBe("me@example.com");
+      // Another sign-in may be another account, so its email waits for that account's read.
+      yield* Ref.set(email, undefined);
+      yield* harness.provider.onSignedIn;
+      expect((yield* harness.provider.snapshot.getSnapshot).auth.email).toBeUndefined();
+    }),
+  );
+
+  // A finished quota read republishes through a health check; resolves at the first check after `read`.
+  const awaitQuotaRead = Effect.fn("awaitQuotaRead")(function* (
+    harness: Effect.Success<ReturnType<typeof makeHarness>>,
+    read: Ref.Ref<boolean>,
+  ) {
+    const readApplied = yield* Deferred.make<void>();
+    yield* Ref.set(read, false);
+    yield* Ref.set(
+      harness.probe,
+      Ref.get(read).pipe(
+        Effect.tap((done) => (done ? Deferred.succeed(readApplied, undefined) : Effect.void)),
+        Effect.as(initializeResult),
+      ),
+    );
+    yield* TestClock.adjust("5 minutes");
+    yield* harness.provider.snapshot.refresh;
+    yield* Deferred.await(readApplied);
+  });
+
+  it.effect("a failed quota read keeps the email of the limits it keeps", () =>
+    Effect.gen(function* () {
+      const accountA = {
+        checkedAt: "2026-10-09T12:00:00.000Z",
+        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 10 }],
+      } satisfies ServerProviderUsageLimits;
+      const usage = yield* Ref.make<ServerProviderUsageLimits>(accountA);
+      const email = yield* Ref.make<string | undefined>("a@example.com");
+      const read = yield* Ref.make(false);
+      const harness = yield* makeHarness({
+        probeUsage: Ref.get(usage),
+        accountEmail: Ref.set(read, true).pipe(Effect.andThen(Ref.get(email))),
+      });
+      const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
+      yield* harness.initialize;
+      expect((yield* published)?.auth.email).toBe("a@example.com");
+      // The token now names another account, but its quota read fails.
+      yield* Ref.set(email, "b@example.com");
+      yield* Ref.set(usage, {
+        checkedAt: "2026-10-09T12:06:00.000Z",
+        windows: [],
+        unavailable: { reason: "probeFailed" },
+      });
+      yield* awaitQuotaRead(harness, read);
+      const afterFailure = yield* harness.provider.snapshot.getSnapshot;
+      expect(afterFailure.usageLimits).toEqual(accountA);
+      expect(afterFailure.auth.email).toBe("a@example.com");
+    }),
+  );
+
+  it.effect("a quota read after sign-in is required adds no email", () =>
+    Effect.gen(function* () {
+      const read = yield* Ref.make(false);
+      const harness = yield* makeHarness({
+        probeUsage: Effect.succeed({
+          checkedAt: "2026-10-09T12:00:00.000Z",
+          windows: [],
+          unavailable: { reason: "unsupported" },
+        }),
+        accountEmail: Ref.set(read, true).pipe(Effect.as("stale@example.com")),
+      });
+      yield* harness.initialize;
+      yield* harness.provider.onAuthRequired;
+      yield* awaitQuotaRead(harness, read);
+      const snapshot = yield* harness.provider.snapshot.getSnapshot;
+      expect(snapshot.auth.status).toBe("unauthenticated");
+      expect(snapshot.auth.email).toBeUndefined();
     }),
   );
 

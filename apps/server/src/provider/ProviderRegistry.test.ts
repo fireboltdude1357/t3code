@@ -2365,6 +2365,19 @@ it.layer(
         );
       });
 
+      it("takes the quota read's email over the saved account's after a restart", () => {
+        for (const saved of [
+          signedIn,
+          { ...signedIn, auth: { ...signedIn.auth, email: "old@example.com" } },
+        ]) {
+          const merged = ProviderRegistry.mergeProviderSnapshot(saved, {
+            ...restartProbe,
+            auth: { status: "unknown", type: "oauth-personal", email: "me@example.com" },
+          });
+          assert.deepStrictEqual(merged.auth, { ...signedIn.auth, email: "me@example.com" });
+        }
+      });
+
       it("does not invent an account after sign-out, disable, uninstall, or for other providers", () => {
         const untouched = [
           { ...restartProbe, auth: { status: "unauthenticated" } },

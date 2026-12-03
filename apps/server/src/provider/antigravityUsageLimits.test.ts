@@ -58,6 +58,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
   readonly script: string;
   readonly version?: string | null;
   readonly signedIn?: boolean;
+  readonly token?: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -67,7 +68,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
     yield* fs.makeDirectory(path.join(profileDirectory, "antigravity-acp"), { recursive: true });
     yield* fs.writeFileString(
       path.join(profileDirectory, "antigravity-acp", "antigravity-oauth-token"),
-      "instance-token",
+      input.token ?? "instance-token",
     );
   }
   const executablePath = path.join(root, "agy");
@@ -82,7 +83,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
       version: input.version === undefined ? "1.5.22" : input.version,
     }),
   });
-  return yield* usage.probe;
+  return yield* usage.probe.pipe(Effect.map((read) => read.usageLimits));
 });
 
 // The fake agy is a POSIX shell script.
@@ -125,6 +126,51 @@ describe("Antigravity usage limits", () => {
           },
         ]);
       }).pipe(Effect.scoped),
+    );
+
+    it.effect.each([
+      { authMethod: "oauth-personal", expected: "Me@Example.com" },
+      // agy failing to start still leaves the token's email.
+      { authMethod: "oauth-personal", expected: "Me@Example.com", missingAgy: true },
+      // A token left from an earlier Google sign-in does not name an API-key instance's account.
+      { authMethod: "gemini-api-key", expected: undefined },
+    ] as const)(
+      "reads the account email for $authMethod sign-ins",
+      ({ authMethod, expected, ...options }) =>
+        Effect.gen(function* () {
+          if (yield* HostProcess.isWindows) return;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-email-" });
+          const profileDirectory = path.join(root, "profile");
+          yield* fs.makeDirectory(path.join(profileDirectory, "antigravity-acp"), {
+            recursive: true,
+          });
+          yield* fs.writeFileString(
+            path.join(profileDirectory, "antigravity-acp", "antigravity-oauth-token"),
+            JSON.stringify({
+              token: {},
+              auth_method: "personal",
+              id_token_email: "Me@Example.com",
+            }),
+          );
+          const executablePath = path.join(root, "agy");
+          yield* fs.writeFileString(
+            executablePath,
+            `#!/bin/sh\nprintf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}\n`,
+          );
+          yield* fs.chmod(executablePath, 0o755);
+          const usage = yield* makeAntigravityUsageProbe({
+            profileDirectory,
+            authMethod,
+            environment: { PATH: "/usr/bin:/bin" },
+            executable: Effect.succeed({
+              executablePath: "missingAgy" in options ? path.join(root, "missing") : executablePath,
+              version: "1.5.22",
+            }),
+          });
+          expect((yield* usage.probe).email).toBe(expected);
+        }).pipe(Effect.scoped),
     );
 
     it.effect.each([
