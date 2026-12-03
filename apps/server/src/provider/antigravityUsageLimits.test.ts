@@ -58,6 +58,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
   readonly script: string;
   readonly version?: string | null;
   readonly signedIn?: boolean;
+  readonly token?: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -67,7 +68,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
     yield* fs.makeDirectory(path.join(profileDirectory, "antigravity-acp"), { recursive: true });
     yield* fs.writeFileString(
       path.join(profileDirectory, "antigravity-acp", "antigravity-oauth-token"),
-      "instance-token",
+      input.token ?? "instance-token",
     );
   }
   const executablePath = path.join(root, "agy");
@@ -82,7 +83,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
       version: input.version === undefined ? "1.5.22" : input.version,
     }),
   });
-  return yield* usage.probe;
+  return yield* usage.probe.pipe(Effect.map((read) => read.usageLimits));
 });
 
 // The fake agy is a POSIX shell script.
@@ -124,6 +125,29 @@ describe("Antigravity usage limits", () => {
             windowDurationMins: 10080,
           },
         ]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("reads the signed-in account's email from the instance's token", () =>
+      Effect.gen(function* () {
+        if (yield* HostProcess.isWindows) return;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profileDirectory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-email-" });
+        yield* fs.makeDirectory(path.join(profileDirectory, "antigravity-acp"), {
+          recursive: true,
+        });
+        yield* fs.writeFileString(
+          path.join(profileDirectory, "antigravity-acp", "antigravity-oauth-token"),
+          JSON.stringify({ token: {}, auth_method: "personal", id_token_email: "Me@Example.com" }),
+        );
+        const usage = yield* makeAntigravityUsageProbe({
+          profileDirectory,
+          authMethod: "oauth-personal",
+          environment: { PATH: "/usr/bin:/bin" },
+          executable: Effect.succeed({ executablePath: "/bin/false", version: "1.5.22" }),
+        });
+        expect((yield* usage.probe).email).toBe("Me@Example.com");
       }).pipe(Effect.scoped),
     );
 
