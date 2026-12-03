@@ -320,6 +320,53 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect("ignores an untouched default for a removed command", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const keybindings = yield* Keybindings.Keybindings;
+      const retired = { key: "mod+shift+0", command: "home.open", when: "!terminalFocus" };
+      yield* fs.writeFileString(
+        keybindingsConfigPath,
+        JSON.stringify([
+          retired,
+          { ...retired, note: "mine" },
+          { key: "mod+shift+9", command: "home.open" },
+          { key: "mod+j", command: "terminal.toggle" },
+        ]),
+      );
+
+      const { issues } = yield* keybindings.loadConfigState;
+      assert.deepEqual(
+        issues.map((issue) => issue.kind === "keybindings.invalid-entry" && issue.index),
+        [1, 2],
+      );
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
+  it.effect("leaves a file holding a removed command's default unwritten at startup", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const keybindings = yield* Keybindings.Keybindings;
+      const original = `[
+  // mine
+  { "key": "mod+shift+0", "command": "home.open", "when": "!terminalFocus" },
+  { "key": "mod+j", "command": "terminal.toggle" },
+]
+`;
+      yield* fs.writeFileString(keybindingsConfigPath, original);
+
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      assert.equal(yield* fs.readFileString(keybindingsConfigPath), original);
+      const configState = yield* keybindings.loadConfigState;
+      assert.deepEqual(configState.issues, []);
+      assert.isTrue(
+        configState.keybindings.some((binding) => binding.command === "workspace.focusNext"),
+      );
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("leaves a customized command without the late default", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
