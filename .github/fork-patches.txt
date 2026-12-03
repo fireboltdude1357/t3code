@@ -28,3 +28,5 @@ relay-db-size  patch/relay-db-size
 interface-font-metrics  patch/interface-font-metrics
 sidebar-popout  patch/sidebar-popout
 sidebar-card-rem  patch/sidebar-card-rem
+# Drop this line once upstream merges #41982 and the usage-env flag.
+antigravity-file-token-storage  patch/antigravity-file-token-storage  pingdotgg/t3code#41982
