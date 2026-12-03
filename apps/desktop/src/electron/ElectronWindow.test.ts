@@ -207,6 +207,37 @@ describe("ElectronWindow", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("destroys the main window before the others", () =>
+    Effect.gen(function* () {
+      const destroyed: string[] = [];
+      const window = (name: string) =>
+        ({
+          isDestroyed: () => false,
+          destroy: () => destroyed.push(name),
+        }) as unknown as Electron.BrowserWindow;
+      const popout = window("popout");
+      const main = window("main");
+      getAllWindowsMock.mockReturnValue([popout, main]);
+
+      const electronWindow = yield* ElectronWindow.ElectronWindow;
+      yield* electronWindow.setMain(main);
+      yield* electronWindow.destroyAll;
+
+      assert.deepEqual(destroyed, ["main", "popout"]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("never falls back to the sidebar popout as the main window", () =>
+    Effect.gen(function* () {
+      const electronWindow = yield* ElectronWindow.ElectronWindow;
+      const popout = { isDestroyed: () => false } as unknown as Electron.BrowserWindow;
+      yield* electronWindow.setSidebarPopout(popout);
+
+      getAllWindowsMock.mockReturnValue([popout]);
+      assert.isTrue((yield* electronWindow.currentMainOrFirst)._tag === "None");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("never falls back to an auxiliary window as the main window", () =>
     Effect.gen(function* () {
       const electronWindow = yield* ElectronWindow.ElectronWindow;

@@ -125,6 +125,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     focusedMainOrFirst: Effect.succeedNone,
     setMain: () => Effect.void,
     clearMain: () => Effect.void,
+    sidebarPopout: Effect.succeedNone,
+    setSidebarPopout: () => Effect.void,
+    clearSidebarPopout: () => Effect.void,
     prepareReveal: () => Effect.succeed(false),
     reveal: () => Effect.void,
     sendAll: (_channel, state) =>
