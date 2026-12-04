@@ -249,6 +249,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     return map;
   }, [projects]);
 
+  const [noticeClearance, setNoticeClearance] = useState(0);
   const [settledVisibleCount, setSettledVisibleCount] = useState(
     THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   );
@@ -676,7 +677,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 contentContainerStyle={[
                   styles.threadListContent,
                   {
-                    paddingBottom: Math.max(insets.bottom, 16) + 16,
+                    paddingBottom: Math.max(noticeClearance, Math.max(insets.bottom, 16) + 16),
                     paddingTop: 6,
                   },
                 ]}
@@ -691,7 +692,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
-          <ThreadUndoNotice visible={props.visible} onOpenThread={props.onOpenThread} />
+          <ThreadUndoNotice
+            visible={props.visible}
+            onOpenThread={props.onOpenThread}
+            onClearanceChange={setNoticeClearance}
+          />
         </View>
       </>
     );
@@ -728,9 +733,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 keyExtractor={(item) => item.key}
                 renderItem={renderListItem}
                 contentContainerStyle={{
-                  paddingBottom: floatingTabsEnabled
-                    ? FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize
-                    : Math.max(insets.bottom, 16) + fabClearance - insets.bottom,
+                  paddingBottom: Math.max(
+                    // The list ends this inset above the bottom the notice measures from.
+                    noticeClearance - insets.bottom,
+                    floatingTabsEnabled
+                      ? FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize
+                      : Math.max(insets.bottom, 16) + fabClearance - insets.bottom,
+                  ),
                   paddingTop: 6,
                 }}
                 keyboardDismissMode="on-drag"
@@ -747,7 +756,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         )}
       </View>
       {header}
-      <ThreadUndoNotice visible={props.visible} onOpenThread={props.onOpenThread} />
+      <ThreadUndoNotice
+        visible={props.visible}
+        onOpenThread={props.onOpenThread}
+        onClearanceChange={setNoticeClearance}
+      />
     </View>
   );
 }
