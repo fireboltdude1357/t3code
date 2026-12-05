@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, SPEECH_MAX_OPTIONS_BYTES } from "@t3tools/contracts";
 
 import {
+  chooseSetupSpeechModel,
+  recommendSpeechModels,
   decodeSpeechPcmRequest,
   encodeSpeechPcmRequest,
   resolveSpeechVocabulary,
@@ -51,7 +53,7 @@ describe("speech PCM request framing", () => {
 });
 
 describe("resolveSpeechVocabulary", () => {
-  it("prefers project spellings, keeps hints under the cap, and drops duplicates", () => {
+  it("prefers project spellings and keeps hints out of the dictionary", () => {
     const personal = Array.from({ length: 100 }, (_, index) => ({
       term: `word${index}`,
       aliases: index === 0 ? ["Effect"] : [],
@@ -59,15 +61,116 @@ describe("resolveSpeechVocabulary", () => {
     const resolved = resolveSpeechVocabulary({
       personal,
       project: [{ term: "effect", aliases: ["a fact"] }],
-      hints: ["  T3   Code ", "word1", "", "x".repeat(51)],
+      hints: ["  T3   Code ", "word1", "", "x".repeat(51), "t3 code"],
     });
-    expect(resolved).toHaveLength(100);
-    expect(resolved.slice(0, 3)).toEqual([
-      { term: "T3 Code", aliases: [] },
+    expect(resolved.speechHints).toEqual(["T3 Code"]);
+    expect(resolved.speechCustomWords).toHaveLength(100);
+    expect(resolved.speechCustomWords.slice(0, 2)).toEqual([
       { term: "effect", aliases: ["a fact"] },
       { term: "word0", aliases: [] },
     ]);
-    expect(resolved.filter(({ term }) => term === "word1")).toHaveLength(1);
-    expect(resolved.at(-1)?.term).toBe("word97");
+    expect(resolved.speechCustomWords.at(-1)?.term).toBe("word98");
+  });
+});
+
+describe("chooseSetupSpeechModel", () => {
+  const model = (
+    id: string,
+    languages: string[],
+    supportsLanguageDetection: boolean,
+    recommended: boolean,
+  ) => ({
+    id,
+    languages,
+    supportsLanguageDetection,
+    recommended,
+    benchmark: {
+      accuracy: Object.fromEntries(
+        languages.map((language) => [language, { errorPercent: recommended ? 4 : 10 }]),
+      ),
+      secondsPer30s: { accelerated: 2, cpu: 3 },
+    },
+  });
+  const catalog = [
+    model("unrecommended", ["en", "de", "es"], true, false),
+    model("english", ["en"], false, true),
+    model("fixed", ["en", "de"], false, true),
+    model("detecting", ["en", "de", "fr"], true, true),
+  ];
+
+  it.each([
+    [
+      "keeps the selected English model for an English speaker",
+      "english",
+      "auto",
+      ["en"],
+      { id: "english", language: "en" },
+    ],
+    [
+      "skips models that would transcribe English instead of German",
+      "english",
+      "auto",
+      ["de", "en"],
+      { id: "detecting", language: "de" },
+    ],
+    [
+      "accepts a model without detection for a chosen language",
+      "english",
+      "de",
+      ["en"],
+      { id: "fixed", language: "de" },
+    ],
+    ["offers nothing when no model transcribes the language", "english", "auto", ["ja"], undefined],
+  ] as const)("%s", (_, selectedModelId, intent, preferred, expected) => {
+    const choice = chooseSetupSpeechModel(catalog, {
+      selectedModelId,
+      intent,
+      preferred,
+      benchmarkTier: "accelerated",
+    });
+    expect(choice && { id: choice.model.id, language: choice.language }).toEqual(expected);
+  });
+});
+
+describe("recommendSpeechModels", () => {
+  const model = (
+    id: string,
+    errors: Record<string, number>,
+    wait: number | null,
+    cpu: number | null,
+  ) => ({
+    id,
+    languages: Object.keys(errors),
+    benchmark: {
+      accuracy: Object.fromEntries(
+        Object.entries(errors).map(([language, errorPercent]) => [language, { errorPercent }]),
+      ),
+      secondsPer30s: { accelerated: wait, cpu },
+    },
+  });
+  const models = [
+    model("balanced", { en: 4, de: 16 }, 2, 7),
+    model("fast", { en: 7, de: 7 }, 1, 3),
+    model("accurate", { en: 2, de: 2 }, 8, 20),
+    model("incomplete", { en: 1 }, 1, 1),
+  ];
+
+  it("balances all requested languages and assigns each model its first role", () => {
+    expect([...recommendSpeechModels(models.slice(0, 3), ["en"], "accelerated")]).toEqual([
+      ["balanced", "recommended"],
+      ["fast", "faster"],
+      ["accurate", "accurate"],
+    ]);
+    expect([...recommendSpeechModels(models, ["en", "de", "de"], "accelerated")]).toEqual([
+      ["fast", "recommended"],
+      ["accurate", "accurate"],
+    ]);
+    expect([...recommendSpeechModels(models.slice(0, 3), ["en"], "cpu")]).toEqual([
+      ["fast", "recommended"],
+      ["balanced", "accurate"],
+    ]);
+    expect([...recommendSpeechModels(models, ["en", "de"], "cpu")]).toEqual([
+      ["fast", "recommended"],
+    ]);
   });
 });

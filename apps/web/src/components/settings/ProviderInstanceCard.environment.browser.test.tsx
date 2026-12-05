@@ -53,3 +53,44 @@ describe("ProviderEnvironmentSection saved secrets", () => {
     expect(onChange).toHaveBeenLastCalledWith([]);
   });
 });
+
+describe("ProviderEnvironmentSection external settings writes", () => {
+  it("does not duplicate a redacted published row on the sibling reseed", async () => {
+    const onChange = vi.fn();
+    await using screen = await render(
+      <ProviderEnvironmentSection environment={[]} onChange={onChange} />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Add variable" }));
+    await userEvent.fill(
+      screen.getByRole("textbox", { name: "Environment variable name 1" }),
+      "STORE_ME",
+    );
+    await userEvent.fill(screen.getByLabelText("Environment variable value 1"), "fake-secret");
+    await userEvent.tab();
+    expect(onChange).toHaveBeenLastCalledWith([
+      { name: "STORE_ME", value: "fake-secret", sensitive: true, valueRedacted: false },
+    ]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add variable" }));
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Environment variable name 2" }),
+      "UNPUBLISHED_ONE",
+    );
+
+    // The stored secret comes back redacted, so the rows reseed without matching the echo.
+    await screen.rerender(
+      <ProviderEnvironmentSection
+        environment={[{ name: "STORE_ME", value: "", sensitive: true, valueRedacted: true }]}
+        onChange={onChange}
+      />,
+    );
+
+    await expect
+      .element(screen.getByRole("textbox", { name: "Environment variable name 1" }))
+      .toHaveValue("STORE_ME");
+    await expect
+      .element(screen.getByRole("textbox", { name: "Environment variable name 2" }))
+      .toHaveValue("UNPUBLISHED_ONE");
+  });
+});
