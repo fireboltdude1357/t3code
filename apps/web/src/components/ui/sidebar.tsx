@@ -25,7 +25,11 @@ import {
   setLocalStorageItem,
   writeLocalStorageValue,
 } from "~/hooks/useLocalStorage";
-import { resolveSidebarState, type ResponsiveSidebarState } from "./sidebarState";
+import {
+  resolveSidebarState,
+  SIDEBAR_MOBILE_QUERY,
+  type ResponsiveSidebarState,
+} from "./sidebarState";
 import * as Schema from "effect/Schema";
 import { announceSidebarVisibility } from "~/lib/accessibilityAnnouncements";
 
@@ -122,9 +126,6 @@ function useMobileSidebarSheetMounted() {
   const context = React.use(SidebarContext);
   return context !== null && context.isMobile && context.mobileSheetMounted;
 }
-
-// The `max-md` breakpoint, also read when a shortcut fires.
-const SIDEBAR_MOBILE_QUERY = "(max-width: 767px)";
 
 function isMobileViewport(): boolean {
   return typeof window !== "undefined" && window.matchMedia(SIDEBAR_MOBILE_QUERY).matches;

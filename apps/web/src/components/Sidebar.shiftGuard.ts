@@ -1,3 +1,5 @@
+import { isElement, isHTMLElement, isNode, isPointerEvent } from "../lib/domRealm";
+
 // How long a row the list just moved ignores presses. A click that was already
 // on its way when the row slid under the pointer lands within this window.
 const MOVED_ROW_PRESS_DELAY_MS = 500;
@@ -13,17 +15,15 @@ const PRESS_FOLLOW_UPS = ["click", "auxclick", "dblclick", "contextmenu"] as con
 function editsText(event: KeyboardEvent) {
   const target = event.target;
   const editable =
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement);
+    isHTMLElement(target) &&
+    (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA");
   return editable && event.key !== "Enter" && !event.ctrlKey && !event.metaKey && !event.altKey;
 }
 
 function readTops(list: HTMLElement) {
   const tops = new Map<HTMLElement, number>();
   for (const child of list.children) {
-    if (child instanceof HTMLElement) tops.set(child, child.offsetTop);
+    if (isHTMLElement(child)) tops.set(child, child.offsetTop);
   }
   return tops;
 }
@@ -46,9 +46,9 @@ export function createSidebarShiftGuard(list: HTMLElement) {
   let releasedDrop: number | null = null;
 
   const rowOf = (target: EventTarget | null) => {
-    let node = target instanceof Node ? target : null;
+    let node = isNode(target) ? target : null;
     while (node !== null && node.parentNode !== list) node = node.parentNode;
-    return node instanceof Element ? node : null;
+    return isElement(node) ? node : null;
   };
   const swallow = (event: Event) => {
     event.preventDefault();
@@ -91,7 +91,7 @@ export function createSidebarShiftGuard(list: HTMLElement) {
     // Keyboard activation clicks carry no click count; only pointer presses are dropped.
     if (event.type === "click" && event.detail === 0) return;
     const dropped =
-      event instanceof PointerEvent && event.pointerId >= 0
+      isPointerEvent(event) && event.pointerId >= 0
         ? heldDrops.has(event.pointerId) || releasedDrop === event.pointerId
         : pressDropped;
     if (dropped && rowOf(event.target) !== null) swallow(event);
