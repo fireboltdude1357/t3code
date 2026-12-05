@@ -13,6 +13,7 @@ import {
   getDefaultCloneUrl,
   githubIncompleteOwnerRepositoryMessage,
   normalizePastedCloneUrl,
+  resolveAddProjectEnvironment,
   sortAddProjectProviderSources,
 } from "./projects.ts";
 import type { EnvironmentProject } from "../state/models.ts";
@@ -169,6 +170,11 @@ describe("add project shared logic", () => {
     expect(getCloneDirectoryName("github.com:owner/repo.git?ref=main")).toBe("repo");
   });
 
+  it("keeps the clone folder for a file URL at the filesystem root", () => {
+    expect(getCloneDirectoryName("file:///repo.git")).toBe("repo");
+    expect(getCloneDirectoryName("https://github.com")).toBe("");
+  });
+
   it("lays clone folders out like ghq only when asked, and only when the URL is safe", () => {
     expect(getCloneDirectoryPath("git@github.com:owner/repo.git", false)).toBe("repo");
     expect(getCloneDirectoryPath("git@github.com:owner/repo.git", true)).toBe(
@@ -284,5 +290,20 @@ describe("add project shared logic", () => {
     expect(findExistingAddProject({ projects, environmentId: env, path: "/repo" })?.id).toBe(
       "project",
     );
+  });
+});
+
+describe("resolveAddProjectEnvironment", () => {
+  it("does not redirect an explicit unavailable environment to another environment", () => {
+    const offline = {
+      environmentId: EnvironmentId.make("environment-a"),
+      connectionState: "offline" as const,
+    };
+    const connected = {
+      environmentId: EnvironmentId.make("environment-b"),
+      connectionState: "connected" as const,
+    };
+    expect(resolveAddProjectEnvironment([offline, connected], offline.environmentId)).toBeNull();
+    expect(resolveAddProjectEnvironment([offline, connected], null)).toBe(connected);
   });
 });
