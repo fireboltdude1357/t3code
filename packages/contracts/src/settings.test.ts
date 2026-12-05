@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
+  ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
@@ -22,6 +23,7 @@ import {
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
+const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
 const decodeProviderInstanceEnvironment = Schema.decodeSync(ProviderInstanceEnvironment);
@@ -167,6 +169,21 @@ describe("resolveIdleCompaction", () => {
       expect(encoded.compactIdleThreads).toBe(mode === "beforeCacheExpires");
       expect(encoded.idleCompaction).toBe(mode);
     }
+  });
+});
+
+describe("ClientSettings default machine", () => {
+  it("starts on this device for settings saved before the choice existed", () => {
+    expect(decodeClientSettings({}).defaultEnvironmentId).toBeNull();
+  });
+
+  it("keeps a chosen machine through patches and persistence, and clears it with null", () => {
+    const preference = { defaultEnvironmentId: "environment-wsl" };
+    expect(decodeClientSettingsPatch(preference)).toEqual(preference);
+    expect(encodeClientSettings(decodeClientSettings(preference))).toMatchObject(preference);
+    expect(decodeClientSettingsPatch({ defaultEnvironmentId: null })).toEqual({
+      defaultEnvironmentId: null,
+    });
   });
 });
 
