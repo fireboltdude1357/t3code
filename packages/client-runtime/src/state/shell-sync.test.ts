@@ -517,6 +517,7 @@ describe("environment shell synchronization", () => {
       expect(yield* Queue.take(subscribeInputs)).toMatchObject({
         afterSequence: 1,
         omitIdleSubagents: true,
+        omitIdleSubagentParents: true,
         omitOlderSettled: true,
       });
       expect(yield* Ref.get(loadOptions)).toEqual([
@@ -604,6 +605,8 @@ describe("environment shell cold start", () => {
     environment: { serverVersion: "1.0.0" },
   };
   const FAMILY_FLAGS = { omitIdleSubagents: true, omitOlderSettled: true };
+  // Socket subscriptions also ask the server to omit idle subagent parents.
+  const SUBSCRIBE_FLAGS = { ...FAMILY_FLAGS, omitIdleSubagentParents: true };
 
   const makeColdStart = Effect.fn("test.makeColdStartShell")(function* (
     origin: Persistence.ShellCacheOrigin | undefined,
@@ -960,7 +963,7 @@ describe("environment shell cold start", () => {
       yield* Deferred.await(claimed);
       yield* TestClock.adjust("30 millis");
       const first = yield* Queue.take(h.subscriptions);
-      expect(first.input).toEqual({ ...FAMILY_FLAGS, requestCompletionMarker: true });
+      expect(first.input).toEqual({ ...SUBSCRIBE_FLAGS, requestCompletionMarker: true });
       yield* Queue.offerAll(first.events, [
         { kind: "snapshot", snapshot: { ...v2ShellSnapshot, snapshotSequence: HTTP_SEQUENCE + 1 } },
         { kind: "synchronized" },
@@ -1175,7 +1178,7 @@ describe("environment shell cold start", () => {
         const wrongConfig = yield* Deferred.make<never>();
         const wrong = yield* makeOpeningHarness(Deferred.await(wrongConfig) as never);
         const wrongSub = yield* Queue.take(wrong.subscriptions);
-        expect(wrongSub.input).toEqual({ ...FAMILY_FLAGS, requestCompletionMarker: true });
+        expect(wrongSub.input).toEqual({ ...SUBSCRIBE_FLAGS, requestCompletionMarker: true });
         yield* Queue.offerAll(wrongSub.events, [
           { kind: "snapshot", snapshot: { ...v2ShellSnapshot, snapshotSequence: 99 } },
           { kind: "synchronized" },
@@ -1230,7 +1233,7 @@ describe("environment shell cold start", () => {
         const lateMismatchConfig = yield* Deferred.make<never>();
         const lateMismatch = yield* makeOpeningHarness(Deferred.await(lateMismatchConfig) as never);
         const firstSub = yield* Queue.take(lateMismatch.subscriptions);
-        expect(firstSub.input).toEqual({ ...FAMILY_FLAGS, requestCompletionMarker: true });
+        expect(firstSub.input).toEqual({ ...SUBSCRIBE_FLAGS, requestCompletionMarker: true });
         yield* Queue.offerAll(firstSub.events, [
           { kind: "snapshot", snapshot: { ...v2ShellSnapshot, snapshotSequence: 55 } },
           { kind: "synchronized" },
