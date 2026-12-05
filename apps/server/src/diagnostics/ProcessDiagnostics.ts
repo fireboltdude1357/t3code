@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { isSpawnHostCommand } from "../process/spawnHostProcess.ts";
+import { isSpawnHostPid } from "../process/spawnHostProcess.ts";
 import * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";
 
 export class ProcessSignalFailed extends Schema.TaggedError<ProcessSignalFailed>()(
@@ -131,7 +131,7 @@ export const make = Effect.fn("makeProcessDiagnostics")(function* () {
           message: Option.some(`Process ${input.pid} is not a signalable T3 backend descendant.`),
         };
       }
-      if (selected.ppid === process.pid && isSpawnHostCommand(selected.command)) {
+      if (selected.ppid === process.pid && isSpawnHostPid(input.pid)) {
         return {
           pid: input.pid,
           signal: input.signal,

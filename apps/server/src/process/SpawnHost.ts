@@ -11,6 +11,7 @@ import { resolveSelfInvocation, selfInvocationArgs } from "@t3tools/shared/nodeR
 
 import {
   SPAWN_HOST_COMMAND,
+  trackSpawnHostPid,
   type SpawnHostEvent,
   type SpawnHostSpawnRequest,
 } from "./spawnHostProcess.ts";
@@ -118,6 +119,10 @@ class SpawnHost {
       stdio: ["inherit", "inherit", "inherit", "ipc"],
     });
     this.process.unref();
+    if (this.process.pid !== undefined) {
+      const tracked = trackSpawnHostPid(this.process.pid);
+      this.process.once("close", () => tracked[Symbol.dispose]());
+    }
     this.#readyTimer = setTimeout(() => {
       // After a stalled loop, timers run before poll reads a ready message already in the pipe.
       setImmediate(() => {

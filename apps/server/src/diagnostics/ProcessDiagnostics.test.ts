@@ -14,6 +14,7 @@ import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetry
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import * as ResourceAttribution from "../resourceTelemetry/ResourceAttribution.ts";
 import * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";
+import { trackSpawnHostPid } from "../process/spawnHostProcess.ts";
 import * as ProcessDiagnostics from "./ProcessDiagnostics.ts";
 
 // ProcessDiagnostics treats process.pid as the server, so the fixture PID is an
@@ -162,6 +163,7 @@ describe("ProcessDiagnostics", () => {
 
   it.effect("refuses to signal a spawn host, which runs the server's launches", () =>
     Effect.gen(function* () {
+      using _spawnHost = trackSpawnHostPid(CHILD_PID);
       const snapshot = makeNativeSnapshot([
         {
           pid: CHILD_PID,
@@ -169,7 +171,7 @@ describe("ProcessDiagnostics", () => {
           startTimeMs: 2_000,
           runTimeMs: 4_000,
           name: "node",
-          command: "node /srv/t3/bin.mjs __spawn-host",
+          command: "node",
           status: "Running",
           cpuPercent: 1.5,
           cpuTimeMs: 60,
