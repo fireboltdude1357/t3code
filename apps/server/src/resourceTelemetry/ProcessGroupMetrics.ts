@@ -7,7 +7,7 @@ import * as Ref from "effect/Ref";
 
 import * as ServerConfig from "../config.ts";
 import { metricAttributes } from "../observability/Metrics.ts";
-import { isSpawnHostCommand } from "../process/spawnHostProcess.ts";
+import { isSpawnHostPid } from "../process/spawnHostProcess.ts";
 import { providerProcessGroup } from "./Model.ts";
 import * as ResourceTelemetry from "./ResourceTelemetry.ts";
 
@@ -57,7 +57,7 @@ export function groupProcesses(
     for (let step = 0; step < processes.length; step++) {
       if (current.ppid === serverPid) {
         // A spawn host launches for the server: it counts as the server, its children as direct children.
-        if (!isSpawnHostCommand(current.command)) return childGroup(current.name, current.command);
+        if (!isSpawnHostPid(current.identity.pid)) return childGroup(current.name, current.command);
         return below === undefined ? "server" : childGroup(below.name, below.command);
       }
       const parent = byPid.get(current.ppid);

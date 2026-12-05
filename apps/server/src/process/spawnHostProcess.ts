@@ -4,8 +4,16 @@ import type * as NodeNet from "node:net";
 
 export const SPAWN_HOST_COMMAND = "__spawn-host";
 
-export const isSpawnHostCommand = (command: string) =>
-  command.split(/\s+/).includes(SPAWN_HOST_COMMAND);
+// Process telemetry carries names, never command lines, so the server knows its hosts by PID.
+const spawnHostPids = new Set<number>();
+
+/** Marks `pid` as a spawn host this server runs until the returned handle is disposed. */
+export const trackSpawnHostPid = (pid: number): Disposable => {
+  spawnHostPids.add(pid);
+  return { [Symbol.dispose]: () => void spawnHostPids.delete(pid) };
+};
+
+export const isSpawnHostPid = (pid: number) => spawnHostPids.has(pid);
 
 export interface SpawnHostSpawnRequest {
   readonly type: "spawn";
