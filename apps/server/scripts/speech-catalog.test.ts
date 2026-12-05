@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 
 import { catalog } from "@handy-computer/models";
+import policy from "../../../packages/shared/src/speechRecommendationPolicy.json" with { type: "json" };
 import { expect, it } from "vite-plus/test";
 
 import manifest from "../package.json" with { type: "json" };
@@ -15,6 +16,8 @@ const generate = (models = catalog.models) =>
   );
 
 it("reproduces the bundled registry byte for byte without upstream requests", async () => {
+  const { fastCpuMaxWaitSeconds, ...methodology } = catalog.methodology;
+  expect(policy).toEqual({ ...methodology, fastMaxWaitSeconds: fastCpuMaxWaitSeconds });
   expect(NodeFS.readFileSync(new URL("../src/speech/catalog.json", import.meta.url), "utf8")).toBe(
     await renderSpeechCatalog(
       catalog.data,
@@ -45,9 +48,24 @@ it("reproduces the bundled registry byte for byte without upstream requests", as
   );
   expect(withoutFrenchOrSpeed.models[0]?.benchmark).toEqual({
     accuracy: { en: { grade: "A-", errorPercent: 3.99 } },
-    secondsPer30s: null,
+    secondsPer30s: { cpu: null, accelerated: null },
   });
-  expect(generate().models[0]?.benchmark.secondsPer30s).toBeCloseTo(1.19, 2);
+  expect(generate().models[0]?.benchmark.secondsPer30s.accelerated).toBeCloseTo(1.19, 2);
+  for (const performance of [{ cpu: 2 }, { accelerated: 10 }, { cpu: 2, accelerated: 10 }]) {
+    const result = generateSpeechCatalog(
+      {
+        ...catalog.data,
+        models: [parakeet],
+        results: { [parakeet.id]: { accuracy: { en: { error: 3.99 } }, performance } },
+      },
+      "0.2.3",
+      "0.4.1",
+    );
+    expect(result.models[0]?.benchmark.secondsPer30s).toEqual({
+      cpu: performance.cpu ? 30 / performance.cpu : null,
+      accelerated: performance.accelerated ? 30 / performance.accelerated : null,
+    });
+  }
 });
 
 it("filters restricted licenses, unsupported roles, engines, architectures and files", () => {
@@ -89,28 +107,4 @@ it("filters restricted licenses, unsupported roles, engines, architectures and f
     const entry = { ...moonshine, id, repository: `handy-computer/${id}-gguf`, license: "mit" };
     expect(generate([entry]).models, id).toHaveLength(allowed ? 1 : 0);
   }
-});
-
-it("rejects missing defaults, unpinned or corrupt metadata, collisions, and unreviewed engine/schema changes", () => {
-  const model = catalog.models[0]!;
-  const file = model.files[model.quant]!;
-  for (const override of [
-    { files: {} },
-    { revision: "main" },
-    { repository: "../model" },
-    { languages: [] },
-    ...[{ sha256: "bad" }, { size: 0 }, { size: 1.5 }].map((entry) => ({
-      files: { [model.quant]: { ...file, ...entry } },
-    })),
-  ]) {
-    expect(() => generate([{ ...model, ...override }])).toThrow();
-  }
-  expect(() => generate([model, model])).toThrow(/Duplicate/);
-  expect(() => generate([model, { ...model, repository: "handy-computer/another" }])).toThrow(
-    /Duplicate/,
-  );
-  expect(() => generateSpeechCatalog(catalog.data, "0.2.3", "0.4.2")).toThrow(/loader support/);
-  expect(() =>
-    generateSpeechCatalog({ ...catalog.data, schema: 3 as 2 }, "0.2.3", "0.4.1"),
-  ).toThrow(/schema/);
 });

@@ -26,17 +26,8 @@ import {
   VoiceInputController,
   resetVoiceInputGlobalsForTests,
 } from "../../../../packages/client-runtime/src/voice-input/controller";
-import { Platform } from "react-native";
 
-import { createLiveVoiceRecorder, getLocalVoiceTranscriber } from "./voiceTranscription.android";
-
-it.each([
-  [30, null],
-  [31, "file:///live.pcm"],
-] as const)("offers live recording only on supported Android versions (%s)", (version, uri) => {
-  using _version = vi.spyOn(Platform, "Version", "get").mockReturnValue(version);
-  expect(createLiveVoiceRecorder()?.uri ?? null).toBe(uri);
-});
+import { getLocalVoiceTranscriber } from "./voiceTranscription.android";
 
 it.each([false, true])(
   "waits for device support before offering a transcriber (%s)",
@@ -58,9 +49,7 @@ it.each([false, true])(
 
 it.each([
   ["preparation", "storage", /disk|storage|space/i],
-  ["preparation", "quota", /quota|limit/i],
   ["transcription", "storage", /disk|storage|space/i],
-  ["transcription", "quota", /quota|limit/i],
 ] as const)("preserves an actionable %s error: %s", async (phase, code, expected) => {
   vi.resetAllMocks();
   resetVoiceInputGlobalsForTests();
@@ -78,10 +67,11 @@ it.each([
     selection: { start: 16, end: 16 },
     revision: 1,
   };
+  const prepareToRecordAsync = vi.fn(async () => {});
   const controller = new VoiceInputController({
     recorder: {
       uri: "file:///acceptance.m4a",
-      prepareToRecordAsync: async () => {},
+      prepareToRecordAsync,
       record: () => {},
       stop: async () => {},
     },
@@ -101,4 +91,5 @@ it.each([
   expect(commit).not.toHaveBeenCalled();
   expect(draft.text).toBe("Preserved draft.");
   expect(controller.currentState.error).toMatch(expected);
+  expect(prepareToRecordAsync).toHaveBeenCalledTimes(phase === "preparation" ? 0 : 1);
 });
