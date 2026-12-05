@@ -105,6 +105,21 @@ describe("resolveCodexFileCitationLink", () => {
     expect(citation && isMarkdownFileLinkLabel(citation.label, citation.href)).toBe(true);
   });
 
+  it.each([
+    ["file:///tmp/a%20b.ts", "file:///tmp/a%20b.ts#L7", "/tmp/a b.ts", "a b.ts"],
+    ["/tmp/a%20b.ts", "/tmp/a%2520b.ts#L7", "/tmp/a%20b.ts", "a%20b.ts"],
+    ["file:///tmp/a%FF#b.ts", "file:///tmp/a%25FF%23b.ts#L7", "/tmp/a%FF#b.ts", "a%FF#b.ts"],
+  ])(
+    "decodes file URL escapes once but keeps literal percents: %s",
+    (path, href, target, label) => {
+      const citation = resolveCodexFileCitationLink({ path, line_range_start: "7" });
+      expect(citation?.href).toBe(href);
+      expect(citation?.label).toBe(label);
+      expect(parseMarkdownFileLink(citation?.href ?? "")).toEqual({ path: target, line: 7 });
+      expect(citation && isMarkdownFileLinkLabel(citation.label, citation.href)).toBe(true);
+    },
+  );
+
   it("preserves URL syntax characters in file paths", () => {
     expect(
       resolveCodexFileCitationLink({
@@ -196,6 +211,28 @@ describe("codexFileCitationMarkdown", () => {
       children: [{ type: "text", value: label }],
     });
   });
+
+  it.each(["/project/config", "file:///project/config", "/project/a b#1"])(
+    "opens extensionless absolute citations outside known roots: %s",
+    (path) => {
+      const source = `:codex-file-citation{path="${path}" line_range_start="7"}`;
+      const citation = resolveCodexFileCitationLink({ path, line_range_start: "7" });
+      const filePath = path.replace(/^file:\/\//, "");
+      for (const markdown of [
+        renderCodexInlineDirectivesAsMarkdown(source),
+        citation ? codexFileCitationMarkdown(citation) : "",
+      ]) {
+        const tree = parseMarkdownWithMath(markdown);
+        const link =
+          tree.children[0]?.type === "paragraph" ? tree.children[0].children[0] : undefined;
+        const url = link?.type === "link" ? link.url : undefined;
+        expect(resolveMarkdownFileLink(url, "/project")).toMatchObject({
+          targetPath: `${filePath}:7`,
+          position: { path: filePath, line: 7 },
+        });
+      }
+    },
+  );
 
   it("keeps dollar-delimited filename text literal when math is enabled", () => {
     const citation = resolveCodexFileCitationLink({ path: "/tmp/$x$.txt" });
