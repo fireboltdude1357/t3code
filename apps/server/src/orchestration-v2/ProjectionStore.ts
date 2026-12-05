@@ -1161,9 +1161,12 @@ function preserveCompletionDelivery(
   return { ...next, completionDelivery: current.completionDelivery };
 }
 
-export function emptyProjection(
-  event: Extract<OrchestrationV2DomainEvent, { readonly type: "thread.created" }>,
-): OrchestrationV2ThreadProjection {
+export function emptyProjection<
+  Init extends Pick<
+    Extract<OrchestrationV2DomainEvent, { readonly type: "thread.created" }>,
+    "payload" | "occurredAt"
+  >,
+>(event: Init): OrchestrationV2ThreadProjection {
   return {
     thread: event.payload,
     runs: [],
