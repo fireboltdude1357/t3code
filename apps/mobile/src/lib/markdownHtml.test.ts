@@ -21,7 +21,10 @@ describe("HTML in native Markdown", () => {
     [":codex-followup[# Draft]", ["# Draft"]],
     ["Intro<br>:codex-followup[# Draft]", ["Intro", "# Draft"]],
     [":codex-followup[   ## Draft]", ["## Draft"]],
-  ])("keeps a Codex follow-up hash literal in %j", async (directive, expectedText) => {
+    [":codex-followup[---]", ["---"]],
+    [":codex-followup[***]", ["***"]],
+    [":codex-followup[ _ _ _]", ["_ _ _"]],
+  ])("keeps a Codex follow-up label literal in %j", async (directive, expectedText) => {
     const source = `${directive}{prompt="Draft it"}`;
     const markdown = renderCodexInlineDirectivesAsMarkdown(source);
     for (const native of [
@@ -49,6 +52,17 @@ describe("HTML in native Markdown", () => {
         "<a href='https://example.com'><img src='https://example.com/banner.svg' alt='Review' /></a>",
       ),
     ).toBe("[![Review](<https://example.com/banner.svg>)](<https://example.com>)");
+  });
+
+  it.each(["\r\n", "\r"])("strips HTML destination line endings (%j)", (lineEnding) => {
+    const link = `<a href="https://example.com/${lineEnding}foo">link</a>`;
+    const image = `<img src="https://example.com/${lineEnding}foo.png" alt="pic">`;
+
+    expect(markdownWithHtml(link)).toBe("[link](<https://example.com/foo>)");
+    expect(markdownWithHtml(image)).toBe("![pic](<https://example.com/foo.png>)");
+    expect(parseMarkdownDocument(link).children).toMatchObject([
+      { type: "paragraph", children: [{ type: "link", url: "https://example.com/foo" }] },
+    ]);
   });
 
   it("decodes HTML attributes once and preserves entity-shaped query values through Markdown", () => {
