@@ -11,6 +11,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as ProcessGroupMetrics from "./ProcessGroupMetrics.ts";
 import * as ResourceTelemetry from "./ResourceTelemetry.ts";
+import { trackSpawnHostPid } from "../process/spawnHostProcess.ts";
 
 const { groupProcesses } = ProcessGroupMetrics;
 
@@ -67,9 +68,10 @@ describe("groupProcesses", () => {
       other: { residentBytes: 220_000, cpuPercent: 220, count: 3 },
     });
 
+    using _spawnHost = trackSpawnHostPid(20);
     const hosted = groupProcesses([
       process(10, 1, "node", "server"),
-      process(20, 10, "node", "server-child", "node /srv/t3/bin.mjs __spawn-host"),
+      process(20, 10, "node", "server-child"),
       process(30, 20, "codex"),
       process(31, 30, "bash"),
       process(40, 20, "chrome-headless"),
