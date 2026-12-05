@@ -118,6 +118,24 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
   },
 ];
 
+// Defaults this fork once wrote into keybindings.json for commands it has since removed (Home).
+// Loading skips an exact copy instead of reporting it, and startup leaves such a file unwritten.
+// An entry the user changed is still reported. Remove the entry if Home returns.
+const RETIRED_DEFAULT_KEYBINDINGS: ReadonlyArray<Readonly<Record<string, string>>> = [
+  { key: "mod+shift+0", command: "home.open", when: "!terminalFocus" },
+];
+
+function isRetiredDefaultKeybinding(entry: unknown): boolean {
+  return (
+    Predicate.isObject(entry) &&
+    RETIRED_DEFAULT_KEYBINDINGS.some(
+      (retired) =>
+        Object.keys(entry).length === Object.keys(retired).length &&
+        Object.entries(retired).every(([field, value]) => entry[field] === value),
+    )
+  );
+}
+
 function keybindingShortcutContext(rule: KeybindingRule): string | null {
   const parsed = parseKeybindingShortcut(rule.key);
   if (!parsed) return null;
@@ -334,11 +352,12 @@ const make = Effect.gen(function* () {
     {
       readonly keybindings: readonly KeybindingRule[];
       readonly issues: readonly ServerConfigIssue[];
+      readonly hasRetiredDefaults: boolean;
     },
     KeybindingsConfigError
   > {
     if (!(yield* readConfigExists)) {
-      return { keybindings: [], issues: [] };
+      return { keybindings: [], issues: [], hasRetiredDefaults: false };
     }
 
     const rawConfig = yield* readRawConfig;
@@ -348,12 +367,18 @@ const make = Effect.gen(function* () {
       return {
         keybindings: [],
         issues: [malformedConfigIssue(detail)],
+        hasRetiredDefaults: false,
       };
     }
 
     const keybindings: KeybindingRule[] = [];
     const issues: ServerConfigIssue[] = [];
+    let hasRetiredDefaults = false;
     for (const [index, entry] of decodedEntries.value.entries()) {
+      if (isRetiredDefaultKeybinding(entry)) {
+        hasRetiredDefaults = true;
+        continue;
+      }
       const decodedRule = decodeKeybindingRuleExit(entry);
       if (decodedRule._tag === "Failure") {
         const detail = Cause.pretty(decodedRule.cause);
@@ -382,7 +407,7 @@ const make = Effect.gen(function* () {
       keybindings.push(decodedRule.value);
     }
 
-    return { keybindings, issues };
+    return { keybindings, issues, hasRetiredDefaults };
   });
 
   const appliedMigrationsPath = path.join(
@@ -501,6 +526,11 @@ const make = Effect.gen(function* () {
             issues: runtimeConfig.issues,
           },
         );
+        yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
+        return;
+      }
+      // A backfill rewrites the whole file, dropping comments, and fails on a read-only config.
+      if (runtimeConfig.hasRetiredDefaults) {
         yield* Cache.invalidate(resolvedConfigCache, resolvedConfigCacheKey);
         return;
       }
