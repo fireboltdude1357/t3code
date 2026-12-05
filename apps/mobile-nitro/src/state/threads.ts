@@ -33,11 +33,6 @@ import { environmentCatalog, environmentPresentations, environmentShell } from "
 import { readPreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
 
-export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
-export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
-  environmentThreads.stateAtom,
-);
-
 const threadFamilies = createThreadFamilyAtoms(connectionAtomRuntime, environmentShell.stateAtom);
 export const threadEnvironment = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
@@ -56,6 +51,12 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   snapshotAtom: threadEnvironment.snapshotAtom,
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
 });
+export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime, {
+  threadShellAtom: environmentThreadShells.threadShellAtom,
+});
+export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
+  environmentThreads.stateAtom,
+);
 
 export const environmentProjects = createEnvironmentProjectAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
