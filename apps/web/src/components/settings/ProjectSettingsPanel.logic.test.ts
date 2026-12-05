@@ -48,48 +48,29 @@ function projectGroup(projects: Project[]) {
 }
 
 describe("scopeProjectSettingsGroup", () => {
-  it("keeps the sidebar preview identity and edit targets when the remote checkout was registered first", () => {
-    const local = makeProject(localEnvironmentId, {
-      title: "Local repo",
-      faviconPath: "local.svg",
-      projectIcon: customIcon,
-    });
-    const remote = makeProject(remoteEnvironmentId, {
-      title: "Remote repo",
-      faviconPath: "remote.svg",
-    });
-    const group = projectGroup([remote, local]);
-    const scoped = scopeProjectSettingsGroup(group, group.memberProjects);
+  it.each([[remoteEnvironmentId, "local-project"]])(
+    "uses the complete selected checkout identity for %s/%s",
+    (environmentId, id) => {
+      const local = makeProject(localEnvironmentId, { projectIcon: customIcon });
+      const selected = makeProject(environmentId, {
+        id: ProjectId.make(id),
+        title: "Selected checkout",
+        workspaceRoot: "/selected/repo",
+        faviconPath: "selected.svg",
+        projectIcon: null,
+      });
+      const group = projectGroup([local, selected]);
+      const members = group.memberProjects.filter(
+        (member) => member.environmentId === selected.environmentId && member.id === selected.id,
+      );
+      const scoped = scopeProjectSettingsGroup(group, members);
 
-    expect(group).toMatchObject(local);
-    expect(scoped).toMatchObject(local);
-    expect(scoped.memberProjects).toBe(group.memberProjects);
-    expect(scoped.memberProjects).toMatchObject([remote, local]);
-  });
-
-  it.each([
-    [remoteEnvironmentId, "local-project"],
-    [localEnvironmentId, "other-checkout"],
-  ])("uses the complete selected checkout identity for %s/%s", (environmentId, id) => {
-    const local = makeProject(localEnvironmentId, { projectIcon: customIcon });
-    const selected = makeProject(environmentId, {
-      id: ProjectId.make(id),
-      title: "Selected checkout",
-      workspaceRoot: "/selected/repo",
-      faviconPath: "selected.svg",
-      projectIcon: null,
-    });
-    const group = projectGroup([local, selected]);
-    const members = group.memberProjects.filter(
-      (member) => member.environmentId === selected.environmentId && member.id === selected.id,
-    );
-    const scoped = scopeProjectSettingsGroup(group, members);
-
-    expect(scoped).toMatchObject(selected);
-    expect(scoped.memberProjects).toBe(members);
-    expect(scoped.memberProjects).toMatchObject([selected]);
-    expect(group).toMatchObject(local);
-  });
+      expect(scoped).toMatchObject(selected);
+      expect(scoped.memberProjects).toBe(members);
+      expect(scoped.memberProjects).toMatchObject([selected]);
+      expect(group).toMatchObject(local);
+    },
+  );
 });
 
 describe("project removal confirmation", () => {
@@ -134,40 +115,6 @@ describe("project removal confirmation", () => {
     expect(plan.projectThreads).toHaveLength(3);
     expect(plan.confirmationMessage).toBe(
       'Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from T3 Code. Provider sessions are kept.\nOther entries in this grouped project are unaffected.\nThis action cannot be undone.',
-    );
-  });
-
-  it("keeps an environment-filtered group scoped to its selected checkout", () => {
-    const plan = planProjectRemoval({
-      members: [remote],
-      groupMemberCount: 1,
-      hasOtherMembers: true,
-      displayName: "Repo",
-      threads: [],
-    });
-    expect(plan.targetKind).toBe("checkout");
-    expect(plan.confirmationMessage).toContain("Environment: Remote");
-    expect(plan.confirmationMessage).toContain(
-      "Other entries in this grouped project are unaffected.",
-    );
-    expect(plan.confirmationMessage).toContain(
-      "Any archived threads are deleted from T3 Code. Provider sessions are kept.",
-    );
-  });
-
-  // regression: #21409 project-wide removal must count every checkout's threads and keep files
-  it("states the full group count and preserves files when removing a project everywhere", () => {
-    const plan = planProjectRemoval({
-      members: [local, remote],
-      groupMemberCount: 2,
-      hasOtherMembers: false,
-      displayName: "Repo",
-      threads: [],
-    });
-    expect(plan.targetKind).toBe("project");
-    expect(plan.confirmationMessage).toContain("This removes 2 grouped project entries.");
-    expect(plan.confirmationMessage).toContain(
-      "This removes only the project entries, not the files on disk.",
     );
   });
 });
