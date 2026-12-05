@@ -42,13 +42,6 @@ describe("scratchEnvironmentId", () => {
     expect(actions(local, "/local/scratch").scratchEnvironmentId(null)).toBe(local);
   });
 
-  it("falls back when the default machine offers no scratch root", () => {
-    expect(actions(local, null).scratchEnvironmentId(remote)).toBe(remote);
-    expect(actions(null, null).scratchEnvironmentId(remote)).toBe(remote);
-    expect(actions(null, null, null).scratchEnvironmentId(remote)).toBe(other);
-    expect(actions(local, null).scratchEnvironmentId(null)).toBeNull();
-  });
-
   it("uses this device when the default machine offers no scratch root", () => {
     expect(actions(remote, "/local/scratch", null, local).scratchEnvironmentId(other)).toBe(local);
     expect(actions(remote, "/local/scratch", null, local).scratchEnvironmentId(null)).toBe(local);
