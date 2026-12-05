@@ -26,6 +26,7 @@ import {
   Tooltip,
   TooltipPopup,
   TooltipTrigger,
+  type TooltipVariant,
   useTooltipHoldPositionOnExit,
   useTooltipScrollTracker,
 } from "./tooltip";
@@ -46,7 +47,7 @@ interface SharedTooltipContent {
   readonly holdPositionOnExit?: boolean;
   /** Read as the popup opens; a placement overrides `side` and `align`, and `null` keeps them. */
   readonly place?: (trigger: HTMLElement) => SharedTooltipPlacement | null;
-  readonly variant?: "default" | "glass" | "code";
+  readonly variant?: TooltipVariant;
   readonly className?: string;
 }
 
