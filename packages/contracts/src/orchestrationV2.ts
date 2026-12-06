@@ -2579,6 +2579,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestrationV2PendingBackgroundTask)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  /** Active subagents currently running on this thread, including during an active run. Absent when 0 with no pending subagent tasks, or from older servers. */
+  runningSubagentCount: Schema.optional(NonNegativeInt),
   providerInstanceHistory: Schema.optional(Schema.Array(ProviderInstanceId)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -2717,6 +2719,8 @@ export type OrchestrationV2ShellResumable = typeof OrchestrationV2ShellResumable
 export const OrchestrationV2ShellStreamItem = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("synchronized"),
+    /** Verified replay high-water sequence caught up through before live events. */
+    throughSequence: Schema.optionalKey(NonNegativeInt),
   }),
   /**
    * The only item of a resume the server cannot replay when the client asked for
@@ -4427,12 +4431,6 @@ export const OrchestrationV2SubscribeShellInput = Schema.Struct({
    * servers that advertise `shellThreadFamilies`.
    */
   omitIdleSubagents: Schema.optionalKey(Schema.Boolean),
-  /**
-   * With `omitIdleSubagents`, an idle subagent stays only while a live one is under it, not as the
-   * parent of any child. Send only from clients that read the family of a child whose parent row
-   * is missing; older servers ignore it.
-   */
-  omitIdleSubagentParents: Schema.optionalKey(Schema.Boolean),
   /**
    * Snapshots leave out older settled threads and count them in `olderSettled`; read them with
    * `getOlderSettledThreads`. Send only to servers that advertise `shellOlderSettled`.
