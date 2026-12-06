@@ -112,6 +112,8 @@ export function createThreadFamilyAtoms<R, ER, E>(
       if (config.shellThreadFamilies !== true) return EMPTY_FAMILY;
       return yield* request(ORCHESTRATION_V2_WS_METHODS.getThreadFamily, {
         threadId: input.threadId,
+        compactShell: true,
+        compactIds: true,
       }).pipe(Effect.retry({ times: 2, schedule: Schedule.spaced("250 millis") }));
     }),
   });
