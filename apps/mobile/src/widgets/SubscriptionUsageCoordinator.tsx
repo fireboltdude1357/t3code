@@ -9,6 +9,7 @@ import { environmentPresentations } from "../state/presentation";
 import { republishAgentActivityWidget } from "./publishAgentActivityWidget";
 import { publishSubscriptionUsage } from "./publishSubscriptionUsage";
 import { buildSubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
+import { useSubscriptionUsageWidgetInstalled } from "./subscriptionUsageWidgetPresence";
 import { createWidgetTheme } from "./widgetTheme";
 import type { MessageResolver } from "../i18n/messages";
 
@@ -35,7 +36,13 @@ function snapshotAtom(locale: string, resolve: MessageResolver) {
   return atom;
 }
 
-export function SubscriptionUsageCoordinator() {
+function SubscriptionUsagePublisher({
+  locale,
+  resolve,
+}: {
+  readonly locale: string;
+  readonly resolve: MessageResolver;
+}) {
   const {
     themeMode,
     themeAppearance,
@@ -43,8 +50,6 @@ export function SubscriptionUsageCoordinator() {
     isReady: appearanceReady,
   } = useAppearancePreferences();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
-  const resolve = useMessages();
-  const locale = useLocale();
   const snapshot = useAtomValue(snapshotAtom(locale, resolve));
   const androidAppearance = Platform.OS === "android" ? themeAppearance : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes subscription usage and theme to the native home screen widget
@@ -69,6 +74,13 @@ export function SubscriptionUsageCoordinator() {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Android stores resolved colors; System appearance changes must republish them.
     androidAppearance,
   ]);
+  return null;
+}
+
+export function SubscriptionUsageCoordinator() {
+  const resolve = useMessages();
+  const locale = useLocale();
+  const widgetInstalled = useSubscriptionUsageWidgetInstalled();
   const republishActivity = useEffectEvent(() => {
     republishAgentActivityWidget(resolve).catch((error: unknown) => {
       console.warn("Could not update agent activity widget", error);
@@ -82,5 +94,6 @@ export function SubscriptionUsageCoordinator() {
       locale,
     ],
   );
-  return null;
+  if (!widgetInstalled) return null;
+  return <SubscriptionUsagePublisher locale={locale} resolve={resolve} />;
 }
