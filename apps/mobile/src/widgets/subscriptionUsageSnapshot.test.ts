@@ -125,7 +125,6 @@ describe("subscription widget snapshots", () => {
 
     const before = buildSubscriptionUsageSnapshot(
       makePresentations([initialProvider], [initialHub]),
-      deepLink,
     );
     expect(before.checkedAt).toBe(now);
     expect(before.providers.map((entry) => entry.expiresAt)).toEqual([
@@ -168,7 +167,6 @@ describe("subscription widget snapshots", () => {
 
     const after = buildSubscriptionUsageSnapshot(
       makePresentations(updatedProviders, updatedSources),
-      deepLink,
     );
     expect(after.checkedAt).toBe(tenMinutesLaterMs);
     expect(after.providers.map((entry) => entry.expiresAt)).toEqual([
