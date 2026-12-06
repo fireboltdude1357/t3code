@@ -172,7 +172,8 @@ export function useThreadListV2(input: {
   readonly shelfPreferencesLoaded: boolean;
   readonly workingShelfEnabled: boolean;
   readonly workingShelfExpanded: boolean;
-  readonly botShelfExpanded: boolean;
+  /** Collapsed when left out. */
+  readonly botShelfExpanded?: boolean | undefined;
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
@@ -306,7 +307,7 @@ export function useThreadListV2(input: {
         now: layoutTime,
         workingShelfEnabled,
         workingShelfExpanded: input.workingShelfExpanded,
-        botShelfExpanded: input.botShelfExpanded,
+        botShelfExpanded: input.botShelfExpanded ?? false,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
         snoozedShelfExpanded: input.snoozedShelfExpanded,
@@ -390,7 +391,7 @@ export function useThreadListV2(input: {
       workingShelfExpanded: input.workingShelfExpanded,
       workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
       botCount: layout.botCount,
-      botShelfExpanded: input.botShelfExpanded,
+      botShelfExpanded: input.botShelfExpanded ?? false,
       botShelfHeaderIndex: layout.botShelfHeaderIndex,
       snoozedCount: layout.snoozedCount,
       snoozedShelfExpanded: input.snoozedShelfExpanded,
