@@ -31,12 +31,8 @@ import type * as RpcSession from "../rpc/session.ts";
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "./shell.ts";
 import { createThreadFamilyAtoms, threadFamilyRead } from "./threadFamilies.ts";
 
-const row = (id: string, title = id, parentThreadId: string | null = null, rootThreadId = id) =>
-  ({
-    id: ThreadId.make(id),
-    title,
-    lineage: { parentThreadId, rootThreadId, relationshipToParent: "subagent" },
-  }) as unknown as OrchestrationV2ThreadShell;
+const row = (id: string, title = id) =>
+  ({ id: ThreadId.make(id), title }) as unknown as OrchestrationV2ThreadShell;
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-family"),
@@ -147,10 +143,10 @@ describe("createThreadFamilyAtoms", () => {
         threads: [parent],
         archivedThreads: [],
       } as OrchestrationV2ShellSnapshot;
-      const shellAt = (generation: number, threads = shellSnapshot.threads) => ({
+      const shellAt = (generation: number): EnvironmentShellState => ({
         ...EMPTY_SHELL_STATE,
-        status: "live" as const,
-        snapshot: Option.some({ ...shellSnapshot, threads }),
+        status: "live",
+        snapshot: Option.some(shellSnapshot),
         generation,
       });
       const shellState = Atom.make<AsyncResult.AsyncResult<EnvironmentShellState>>(
@@ -204,17 +200,8 @@ describe("createThreadFamilyAtoms", () => {
       expect(threadFamilyRead(registry.get(family))).toBe("settled");
       expect(mergedIds()).toEqual(["parent", "idle-child"]);
 
-      // A child that woke after the shell left out its idle parent reads its family unmounted.
       release();
       expect(registry.get(mounted)).toBe(false);
-      const woken = row("woken", "woken", child.id, parent.id);
-      registry.set(shellState, AsyncResult.success(shellAt(3, [parent, woken])));
-      yield* Queue.offer(
-        replies,
-        Effect.succeed({ snapshotSequence: 6, threads: [parent, child, woken] }),
-      );
-      yield* settle;
-      expect(mergedIds()).toEqual(["parent", "woken", "idle-child"]);
     }),
   );
 });

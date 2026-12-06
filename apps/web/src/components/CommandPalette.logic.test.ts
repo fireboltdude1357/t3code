@@ -8,7 +8,7 @@ import {
   filterCommandPaletteGroups,
   reduceCommandPaletteUiState,
   resolveAddProjectEntry,
-  sortAddProjectEnvironmentOptions,
+  compareAddProjectEnvironmentOptions,
   createCommandPaletteSearchState,
   reduceCommandPaletteSearchState,
   type CommandPaletteUiState,
@@ -49,14 +49,14 @@ describe("resolveAddProjectEntry", () => {
   });
 });
 
-describe("sortAddProjectEnvironmentOptions", () => {
+describe("compareAddProjectEnvironmentOptions", () => {
   const thisDevice = { environmentId: EnvironmentId.make("mac"), isPrimary: true, label: "Mac" };
   const wsl = { environmentId: EnvironmentId.make("wsl"), isPrimary: false, label: "WSL" };
   const box = { environmentId: EnvironmentId.make("box"), isPrimary: false, label: "Box" };
   const order = (lead: EnvironmentId | null) =>
-    sortAddProjectEnvironmentOptions([wsl, box, thisDevice], lead).map(
-      (option) => option.environmentId,
-    );
+    [wsl, box, thisDevice]
+      .toSorted(compareAddProjectEnvironmentOptions(lead))
+      .map((option) => option.environmentId);
 
   it("lists this device first, then the rest by name, when no machine leads", () => {
     expect(order(null)).toEqual([thisDevice.environmentId, box.environmentId, wsl.environmentId]);
