@@ -318,11 +318,12 @@ export interface DeriveThreadListShelvesInput<
   T extends Pick<EnvironmentThreadShell, "environmentId" | "id">,
 > {
   readonly workingThreads: readonly T[];
-  readonly botThreads: readonly T[];
+  /** Lists without a Bots shelf, such as the mobile-nitro trial, leave both bot fields out. */
+  readonly botThreads?: readonly T[] | undefined;
   readonly snoozedThreads: readonly T[];
   readonly settledThreads: readonly T[];
   readonly workingShelfExpanded: boolean;
-  readonly botShelfExpanded: boolean;
+  readonly botShelfExpanded?: boolean | undefined;
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   /** The open thread, which the collapsed Working and Bots shelves keep listed. */
@@ -384,9 +385,10 @@ export function deriveThreadListShelves<
   const visibleWorkingThreads = input.workingShelfExpanded
     ? input.workingThreads
     : routeThreadOnly(input.workingThreads, input.workingRouteThreadKey);
+  const botThreads = input.botThreads ?? [];
   const visibleBotThreads = input.botShelfExpanded
-    ? input.botThreads
-    : routeThreadOnly(input.botThreads, input.workingRouteThreadKey);
+    ? botThreads
+    : routeThreadOnly(botThreads, input.workingRouteThreadKey);
 
   return {
     listedSettledThreads,
@@ -396,7 +398,7 @@ export function deriveThreadListShelves<
     visibleWorkingThreads,
     visibleBotThreads,
     workingCount: input.workingThreads.length,
-    botCount: input.botThreads.length,
+    botCount: botThreads.length,
     snoozedCount: input.snoozedThreads.length,
     settledCount,
     hiddenSettledCount: Math.max(0, settledCount - visibleSettledThreads.length),
