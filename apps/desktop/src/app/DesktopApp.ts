@@ -283,7 +283,7 @@ const startLocalBackend = Effect.gen(function* () {
     yield* logBootstrapInfo("bootstrap enabled network access without a LAN address yet");
   } else if (settings.serverExposureMode === "network-accessible") {
     yield* logBootstrapWarning(
-      "bootstrap kept the server local-only because a managed policy keeps clients local",
+      "bootstrap kept the server local-only because the managed policy keeps clients local or could not be read",
     );
   }
 
