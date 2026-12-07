@@ -47,7 +47,7 @@ export const PlanetscaleDatabase = Effect.gen(function* () {
   const mode = relayDatabaseMode(stage);
   // PlanetScale Postgres replaces the database when replicas change; size resizes in place.
   const clusterSize = yield* Config.NonEmptyString("RELAY_DB_CLUSTER_SIZE").pipe(
-    Config.withDefault("PS_160"),
+    Config.withDefault("PS_320"),
   );
   const replicas = yield* Config.Int("RELAY_DB_REPLICAS").pipe(Config.withDefault(2));
   const database =
@@ -83,10 +83,11 @@ export const RelayHyperdrive = Effect.gen(function* () {
   const { runtimeRole } = yield* PlanetscaleDatabase;
   // Cloudflare's free Workers plan only accepts 5 to 20.
   const originConnectionLimit = yield* Config.Int("RELAY_HYPERDRIVE_CONNECTION_LIMIT").pipe(
-    Config.withDefault(40),
+    Config.withDefault(200),
   );
   return yield* Cloudflare.Hyperdrive.Connection("RelayHyperdrive", {
-    origin: runtimeRole.origin,
+    // Through PgBouncer: direct connections cap Hyperdrive at Postgres's max_connections (100).
+    origin: runtimeRole.pooledOrigin,
     caching: {
       disabled: true,
     },
