@@ -9,6 +9,8 @@ import {
   type CustomSnoozeInput,
 } from "@t3tools/client-runtime/state/thread-settled";
 import { Button } from "./ui/button";
+import { PortalContainerProvider } from "./ui/portal-container";
+import { focusedSidebarPopoutRoot, useOpenSidebarPopoutRoot } from "./sidebar/sidebarPopoutState";
 import { CalendarIcon, Settings2Icon } from "lucide-react";
 import { Calendar } from "./ui/calendar";
 import { weekStartsOn } from "../timestampFormat";
@@ -37,12 +39,16 @@ import {
 } from "./ui/dialog";
 
 type SnoozeChoice = { readonly snoozedUntil: string };
-type Request = { readonly resolve: (choice: SnoozeChoice | null) => void };
+type Request = {
+  readonly resolve: (choice: SnoozeChoice | null) => void;
+  readonly container: HTMLElement | null;
+};
 const useRequest = create<{ request: Request | null }>(() => ({ request: null }));
 
 export function requestCustomSnooze(): Promise<SnoozeChoice | null> {
   useRequest.getState().request?.resolve(null);
-  return new Promise((resolve) => useRequest.setState({ request: { resolve } }));
+  const container = focusedSidebarPopoutRoot();
+  return new Promise((resolve) => useRequest.setState({ request: { resolve, container } }));
 }
 
 function finish(choice: SnoozeChoice | null) {
@@ -59,9 +65,14 @@ function startOfLocalDay(ms: number) {
 
 export function CustomSnoozeDialogHost() {
   const request = useRequest((state) => state.request);
+  const container = useOpenSidebarPopoutRoot(request?.container ?? null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolves any pending snooze request promise with null when the dialog host unmounts
   useEffect(() => () => finish(null), []);
-  return request ? <CustomSnoozeDialog /> : null;
+  return request ? (
+    <PortalContainerProvider value={container}>
+      <CustomSnoozeDialog />
+    </PortalContainerProvider>
+  ) : null;
 }
 
 function CustomSnoozeDialog() {
