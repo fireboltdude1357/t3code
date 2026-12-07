@@ -52,6 +52,7 @@ import {
 } from "./shellReducer.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import { followStreamInEnvironment } from "./runtime.ts";
+import { makeShellSyncTiming } from "./syncTimings.ts";
 
 export type EnvironmentShellStatus = "empty" | "cached" | "synchronizing" | "live";
 
@@ -250,6 +251,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const snapshotLoader = yield* ShellSnapshotLoader.ShellSnapshotLoader;
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
+  yield* Effect.annotateCurrentSpan("environment.id", environmentId);
   const cached = yield* cache.loadShell(environmentId).pipe(
     Effect.catch((error) =>
       Effect.logWarning("Could not load cached environment shell.").pipe(
@@ -265,6 +267,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const cachedSnapshot = Option.map(cached, ({ origin: _origin, ...rows }) =>
     withoutDeferredPullRequests(rows),
   );
+  const syncTiming = yield* makeShellSyncTiming(environmentId, Option.isSome(cachedSnapshot));
   const state = yield* SubscriptionRef.make<EnvironmentShellState>({
     ...EMPTY_SHELL_STATE,
     snapshot: cachedSnapshot,
@@ -343,6 +346,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
 
   yield* runCachePersistence(persistence, persist).pipe(Effect.forkScoped);
 
+  const endStaleSyncTiming = SubscriptionRef.get(supervisor.session).pipe(
+    Effect.flatMap(syncTiming.sessionChanged),
+  );
+
   // Server items and deferred link fills both read the snapshot and write it back; one at a
   // time, so neither can overwrite what the other wrote in between.
   const snapshotWriteLock = yield* Semaphore.make(1);
@@ -396,7 +403,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         });
       }),
     )
-    .pipe(Effect.andThen(flushLiveShellSnapshot.pipe(Effect.forkScoped)), Effect.asVoid);
+    .pipe(
+      Effect.andThen(endStaleSyncTiming),
+      Effect.andThen(flushLiveShellSnapshot.pipe(Effect.forkScoped)),
+      Effect.asVoid,
+    );
   const synchronizing = (current: EnvironmentShellState): Option.Option<EnvironmentShellState> =>
     current.status === "synchronizing" && Option.isNone(current.error)
       ? Option.none()
@@ -620,6 +631,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
               ? { commandHistory: { ...next.commandHistory, synchronizedSession: session } }
               : {}),
           };
+          yield* syncTiming.live(next.snapshot);
         } else {
           // A completion marker with no snapshot would leave status stuck in synchronizing.
           snapshotRequired = true;
@@ -1159,6 +1171,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           loaded?.kind !== "snapshot" &&
           Option.isSome((yield* SubscriptionRef.get(state)).snapshot) &&
           canResumeFrom(yield* Ref.get(origin), identity, yield* Clock.currentTimeMillis);
+        yield* syncTiming.subscriptionStarted(session, resumingHeldRows);
         if (!resumingHeldRows && loaded === null && !canPipelineDirectSocket(currentPrepared)) {
           const prepared = yield* SubscriptionRef.get(supervisor.prepared).pipe(
             Effect.flatMap(
@@ -1176,6 +1189,8 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           );
           loaded = yield* loadOverHttp(prepared, identity, Effect.succeed(session));
         }
+        // The early load can apply rows before the subscription starts, so mark the source after.
+        if (loaded?.kind === "snapshot") yield* syncTiming.httpApplied;
 
         const current = yield* SubscriptionRef.get(state);
         const subscribeInput: ShellSubscribeInput =
@@ -1275,6 +1290,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
                 return;
               }
               yield* setSynchronizing;
+              yield* endStaleSyncTiming;
             }),
           );
         case "disconnected":
