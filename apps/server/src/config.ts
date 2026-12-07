@@ -121,6 +121,9 @@ export class ServerConfig extends Context.Service<
   ) => layerTest(cwd, baseDirOrPrefix);
 }
 
+export const sampleRoutineSpans = (config: ServerConfig["Service"]) =>
+  config.traceTimingEnabled && LogLevel.isGreaterThanOrEqualTo(config.traceMinLevel, "Info");
+
 export const make = (config: ServerConfig["Service"]) => ServerConfig.of(config);
 
 /** The desktop app that launched this server reported it can install updates, and listens for requests on its control fd. */
