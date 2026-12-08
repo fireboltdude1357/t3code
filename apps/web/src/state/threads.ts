@@ -45,6 +45,7 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
+  threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime, {
   threadShellAtom: environmentThreadShells.threadShellAtom,
