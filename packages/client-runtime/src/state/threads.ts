@@ -443,7 +443,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     }),
   );
 
-  yield* runCachePersistence(persistence, persist).pipe(Effect.forkScoped);
+  // Each save rewrites the whole snapshot (often an IndexedDB blob file), and
+  // closing the thread saves the latest state anyway, so this only bounds crash staleness.
+  yield* runCachePersistence(persistence, persist, "2 minutes").pipe(Effect.forkScoped);
 
   const endStaleSyncTiming = SubscriptionRef.get(supervisor.session).pipe(
     Effect.flatMap(openTiming.sessionChanged),
