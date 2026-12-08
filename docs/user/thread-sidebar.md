@@ -45,6 +45,15 @@ Enabled by default (**Settings → General → Working section**, per device). U
 
 On web and desktop, drag a thread in **Active** to change its position. When a thread returns from **Working**, it goes to the top of **Active**. The other threads keep their order.
 
+### Bots
+
+Threads that a bot launches through T3 Code's agent tools collect in a collapsed **Bots**
+section below the active list, grouped by bot, with each row led by the bot's name. They
+don't notify you when they finish or fail. A bot thread moves to the active list and
+notifies you while it waits for your approval, an answer, or a decision on a proposed plan,
+then goes back to Bots once you reply. You can still
+pin, snooze, or settle bot threads like any other thread.
+
 ### Group threads by project (beta)
 
 Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works).
