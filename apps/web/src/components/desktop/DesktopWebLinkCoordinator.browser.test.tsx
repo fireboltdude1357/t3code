@@ -243,6 +243,14 @@ it.each([["github.com", "pull/9339/commits"]])(
   },
 );
 
+it("starts a webpage's browser thread on the backend of the thread on screen", async () => {
+  setup();
+  state.routeParams = { environmentId: "vps", threadId: "remote-thread" };
+  await using _coordinator = await mount("https://example.com/docs");
+  await vi.waitFor(() => expect(state.openScratchProject).toHaveBeenCalled());
+  expect(state.openScratchProject).toHaveBeenCalledExactlyOnceWith("vps", expect.any(String));
+});
+
 it("adds the backend from a pairing link after the user confirms its host", async () => {
   setup();
   await using _coordinator = await mount(pairLink);
