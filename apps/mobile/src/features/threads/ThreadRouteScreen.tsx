@@ -149,6 +149,8 @@ import {
 import { ThreadInspectorHeader, type ThreadInspectorPresentation } from "./thread-inspector-header";
 import { InspectorContentScope, ThreadInspectorPreview } from "./thread-inspector-preview";
 import { useStartSideChat } from "./useStartSideChat";
+import { openThreadVoiceMode } from "../thread-voice/threadVoiceRuntime";
+import { resolveThreadModelSelection } from "../../lib/modelOptions";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -1283,6 +1285,16 @@ function ThreadRouteContent(
       composer.interruptibleRunId,
     );
   });
+  const handleOpenVoiceMode = () => {
+    if (!selectedThread) return;
+    const parent = { environmentId: selectedThread.environmentId, threadId: selectedThread.id };
+    const settings = selectedThreadWithDraftSettings ?? selectedThread;
+    openThreadVoiceMode(parent, {
+      runtimeMode: settings.runtimeMode,
+      modelSelection: resolveThreadModelSelection(routeEnvironmentRuntime?.serverConfig, settings),
+    });
+    navigation.navigate("ThreadVoice", parent);
+  };
   const handleRequestStopThread = () => {
     if (!selectedThread || stopTarget === null) return;
     if (confirmedStopTargetsRef.current.has(stopTarget)) {
@@ -1563,6 +1575,9 @@ function ThreadRouteContent(
         onResumeQueue={composer.canResume && missingWorkspace === null ? handleResumeQueue : null}
         onSendMessage={composer.onSendMessage}
         offersSideChat={composer.sideChatUnavailableReason === null}
+        {...(composer.sideChatUnavailableReason === null && canOperateThread
+          ? { onOpenVoiceMode: handleOpenVoiceMode }
+          : {})}
         onSendCommand={composer.onSendCommand}
         onReconnectEnvironment={handleReconnectEnvironment}
         canSwitchThreadProvider={composer.canSwitchThreadProvider}

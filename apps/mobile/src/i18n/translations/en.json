@@ -13713,5 +13713,36 @@
   "58e50732a57c3e94": "Removed when you sign out of T3 Connect or switch accounts.",
   "5a6ecd53c23f1ef1": [["address"], " · paired directly"],
   "d26940b4c84bc412": "Could not pair directly",
-  "cf60d69dc03bf548": "This route changed or was removed while pairing."
+  "cf60d69dc03bf548": "This route changed or was removed while pairing.",
+  "5bfaa9eb54eeee1a": "Open Voice Mode",
+  "8a630a7b74af33d2": "Voice Mode",
+  "1262e7515e8653d4": "End Voice Mode",
+  "cf2b3c58ff79601d": "End",
+  "2abb61c40ffe04df": "Tap to talk",
+  "1c4e8f979f5fe1f0": "Listening",
+  "b42120e0d42a1511": "Waiting for signal",
+  "1f743ee23a0ec5ed": "Speaking",
+  "e3a7778ecf7564e0": "Tap to try again",
+  "9f985232cccbd049": "Main thread running",
+  "0bc4cdcf5ac799d9": "Main thread needs input",
+  "d75eeece6273d00a": "Main thread idle",
+  "da15a7ff70a99138": "Main thread stopped",
+  "658bda2ecbb7b80e": "Start a new voice chat?",
+  "3d5e66c056d8a786": "The next TL;DR starts fresh. The old voice chat stays in the thread's side chats.",
+  "40d24c813f90db38": "Minimize Voice Mode",
+  "802122f41a7213d0": "New voice chat",
+  "ceace544bd4525b7": ["You said: ", ["transcript"]],
+  "3a715cdd915d06c5": "Replay",
+  "d14499a20ff9f57a": {
+    "t": "Text",
+    "i": 1,
+    "c": "Getting a TL;DR of this thread…"
+  },
+  "c13c9447a0825118": {
+    "t": "Text",
+    "i": 1,
+    "c": "Voice Mode is off."
+  },
+  "22c03882f02329e3": "The voice chat was created, but it did not reach this device.",
+  "e6073d86ccaf80f4": "Voice Mode could not start its chat."
 }

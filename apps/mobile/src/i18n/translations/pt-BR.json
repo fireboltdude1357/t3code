@@ -13916,5 +13916,36 @@
   "58e50732a57c3e94": "Removido quando você sai do T3 Connect ou troca de conta.",
   "5a6ecd53c23f1ef1": [["address"], " · pareado diretamente"],
   "d26940b4c84bc412": "Não foi possível parear diretamente",
-  "cf60d69dc03bf548": "Esta rota foi alterada ou removida durante o pareamento."
+  "cf60d69dc03bf548": "Esta rota foi alterada ou removida durante o pareamento.",
+  "5bfaa9eb54eeee1a": "Abrir modo de voz",
+  "8a630a7b74af33d2": "Modo de voz",
+  "1262e7515e8653d4": "Encerrar modo de voz",
+  "cf2b3c58ff79601d": "Encerrar",
+  "2abb61c40ffe04df": "Toque para falar",
+  "1c4e8f979f5fe1f0": "Ouvindo",
+  "b42120e0d42a1511": "Aguardando sinal",
+  "1f743ee23a0ec5ed": "Falando",
+  "e3a7778ecf7564e0": "Toque para tentar de novo",
+  "9f985232cccbd049": "Thread principal em andamento",
+  "0bc4cdcf5ac799d9": "A thread principal precisa de resposta",
+  "d75eeece6273d00a": "Thread principal ociosa",
+  "da15a7ff70a99138": "Thread principal parada",
+  "658bda2ecbb7b80e": "Iniciar um novo chat de voz?",
+  "3d5e66c056d8a786": "O próximo TL;DR começa do zero. O chat de voz anterior continua nos chats paralelos da thread.",
+  "40d24c813f90db38": "Minimizar modo de voz",
+  "802122f41a7213d0": "Novo chat de voz",
+  "ceace544bd4525b7": ["Você disse: ", ["transcript"]],
+  "3a715cdd915d06c5": "Repetir",
+  "d14499a20ff9f57a": {
+    "t": "Text",
+    "i": 1,
+    "c": "Obtendo um TL;DR desta thread…"
+  },
+  "c13c9447a0825118": {
+    "t": "Text",
+    "i": 1,
+    "c": "O modo de voz está desativado."
+  },
+  "22c03882f02329e3": "O chat de voz foi criado, mas não chegou a este dispositivo.",
+  "e6073d86ccaf80f4": "O modo de voz não conseguiu iniciar o chat."
 }

@@ -13778,5 +13778,36 @@
   "58e50732a57c3e94": "Tas bort när du loggar ut från T3 Connect eller byter konto.",
   "5a6ecd53c23f1ef1": [["address"], " · parkopplad direkt"],
   "d26940b4c84bc412": "Det gick inte att parkoppla direkt",
-  "cf60d69dc03bf548": "Den här rutten ändrades eller togs bort under parkopplingen."
+  "cf60d69dc03bf548": "Den här rutten ändrades eller togs bort under parkopplingen.",
+  "5bfaa9eb54eeee1a": "Öppna röstläge",
+  "8a630a7b74af33d2": "Röstläge",
+  "1262e7515e8653d4": "Avsluta röstläge",
+  "cf2b3c58ff79601d": "Avsluta",
+  "2abb61c40ffe04df": "Tryck för att prata",
+  "1c4e8f979f5fe1f0": "Lyssnar",
+  "b42120e0d42a1511": "Väntar på täckning",
+  "1f743ee23a0ec5ed": "Talar",
+  "e3a7778ecf7564e0": "Tryck för att försöka igen",
+  "9f985232cccbd049": "Huvudtråden körs",
+  "0bc4cdcf5ac799d9": "Huvudtråden behöver svar",
+  "d75eeece6273d00a": "Huvudtråden är inaktiv",
+  "da15a7ff70a99138": "Huvudtråden stoppad",
+  "658bda2ecbb7b80e": "Starta en ny röstchatt?",
+  "3d5e66c056d8a786": "Nästa TL;DR börjar om från början. Den gamla röstchatten finns kvar bland trådens sidochattar.",
+  "40d24c813f90db38": "Minimera röstläge",
+  "802122f41a7213d0": "Ny röstchatt",
+  "ceace544bd4525b7": ["Du sa: ", ["transcript"]],
+  "3a715cdd915d06c5": "Spela upp igen",
+  "d14499a20ff9f57a": {
+    "t": "Text",
+    "i": 1,
+    "c": "Hämtar en TL;DR av tråden…"
+  },
+  "c13c9447a0825118": {
+    "t": "Text",
+    "i": 1,
+    "c": "Röstläget är av."
+  },
+  "22c03882f02329e3": "Röstchatten skapades men nådde inte den här enheten.",
+  "e6073d86ccaf80f4": "Röstläget kunde inte starta sin chatt."
 }

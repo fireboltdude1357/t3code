@@ -15015,5 +15015,36 @@
   "58e50732a57c3e94": "Usuwane po wylogowaniu z T3 Connect lub zmianie konta.",
   "5a6ecd53c23f1ef1": [["address"], " · sparowano bezpośrednio"],
   "d26940b4c84bc412": "Nie udało się sparować bezpośrednio",
-  "cf60d69dc03bf548": "Podczas parowania ta trasa została zmieniona lub usunięta."
+  "cf60d69dc03bf548": "Podczas parowania ta trasa została zmieniona lub usunięta.",
+  "5bfaa9eb54eeee1a": "Otwórz tryb głosowy",
+  "8a630a7b74af33d2": "Tryb głosowy",
+  "1262e7515e8653d4": "Zakończ tryb głosowy",
+  "cf2b3c58ff79601d": "Zakończ",
+  "2abb61c40ffe04df": "Stuknij, aby mówić",
+  "1c4e8f979f5fe1f0": "Słucham",
+  "b42120e0d42a1511": "Czekam na zasięg",
+  "1f743ee23a0ec5ed": "Mówię",
+  "e3a7778ecf7564e0": "Stuknij, aby spróbować ponownie",
+  "9f985232cccbd049": "Główny wątek działa",
+  "0bc4cdcf5ac799d9": "Główny wątek czeka na odpowiedź",
+  "d75eeece6273d00a": "Główny wątek bezczynny",
+  "da15a7ff70a99138": "Główny wątek zatrzymany",
+  "658bda2ecbb7b80e": "Rozpocząć nowy czat głosowy?",
+  "3d5e66c056d8a786": "Następne TL;DR zacznie od nowa. Poprzedni czat głosowy zostanie w czatach bocznych wątku.",
+  "40d24c813f90db38": "Zminimalizuj tryb głosowy",
+  "802122f41a7213d0": "Nowy czat głosowy",
+  "ceace544bd4525b7": ["Powiedziałeś: ", ["transcript"]],
+  "3a715cdd915d06c5": "Odtwórz ponownie",
+  "d14499a20ff9f57a": {
+    "t": "Text",
+    "i": 1,
+    "c": "Przygotowuję TL;DR tego wątku…"
+  },
+  "c13c9447a0825118": {
+    "t": "Text",
+    "i": 1,
+    "c": "Tryb głosowy jest wyłączony."
+  },
+  "22c03882f02329e3": "Czat głosowy został utworzony, ale nie dotarł na to urządzenie.",
+  "e6073d86ccaf80f4": "Tryb głosowy nie mógł rozpocząć czatu."
 }
