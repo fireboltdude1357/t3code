@@ -2921,6 +2921,7 @@
   "52b4d993806cfd39": ["Ce navigateur ne peut pas décoder ", ["codec"], "."],
   "76db937530aeb1a3": ["Décodeur vidéo : ", ["message"]],
   "9689a1f05388dacc": "Ce navigateur ne peut pas lire le flux WebRTC de cet appareil.",
+  "fb333d76045b519b": "Cet appareil n’est plus disponible. Rouvrez-le pour continuer.",
   "a39d28427152ff07": "Ce Device Hub ne fournit pas de flux d’affichage Duo fixes.",
   "f87190afbed03e8a": "Le flux de l’appareil ne reçoit plus de vidéo. Reconnexion…",
   "734a300760368b8c": [
@@ -10095,6 +10096,8 @@
     }
   ],
   "247271111f0b1553": ["Se connecter à ", ["server"]],
+  "44217ed844aab32e": ["Ne plus demander de se connecter à ", ["server"]],
+  "7833bb766b06f6d4": "Ne plus demander",
   "03266c0790a8be16": ["Connecté à ", ["server"]],
   "f52e87345a345e4a": [["server"], " nécessite une connexion dans T3 Code"],
   "40444c5493b45927": "L'agent a besoin de cette connexion pour utiliser le serveur. Vous la terminerez dans votre navigateur.",
