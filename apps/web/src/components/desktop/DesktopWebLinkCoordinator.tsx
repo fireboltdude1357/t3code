@@ -56,22 +56,23 @@ const projectsSettled = (): Promise<void> =>
     ),
   );
 
+function routeThreadRef(routeParams: Record<string, string | undefined>): ScopedThreadRef | null {
+  const target = resolveThreadRouteTarget(routeParams);
+  if (target === null) return null;
+  if (target.kind === "server") return target.threadRef;
+  const session = useComposerDraftStore.getState().getDraftSession(target.draftId);
+  if (!session || session.promotedTo) return null;
+  return scopeThreadRef(session.environmentId, session.threadId);
+}
+
 /**
  * HTML files are served by this machine's environment, so only its threads can
  * take them.
  */
 function threadShowingBrowser(
-  routeParams: Record<string, string | undefined>,
+  threadRef: ScopedThreadRef | null,
   fileEnvironmentId: EnvironmentId | null,
 ): ScopedThreadRef | null {
-  const target = resolveThreadRouteTarget(routeParams);
-  if (target === null) return null;
-  let threadRef = target.kind === "server" ? target.threadRef : null;
-  if (target.kind === "draft") {
-    const session = useComposerDraftStore.getState().getDraftSession(target.draftId);
-    if (!session || session.promotedTo) return null;
-    threadRef = scopeThreadRef(session.environmentId, session.threadId);
-  }
   if (threadRef === null || !isPreviewAvailableFor(threadRef.environmentId)) return null;
   if (fileEnvironmentId !== null && threadRef.environmentId !== fileEnvironmentId) return null;
   const surface = selectActiveRightPanelSurface(
@@ -150,12 +151,20 @@ export function DesktopWebLinkCoordinator() {
     });
   };
 
-  // A link opens in this machine's browser panel, and only this machine serves its files, so the
-  // thread starts here rather than on the default machine.
-  const startThread = async (url: string, isFile: boolean): Promise<ScopedThreadRef | null> => {
+  // A webpage starts on the backend of the thread on screen, then on this machine, and only then
+  // on the default machine. Only this machine serves files, so a file's thread starts here or not
+  // at all.
+  const startThread = async (
+    url: string,
+    activeEnvironmentId: EnvironmentId | null,
+    isFile: boolean,
+  ): Promise<ScopedThreadRef | null> => {
     const primaryId = primaryEnvironment?.environmentId ?? null;
-    const environmentId =
-      primaryId !== null && scratchWorkspaceRootFor(primaryId) !== null
+    const canStartIn = (id: EnvironmentId | null) =>
+      id !== null && scratchWorkspaceRootFor(id) !== null;
+    const environmentId = canStartIn(activeEnvironmentId)
+      ? activeEnvironmentId
+      : canStartIn(primaryId)
         ? primaryId
         : isFile
           ? null
@@ -184,11 +193,16 @@ export function DesktopWebLinkCoordinator() {
       reportFailure(url);
       return;
     }
+    const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
+    const activeThreadRef = routeThreadRef(routeParams);
     const threadRef =
-      threadShowingBrowser(
-        routeParams,
-        isFile ? (primaryEnvironment?.environmentId ?? null) : null,
-      ) ?? (await startThread(url, isFile));
+      threadShowingBrowser(activeThreadRef, isFile ? primaryEnvironmentId : null) ??
+      (await startThread(
+        url,
+        // Files need this machine's environment; a webpage follows the thread on screen.
+        isFile ? primaryEnvironmentId : (activeThreadRef?.environmentId ?? null),
+        isFile,
+      ));
     if (threadRef === null) return;
     const result = isFile
       ? httpBaseUrl === null
