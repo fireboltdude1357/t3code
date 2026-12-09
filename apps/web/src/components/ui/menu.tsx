@@ -9,6 +9,7 @@ import { Input, type InputProps } from "./input";
 import { Spinner } from "./spinner";
 import { usePortalContainer } from "./portal-container";
 import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
+import { usePortalContainer } from "./portal-container";
 
 function Menu<Payload>(props: MenuPrimitive.Root.Props<Payload>) {
   const actionsRef = usePopupActionsRef(props.actionsRef);

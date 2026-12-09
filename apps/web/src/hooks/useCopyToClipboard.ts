@@ -10,6 +10,7 @@ import { msg, type Msg } from "gt-react";
 import { focusedSidebarPopoutDocument } from "../components/sidebar/sidebarPopoutState";
 import { m } from "../i18n/messages";
 import { useStableCallback } from "./useStableCallback";
+import { focusedClipboard as focusedThreadPopoutClipboard } from "../threadPopoutStore";
 
 /** `msg()` sentences, resolved when the error is shown, so users read whole ones. */
 export interface ClipboardTarget {
@@ -97,7 +98,7 @@ export class ClipboardReadError extends Schema.TaggedError<ClipboardReadError>()
   }
 }
 
-// Chromium rejects clipboard access from an unfocused document, as main is while the popout has focus.
+// Chromium rejects clipboard access from an unfocused document, as main is while a popout has focus.
 function focusedClipboard(): {
   readonly document: Document | undefined;
   readonly clipboard: Clipboard | undefined;
@@ -106,7 +107,7 @@ function focusedClipboard(): {
   if (popout) return { document: popout, clipboard: popout.defaultView?.navigator.clipboard };
   return {
     document: typeof document === "undefined" ? undefined : document,
-    clipboard: typeof navigator === "undefined" ? undefined : navigator.clipboard,
+    clipboard: typeof navigator === "undefined" ? undefined : focusedThreadPopoutClipboard(),
   };
 }
 
