@@ -61,6 +61,7 @@ export type CompanionVoiceStatus = "working" | "needs-input" | "error" | "idle";
 export type CompanionVoiceSnapshot = {
   readonly status: CompanionVoiceStatus;
   readonly latestReply: VoiceReply | null;
+  readonly latestRunId?: string | null;
 };
 
 /** Where a Voice Mode message stands in the outbox. "offline" is waiting out a retry or signal. */
@@ -151,7 +152,36 @@ export function extractCompanionVoiceSnapshot(input: {
         : shell.latestRun?.status === "failed"
           ? "error"
           : "idle";
-  return { status, latestReply: latestCompletedReply(input.messages) };
+  return {
+    status,
+    latestReply: latestCompletedReply(input.messages),
+    latestRunId: shell.latestRun?.runId ?? null,
+  };
+}
+
+export function sameBriefedCursor(left: ParentBriefedCursor, right: ParentBriefedCursor): boolean {
+  return left.replyId === right.replyId && left.requestId === right.requestId;
+}
+
+function mergeBriefedCursor(
+  base: ParentBriefedCursor,
+  next: ParentBriefedCursor,
+): ParentBriefedCursor {
+  return {
+    replyId: next.replyId ?? base.replyId,
+    requestId: next.requestId ?? base.requestId,
+  };
+}
+
+function recomputeBriefed(
+  acknowledged: ParentBriefedCursor,
+  outgoing: ReadonlyArray<ThreadVoiceOutgoing>,
+): ParentBriefedCursor {
+  let cursor = acknowledged;
+  for (const item of outgoing) {
+    if (item.kind === "briefing") cursor = mergeBriefedCursor(cursor, item.cursor);
+  }
+  return cursor;
 }
 
 /** What a full briefing of `snapshot` covers, so later updates skip it. */
@@ -264,16 +294,11 @@ export type ThreadVoiceLink =
 /** A message Voice Mode sent to the side chat, kept until its fate is known. */
 export type ThreadVoiceOutgoing = {
   readonly messageId: MessageId;
-  /** Left the outbox. Kept a while, since a rejection lands just after the message leaves. */
+  /** Left the outbox. Confirmed only once the companion runs or answers, never during removal. */
   readonly delivered: boolean;
 } & (
   | { readonly kind: "user"; readonly transcript: string }
-  | {
-      readonly kind: "briefing";
-      readonly cursor: ParentBriefedCursor;
-      /** The acknowledged cursor before this briefing, restored when it is rejected. */
-      readonly previous: ParentBriefedCursor;
-    }
+  | { readonly kind: "briefing"; readonly cursor: ParentBriefedCursor }
 );
 
 export type ThreadVoiceSessionState = {
@@ -287,6 +312,7 @@ export type ThreadVoiceSessionState = {
   /** Set by a send; cleared by the companion's answer, its run ending, or a rejection. */
   readonly awaitingReply: {
     readonly afterReplyId: string | null;
+    readonly afterRunId: string | null;
     readonly sawWork: boolean;
   } | null;
   /** What the user said in a message that could not be sent, so a retry sends it again. */
@@ -295,6 +321,7 @@ export type ThreadVoiceSessionState = {
   readonly lastUserTranscript: string | null;
   readonly lastCompanionMessageId: string | null;
   readonly lastCompanionText: string | null;
+  readonly lastCompanionRunId: string | null;
 };
 
 export type ThreadVoiceAction =
@@ -304,6 +331,7 @@ export type ThreadVoiceAction =
       readonly sideChatThreadId: ThreadId;
       /** The side chat's last reply when it is reused; spoken only when it is still current. */
       readonly companionReply: VoiceReply | null;
+      readonly companionRunId?: string | null;
       readonly replyIsCurrent: boolean;
       /** What the side chat had already received, from the saved mapping. */
       readonly acknowledged: ParentBriefedCursor;
@@ -318,7 +346,8 @@ export type ThreadVoiceAction =
   | { readonly type: "rejected"; readonly messageId: MessageId; readonly error: string }
   | { readonly type: "retried" }
   | { readonly type: "companion-observed"; readonly companion: CompanionVoiceSnapshot }
-  | { readonly type: "spoken"; readonly messageId: string };
+  | { readonly type: "spoken"; readonly messageId: string }
+  | { readonly type: "unspoken"; readonly messageId: string };
 
 export function sideChatOf(state: ThreadVoiceSessionState | null): ThreadId | null {
   if (state === null || state.link.status === "starting") return null;
@@ -338,26 +367,52 @@ function observeCompanion(
   const reply = companion.latestReply;
   const working = companion.status === "working";
   const replied = reply !== null && !working && reply.id !== state.lastCompanionMessageId;
+  const runId =
+    companion.latestRunId === undefined ? state.lastCompanionRunId : companion.latestRunId;
   const awaiting = state.awaitingReply;
+  const failedNewRun =
+    companion.status === "error" &&
+    (companion.latestRunId === undefined || companion.latestRunId !== awaiting?.afterRunId);
   const nextAwaiting =
     awaiting === null ||
     (reply !== null && !working && reply.id !== awaiting.afterReplyId) ||
     companion.status === "needs-input" ||
+    failedNewRun ||
     (awaiting.sawWork && !working)
       ? null
       : working && !awaiting.sawWork
         ? { ...awaiting, sawWork: true }
         : awaiting;
-  if (!replied && nextAwaiting === awaiting) return state;
+  const runConfirmed = working || replied || (runId !== null && runId !== state.lastCompanionRunId);
+  const deliveredBriefings = runConfirmed
+    ? state.outgoing.filter((outgoing) => outgoing.delivered && outgoing.kind === "briefing")
+    : [];
+  let acknowledged = state.acknowledged;
+  for (const item of deliveredBriefings) {
+    if (item.kind === "briefing") acknowledged = mergeBriefedCursor(acknowledged, item.cursor);
+  }
+  const outgoing = runConfirmed ? state.outgoing.filter((item) => !item.delivered) : state.outgoing;
+  const ackChanged = !sameBriefedCursor(acknowledged, state.acknowledged);
+  const runChanged = runId !== state.lastCompanionRunId;
+  if (
+    !replied &&
+    nextAwaiting === awaiting &&
+    !ackChanged &&
+    !runChanged &&
+    outgoing.length === state.outgoing.length
+  ) {
+    return state;
+  }
   return {
     ...state,
     awaitingReply: nextAwaiting,
+    acknowledged,
+    outgoing,
+    lastCompanionRunId: runId,
     ...(replied
       ? {
           lastCompanionMessageId: reply.id,
           lastCompanionText: reply.text,
-          // Any rejection of a delivered message has surfaced by the time the companion answers.
-          outgoing: state.outgoing.filter((outgoing) => !outgoing.delivered),
         }
       : {}),
   };
@@ -380,6 +435,7 @@ export function threadVoiceReducer(
       lastUserTranscript: null,
       lastCompanionMessageId: null,
       lastCompanionText: null,
+      lastCompanionRunId: null,
     };
   }
   if (state === null) return null;
@@ -393,13 +449,14 @@ export function threadVoiceReducer(
         acknowledged: action.acknowledged,
         lastCompanionMessageId: reply?.id ?? null,
         lastCompanionText: reply?.text ?? null,
+        lastCompanionRunId: action.companionRunId ?? null,
         lastSpokenMessageId: action.replyIsCurrent ? null : (reply?.id ?? null),
       };
     }
     case "failed":
       return { ...state, link: linkError(state, action.error) };
     case "briefing-claimed":
-      return { ...state, briefed: action.cursor };
+      return { ...state, briefed: mergeBriefedCursor(state.briefed, action.cursor) };
     case "user-spoke":
       return { ...state, lastUserTranscript: action.transcript };
     case "sent":
@@ -408,6 +465,7 @@ export function threadVoiceReducer(
         outgoing: [...state.outgoing, action.outgoing],
         awaitingReply: state.awaitingReply ?? {
           afterReplyId: state.lastCompanionMessageId,
+          afterRunId: state.lastCompanionRunId,
           sawWork: false,
         },
       };
@@ -415,7 +473,7 @@ export function threadVoiceReducer(
       return {
         ...state,
         link: linkError(state, action.error),
-        briefed: state.acknowledged,
+        briefed: recomputeBriefed(state.acknowledged, state.outgoing),
         failedUserTranscript: action.transcript ?? state.failedUserTranscript,
       };
     case "delivered": {
@@ -426,20 +484,18 @@ export function threadVoiceReducer(
         outgoing: state.outgoing.map((outgoing) =>
           outgoing === delivered ? { ...outgoing, delivered: true } : outgoing,
         ),
-        acknowledged: delivered.kind === "briefing" ? delivered.cursor : state.acknowledged,
       };
     }
     case "rejected": {
       const rejected = state.outgoing.find((outgoing) => outgoing.messageId === action.messageId);
       if (rejected === undefined) return state;
-      const acknowledged = rejected.kind === "briefing" ? rejected.previous : state.acknowledged;
+      const remaining = state.outgoing.filter((outgoing) => outgoing !== rejected);
       return {
         ...state,
         link: linkError(state, action.error),
-        outgoing: state.outgoing.filter((outgoing) => outgoing !== rejected),
+        outgoing: remaining,
         awaitingReply: null,
-        briefed: acknowledged,
-        acknowledged,
+        briefed: recomputeBriefed(state.acknowledged, remaining),
         failedUserTranscript:
           rejected.kind === "user" ? rejected.transcript : state.failedUserTranscript,
       };
@@ -454,5 +510,9 @@ export function threadVoiceReducer(
       return observeCompanion(state, action.companion);
     case "spoken":
       return { ...state, lastSpokenMessageId: action.messageId };
+    case "unspoken":
+      return state.lastSpokenMessageId === action.messageId
+        ? { ...state, lastSpokenMessageId: null }
+        : state;
   }
 }

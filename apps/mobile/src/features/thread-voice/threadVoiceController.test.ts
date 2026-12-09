@@ -58,6 +58,7 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
   const forks: Array<string> = [];
   let lookup: ((threadId: string) => Promise<boolean>) | null = null;
   let storageGate: Promise<void> | null = null;
+  let sendGate: Promise<void> | null = null;
   let voice: { ownerKey: string | null; state: VoiceInputState } = {
     ownerKey: null,
     state: IDLE_VOICE,
@@ -102,6 +103,17 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
       },
       send: (ref, text) => {
         const id = MessageId.make(`out-${++sequence}`);
+        if (sendGate) {
+          const gate = sendGate;
+          sendGate = null;
+          return track(
+            gate.then(() => {
+              queued.add(id);
+              sent.push({ threadId: ref.threadId, text, id });
+              return id;
+            }),
+          );
+        }
         queued.add(id);
         sent.push({ threadId: ref.threadId, text, id });
         return track(Promise.resolve(id));
@@ -232,6 +244,14 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
         gate.resolve();
       };
     },
+    holdNextSend() {
+      const gate = deferred();
+      sendGate = gate.promise;
+      return () => {
+        sendGate = null;
+        gate.resolve();
+      };
+    },
     /** Holds the next reading in preparation, as math and emoji words are made. */
     holdNextRead() {
       const gate = deferred();
@@ -315,10 +335,15 @@ describe("thread voice controller", () => {
     expect(h.view().status).toBe("queued");
   });
 
-  it("saves the briefed parent reply only once the briefing is delivered", async () => {
+  it("saves the briefed parent reply only once the companion confirms it", async () => {
     const h = await opened();
     expect(h.stored.get(parentKey)?.briefed).toEqual({ replyId: null, requestId: null });
+    // Leaving the outbox alone does not persist: a rejection can land right after removal.
     h.deliverAll();
+    await h.settled();
+    expect(h.stored.get(parentKey)?.briefed).toEqual({ replyId: null, requestId: null });
+
+    h.setCompanion("side-1", { status: "working", latestReply: null, latestRunId: "run-1" });
     await h.settled();
     expect(h.stored.get(parentKey)?.briefed).toEqual({ replyId: "m1", requestId: null });
   });
@@ -615,7 +640,42 @@ describe("thread voice controller", () => {
     expect(h.view().sideChatRef).toEqual({ environmentId, threadId: "side-1" });
     expect(h.view().status).toBe("idle");
 
-    h.setCompanion("side-1", { status: "error", latestReply: null });
+    h.setCompanion("side-1", { status: "error", latestReply: null, latestRunId: "run-err" });
     expect(h.view().companionStatus).toBe("error");
+    expect(h.view().status).toBe("idle");
+  });
+
+  it("ignores a send started before reset when it resolves after the replacement chat opens", async () => {
+    const h = await answered();
+    h.controller.tap();
+    const releaseSend = h.holdNextSend();
+    h.finishTranscript("old chat message");
+
+    await h.controller.reset();
+    expect(h.view().session?.link).toEqual({ status: "ready", sideChatThreadId: "side-2" });
+    const outgoingBefore = h.view().session?.outgoing.length ?? 0;
+
+    releaseSend();
+    await h.settled();
+    expect(h.view().session?.outgoing).toHaveLength(outgoingBefore);
+  });
+
+  it("defers speech when another composer claims the microphone during preparation", async () => {
+    const h = await opened();
+    h.deliverAll();
+    const release = h.holdNextRead();
+    h.failNextRead();
+    h.setCompanion("side-1", reply("c1"));
+    h.holdMicElsewhere(true);
+    release();
+    await h.settled();
+
+    expect(h.view().error).toBeNull();
+    expect(h.view().session?.lastSpokenMessageId).toBeNull();
+
+    h.holdMicElsewhere(false);
+    await h.settled();
+    expect(h.reads.map((read) => read.id)).toEqual([readId("c1"), readId("c1")]);
+    expect(h.view().status).toBe("speaking");
   });
 });

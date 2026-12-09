@@ -17,6 +17,7 @@ import {
   resolveThreadVoiceEffectiveStatus,
   resolveThreadVoiceReadAloudSettings,
   resolveThreadVoiceTapAction,
+  sameBriefedCursor,
   sideChatOf,
   threadVoiceReducer,
   type CompanionVoiceSnapshot,
@@ -255,23 +256,22 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
     | { readonly kind: "briefing"; readonly cursor: ParentBriefedCursor };
 
   const queue = async (text: string, outgoing: Outgoing) => {
+    const run = generation;
     const session = state;
     const sideChat = session && sideChatRef(session);
     if (!sideChat || !settings) return;
     if (outgoing.kind === "briefing")
       dispatch({ type: "briefing-claimed", cursor: outgoing.cursor });
-    // Read after the claim: a rejection restores what had been received before this briefing.
-    const previous = state?.acknowledged ?? EMPTY_BRIEFED_CURSOR;
     try {
       const messageId = await deps.threads.send(sideChat, text, settings);
-      if (state?.parent !== session.parent) return;
+      if (run !== generation) return;
       const sent: ThreadVoiceOutgoing =
         outgoing.kind === "user"
           ? { messageId, delivered: false, kind: "user", transcript: outgoing.transcript }
-          : { messageId, delivered: false, kind: "briefing", cursor: outgoing.cursor, previous };
+          : { messageId, delivered: false, kind: "briefing", cursor: outgoing.cursor };
       dispatch({ type: "sent", outgoing: sent });
     } catch (error) {
-      if (state?.parent !== session.parent) return;
+      if (run !== generation) return;
       dispatch({
         type: "send-failed",
         error: deps.describeError(error),
@@ -318,6 +318,15 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
       }
       if (current() && after.id === id && after.status === "error") {
         speechError = after.error ?? null;
+      } else if (
+        run === generation &&
+        speech === speechRun &&
+        micHeld() &&
+        after.id === id &&
+        after.status === "error"
+      ) {
+        // Another composer took the microphone during preparation; defer speech until it finishes.
+        dispatch({ type: "unspoken", messageId });
       }
     } finally {
       if (speech === speechRun) {
@@ -343,10 +352,8 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
       if (delivery.status === "rejected") {
         dispatch({ type: "rejected", messageId: outgoing.messageId, error: delivery.error });
         deps.threads.clearRejection(sideChat, outgoing.messageId);
-        if (outgoing.kind === "briefing" && state) void persist(state);
       } else if (delivery.status === "delivered" && !outgoing.delivered) {
         dispatch({ type: "delivered", messageId: outgoing.messageId });
-        if (outgoing.kind === "briefing" && state) void persist(state);
       }
     }
   };
@@ -358,7 +365,11 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
     if (!session || !sideChat) return refresh();
     settleOutgoing(session, sideChat);
     const companion = deps.threads.readCompanion(sideChat);
-    if (companion) dispatch({ type: "companion-observed", companion });
+    if (companion) {
+      const prevAck = state?.acknowledged ?? EMPTY_BRIEFED_CURSOR;
+      dispatch({ type: "companion-observed", companion });
+      if (state && !sameBriefedCursor(prevAck, state.acknowledged)) void persist(state);
+    }
     const parent = deps.threads.readParent(session.parent);
     // Held while the user talks, then checked against the parent as it is by then, so a question
     // answered meanwhile is never announced. Paused while a send has failed, until a retry.
@@ -450,14 +461,22 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
       if (run !== generation) return;
       const sideChat = { environmentId: parent.environmentId, threadId: sideChatThreadId };
       const snapshot = deps.threads.readParent(parent);
-      const companionReply = deps.threads.readCompanion(sideChat)?.latestReply ?? null;
+      const companion = deps.threads.readCompanion(sideChat);
+      const companionReply = companion?.latestReply ?? null;
       const acknowledged = reused?.briefed ?? EMPTY_BRIEFED_CURSOR;
       const replyIsCurrent =
         reused !== null &&
         companionReply !== null &&
         snapshot !== null &&
         detectParentVoiceUpdate(acknowledged, snapshot) === null;
-      dispatch({ type: "bound", sideChatThreadId, companionReply, replyIsCurrent, acknowledged });
+      dispatch({
+        type: "bound",
+        sideChatThreadId,
+        companionReply,
+        companionRunId: companion?.latestRunId ?? null,
+        replyIsCurrent,
+        acknowledged,
+      });
       if (reused === null && state) void persist(state);
       // Bound before watching, so the side chat's existing reply is never taken for a new one.
       releases.push(deps.threads.watch(sideChat, sync));

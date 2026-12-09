@@ -38,6 +38,8 @@ import { createThreadVoiceController, type ThreadVoiceSettings } from "./threadV
 import {
   extractCompanionVoiceSnapshot,
   extractParentVoiceSnapshot,
+  latestCompletedReply,
+  type CompanionVoiceStatus,
   type ThreadVoiceParent,
 } from "./threadVoiceModel";
 import { threadVoiceStorage } from "./threadVoiceStorage";
@@ -81,8 +83,14 @@ async function lookUpSideChat(ref: ThreadVoiceParent): Promise<boolean> {
     if (detail === "timeout") throw cannotTell();
     return detail === "loaded";
   }
-  // Only a live shell is a complete list; a cached or reconnecting one may lack the chat.
-  if (appAtomRegistry.get(environmentShell.statusAtom(ref.environmentId)) === "live") return false;
+  // An archived side chat is absent from the active shell even when the environment is live;
+  // check its detail projection before declaring it deleted.
+  const detail = await waitForThreadDetail(ref);
+  if (detail === "deleted") return false;
+  if (detail === "loaded") {
+    const thread = appAtomRegistry.get(environmentThreadDetails.threadAtom(scoped(ref)));
+    return thread !== null && thread.projection.thread.deletedAt === null;
+  }
   throw cannotTell();
 }
 
@@ -110,7 +118,27 @@ export const threadVoiceAtom = Atom.make((get) => {
       },
       readCompanion: (ref) => {
         const thread = readThread(ref);
-        return thread === null ? null : extractCompanionVoiceSnapshot(thread);
+        if (thread !== null) return extractCompanionVoiceSnapshot(thread);
+        const detail = registry.get(environmentThreadDetails.threadAtom(scoped(ref)));
+        if (detail === null) return null;
+        const { projection } = detail;
+        const latestRun = projection.runs.at(-1) ?? null;
+        const hasPending = projection.runtimeRequests.some((req) => req.status === "pending");
+        const status: CompanionVoiceStatus = hasPending
+          ? "needs-input"
+          : latestRun?.status === "running" ||
+              latestRun?.status === "queued" ||
+              latestRun?.status === "starting" ||
+              latestRun?.status === "waiting"
+            ? "working"
+            : latestRun?.status === "failed"
+              ? "error"
+              : "idle";
+        return {
+          status,
+          latestReply: latestCompletedReply(projection.messages),
+          latestRunId: latestRun?.id ?? null,
+        };
       },
       sideChatExists: lookUpSideChat,
       // Structure changes when a message finishes streaming; streamed text alone is not a change.

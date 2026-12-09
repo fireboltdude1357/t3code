@@ -170,13 +170,51 @@ describe("threadVoiceReducer", () => {
     const earlier = { id: "c1", text: "Earlier TL;DR." };
     expect(observe(sent, { status: "idle", latestReply: earlier })?.awaitingReply).not.toBeNull();
     const working = observe(sent, { status: "working", latestReply: null });
-    expect(working?.awaitingReply).toEqual({ afterReplyId: "c1", sawWork: true });
+    expect(working?.awaitingReply).toEqual({
+      afterReplyId: "c1",
+      afterRunId: null,
+      sawWork: true,
+    });
     expect(observe(working, { status: "idle", latestReply: null })?.awaitingReply).toBeNull();
+    // A companion run that fails before working is observed still unlocks the talk button.
+    expect(
+      observe(sent, { status: "error", latestReply: earlier, latestRunId: "run-2" })?.awaitingReply,
+    ).toBeNull();
     expect(observe(sent, { status: "idle", latestReply: { id: "c2", text: "Hi." } })).toMatchObject(
       {
         awaitingReply: null,
         lastCompanionMessageId: "c2",
       },
     );
+  });
+
+  it("does not roll back an earlier acknowledged briefing when a later briefing is rejected", () => {
+    const first = { replyId: "m1", requestId: null };
+    const second = { replyId: "m1", requestId: "q1" };
+    let state = bound(false);
+    state = threadVoiceReducer(state, { type: "briefing-claimed", cursor: first });
+    state = threadVoiceReducer(state, {
+      type: "sent",
+      outgoing: { messageId: "out-1" as never, delivered: false, kind: "briefing", cursor: first },
+    });
+    state = threadVoiceReducer(state, { type: "delivered", messageId: "out-1" as never });
+    state = threadVoiceReducer(state, {
+      type: "companion-observed",
+      companion: { status: "working", latestReply: null, latestRunId: "run-1" },
+    });
+    expect(state?.acknowledged).toEqual(first);
+
+    state = threadVoiceReducer(state, { type: "briefing-claimed", cursor: second });
+    state = threadVoiceReducer(state, {
+      type: "sent",
+      outgoing: { messageId: "out-2" as never, delivered: false, kind: "briefing", cursor: second },
+    });
+    state = threadVoiceReducer(state, {
+      type: "rejected",
+      messageId: "out-2" as never,
+      error: "Rejected",
+    });
+    expect(state?.acknowledged).toEqual(first);
+    expect(state?.briefed).toEqual(first);
   });
 });
