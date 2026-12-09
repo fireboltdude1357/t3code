@@ -26,11 +26,11 @@ export function ThreadVoiceMiniBar() {
       exiting={FadeOut.duration(120)}
     >
       <ComposerSurface animateLayout={false} style={BAR_SHAPE}>
-        <View className="h-11 flex-row items-center">
+        <View className="h-[44px] flex-row items-center">
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt`Open Voice Mode`}
-            className="h-11 min-w-0 flex-1 flex-row items-center gap-2 pl-4 active:opacity-70"
+            className="h-[44px] min-w-0 flex-1 flex-row items-center gap-2 pl-4 active:opacity-70"
             onPress={() => navigation.navigate("ThreadVoice", session.parent)}
           >
             <SymbolView
@@ -52,16 +52,16 @@ export function ThreadVoiceMiniBar() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt`End Voice Mode`}
-            className="h-11 flex-row items-center gap-1 px-4 active:opacity-70"
+            className="h-[44px] flex-row items-center gap-1 px-4 active:opacity-70"
             onPress={controller.end}
           >
             <SymbolView
               name="stop.fill"
               size={12}
-              tintColorClassName="accent-danger"
+              tintColorClassName="accent-danger-foreground"
               type="monochrome"
             />
-            <Text className="font-t3-medium text-sm text-danger">{gt({
+            <Text className="font-t3-medium text-sm text-danger-foreground">{gt({
               context: "verb, ends Voice Mode",
             })`End`}</Text>
           </Pressable>

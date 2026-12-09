@@ -39,7 +39,7 @@ function companionRules(parentThreadId: ThreadId): string {
     "",
     "Rules:",
     "- Speak in 2 to 4 short, natural sentences. Put the TL;DR first.",
-    "- No code blocks, markdown tables, URLs, or long bullet lists.",
+    '- Plain spoken words only: no markdown, backticks, code blocks, URLs, bullet lists, or "TL;DR:" prefix.',
     `- The main thread ID is ${parentThreadId}. Use t3_thread_read on ${parentThreadId} only when you need more context than these messages give.`,
     `- When the user asks you to tell the main thread something, steer it, or answer its pending question, use t3_thread_send or t3_pending_request on ${parentThreadId}. Send right away when the user clearly says to send it; ask one short confirming question only when the request is ambiguous or destructive.`,
     "- Never edit files or redo the main thread's task yourself.",

@@ -21,6 +21,7 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { SheetHeader } from "../../components/ui/SheetHeader";
+import { useBarOverlap } from "../../components/ui/useBarInset";
 import { cn } from "../../lib/cn";
 import { readAloudController } from "../read-aloud/playback";
 import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
@@ -94,6 +95,7 @@ export function ThreadVoiceSheet(
   const labels = useThreadVoiceLabels();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const barOverlap = useBarOverlap();
   const { controller, view } = useThreadVoice();
   const voiceInput = useGlobalVoiceInput();
   const { session, status } = view;
@@ -148,7 +150,7 @@ export function ThreadVoiceSheet(
   const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
 
   return (
-    <View collapsable={false} className="flex-1 bg-screen">
+    <View collapsable={false} className="flex-1 bg-sheet">
       <SheetHeader
         presentation="native"
         title={view.parentTitle ?? gt`Voice Mode`}
@@ -167,7 +169,12 @@ export function ThreadVoiceSheet(
             : []
         }
       />
-      <ScrollView className="flex-1" contentContainerClassName="gap-3 px-6 pb-4 pt-4">
+      <ScrollView
+        className="flex-1"
+        contentInsetAdjustmentBehavior="never"
+        contentContainerClassName="gap-3 px-6 pb-4"
+        contentContainerStyle={{ paddingTop: barOverlap + 16 }}
+      >
         {session?.lastUserTranscript ? (
           <Text className="text-base text-foreground-muted" numberOfLines={2}>
             {gt`You said: ${{ transcript: session.lastUserTranscript }}`}
@@ -188,7 +195,7 @@ export function ThreadVoiceSheet(
             <Text className="text-2xl leading-9 text-foreground-muted">Voice Mode is off.</Text>
           </T>
         )}
-        {view.error ? <Text className="text-base text-danger">{view.error}</Text> : null}
+        {view.error ? <Text className="text-base text-danger-foreground">{view.error}</Text> : null}
         {companionNotice ? (
           <Text className="text-base text-foreground-secondary">{companionNotice}</Text>
         ) : null}
@@ -219,7 +226,11 @@ export function ThreadVoiceSheet(
         <View
           className={cn(
             "size-[156px] items-center justify-center rounded-full",
-            status === "listening" ? "bg-danger" : busy ? "bg-subtle-strong" : "bg-foreground",
+            status === "listening"
+              ? "border border-danger-border bg-danger"
+              : busy
+                ? "border border-secondary-border bg-grouped-card"
+                : "bg-foreground",
           )}
         >
           {busy ? (
@@ -236,7 +247,9 @@ export function ThreadVoiceSheet(
           )}
         </View>
         <View className="h-10 flex-row items-center gap-3">
-          <ThreadVoiceLevels status={status} recordingLevels={voiceInput.audioLevels} />
+          {status === "listening" || status === "speaking" ? (
+            <ThreadVoiceLevels status={status} recordingLevels={voiceInput.audioLevels} />
+          ) : null}
           {status === "listening" ? (
             <Text className="font-t3-medium text-lg tabular-nums text-foreground-secondary">
               {clock}
@@ -290,8 +303,8 @@ function VoicePill(props: {
       accessibilityRole="button"
       accessibilityLabel={props.label}
       className={cn(
-        "min-h-14 flex-1 flex-row items-center justify-center gap-2 rounded-full px-5 active:opacity-70",
-        danger ? "bg-danger" : "bg-secondary",
+        "min-h-14 flex-1 flex-row items-center justify-center gap-2 rounded-full border px-5 active:opacity-70",
+        danger ? "border-danger-border bg-danger" : "border-secondary-border bg-grouped-card",
       )}
       onPress={props.onPress}
     >
