@@ -13744,5 +13744,21 @@
     "c": "Voice Mode is off."
   },
   "22c03882f02329e3": "The voice chat was created, but it did not reach this device.",
-  "e6073d86ccaf80f4": "Voice Mode could not start its chat."
+  "e6073d86ccaf80f4": "Voice Mode could not start its chat.",
+  "aff8be65739d9246": "Stop recording",
+  "61b8f3a096eacc14": "Interrupt and talk",
+  "e6c484ab09307a46": "The voice chat needs your approval or input.",
+  "12c54e6bbc62677d": "The voice chat stopped with an error.",
+  "ef540ad7be6c9036": "Open voice chat",
+  "df5b7b67e8390344": {
+    "t": "Text",
+    "i": 1,
+    "c": "Another dictation is using the microphone."
+  },
+  "0a38f7c3e8f9af2d": {
+    "t": "Text",
+    "i": 1,
+    "c": "Tap to talk"
+  },
+  "123f1ac54b4e2667": "Voice Mode could not reach its chat. Try again when you have signal."
 }

@@ -14004,5 +14004,21 @@
     "c": "Le mode vocal est désactivé."
   },
   "22c03882f02329e3": "La discussion vocale a été créée, mais n’a pas atteint cet appareil.",
-  "e6073d86ccaf80f4": "Le mode vocal n’a pas pu démarrer sa discussion."
+  "e6073d86ccaf80f4": "Le mode vocal n’a pas pu démarrer sa discussion.",
+  "aff8be65739d9246": "Arrêter l’enregistrement",
+  "61b8f3a096eacc14": "Interrompre et parler",
+  "e6c484ab09307a46": "La discussion vocale attend votre approbation ou une réponse.",
+  "12c54e6bbc62677d": "La discussion vocale s’est arrêtée sur une erreur.",
+  "ef540ad7be6c9036": "Ouvrir la discussion vocale",
+  "df5b7b67e8390344": {
+    "t": "Text",
+    "i": 1,
+    "c": "Une autre dictée utilise le micro."
+  },
+  "0a38f7c3e8f9af2d": {
+    "t": "Text",
+    "i": 1,
+    "c": "Touchez pour parler"
+  },
+  "123f1ac54b4e2667": "Le mode vocal n’a pas pu joindre sa discussion. Réessayez quand vous aurez du réseau."
 }

@@ -38,15 +38,35 @@ export type ParentVoiceSnapshot = {
   readonly pending: ParentVoicePending | null;
 };
 
-export type ParentVoiceUpdate =
-  | { readonly kind: "reply"; readonly key: string; readonly reply: VoiceReply }
-  | { readonly kind: "pending"; readonly key: string; readonly pending: ParentVoicePending };
+/** The parent reply and request the side chat last heard about, tracked apart so neither repeats. */
+export type ParentBriefedCursor = {
+  readonly replyId: string | null;
+  readonly requestId: string | null;
+};
 
-/** The companion side chat as Voice Mode reads it: whether it is answering, and its last answer. */
+export const EMPTY_BRIEFED_CURSOR: ParentBriefedCursor = { replyId: null, requestId: null };
+
+export type ParentVoiceUpdate =
+  | { readonly kind: "reply"; readonly cursor: ParentBriefedCursor; readonly reply: VoiceReply }
+  | {
+      readonly kind: "pending";
+      readonly cursor: ParentBriefedCursor;
+      readonly pending: ParentVoicePending;
+    };
+
+/** "needs-input" covers approvals, questions and subagent requests the user answers in the chat. */
+export type CompanionVoiceStatus = "working" | "needs-input" | "error" | "idle";
+
+/** The companion side chat as Voice Mode reads it: what it is doing, and its last answer. */
 export type CompanionVoiceSnapshot = {
-  readonly working: boolean;
+  readonly status: CompanionVoiceStatus;
   readonly latestReply: VoiceReply | null;
 };
+
+/** Where a Voice Mode message stands in the outbox. "offline" is waiting out a retry or signal. */
+export type VoiceDelivery =
+  | { readonly status: "sending" | "offline" | "delivered" }
+  | { readonly status: "rejected"; readonly error: string };
 
 type VoiceShell = Pick<
   EnvironmentThreadShell,
@@ -122,32 +142,42 @@ export function extractCompanionVoiceSnapshot(input: {
   readonly shell: VoiceShell;
   readonly messages: ReadonlyArray<VoiceMessage>;
 }): CompanionVoiceSnapshot {
+  const { shell } = input;
+  const status: CompanionVoiceStatus =
+    shell.hasPendingApprovals || shell.hasPendingUserInput || shell.pendingSubagentRequest !== null
+      ? "needs-input"
+      : isThreadWorking(shell)
+        ? "working"
+        : shell.latestRun?.status === "failed"
+          ? "error"
+          : "idle";
+  return { status, latestReply: latestCompletedReply(input.messages) };
+}
+
+/** What a full briefing of `snapshot` covers, so later updates skip it. */
+export function briefingCursorOf(snapshot: ParentVoiceSnapshot | null): ParentBriefedCursor {
   return {
-    working: isThreadWorking(input.shell),
-    latestReply: latestCompletedReply(input.messages),
+    replyId: snapshot?.latestReply?.id ?? null,
+    requestId: snapshot?.pending?.requestId ?? null,
   };
 }
 
 /**
- * What the companion should hear about next: an open question or approval first, then the reply
- * of a finished turn. Replies wait while the thread still runs, so mid-turn commentary is skipped.
+ * What the companion should hear about next: a new question or approval first, then the reply of
+ * a finished turn. Replies wait while the thread still runs, so mid-turn commentary is skipped.
  */
-export function currentParentVoiceUpdate(snapshot: ParentVoiceSnapshot): ParentVoiceUpdate | null {
-  if (snapshot.pending) {
-    return { kind: "pending", key: `req:${snapshot.pending.requestId}`, pending: snapshot.pending };
-  }
-  if (snapshot.status !== "running" && snapshot.latestReply) {
-    return { kind: "reply", key: `msg:${snapshot.latestReply.id}`, reply: snapshot.latestReply };
-  }
-  return null;
-}
-
 export function detectParentVoiceUpdate(
-  lastBriefedKey: string | null,
+  briefed: ParentBriefedCursor,
   snapshot: ParentVoiceSnapshot,
 ): ParentVoiceUpdate | null {
-  const update = currentParentVoiceUpdate(snapshot);
-  return update === null || update.key === lastBriefedKey ? null : update;
+  const { pending, latestReply } = snapshot;
+  if (pending && pending.requestId !== briefed.requestId) {
+    return { kind: "pending", cursor: { ...briefed, requestId: pending.requestId }, pending };
+  }
+  if (snapshot.status !== "running" && latestReply && latestReply.id !== briefed.replyId) {
+    return { kind: "reply", cursor: { ...briefed, replyId: latestReply.id }, reply: latestReply };
+  }
+  return null;
 }
 
 /** Voice Mode always speaks and keeps speaking with the screen off; it keeps every other choice. */
@@ -183,7 +213,10 @@ export function resolveThreadVoiceEffectiveStatus(input: {
   readonly voicePhase: VoiceInputPhase | null;
   /** Read Aloud's status while it reads a Voice Mode reply, otherwise null. */
   readonly readAloud: ReadAloudState["status"] | null;
-  readonly queued: boolean;
+  /** The least delivered Voice Mode message still in the outbox, or "idle" when none is. */
+  readonly delivery: "idle" | "sending" | "offline";
+  /** A sent message the companion has not answered yet. */
+  readonly awaitingReply: boolean;
   readonly companionWorking: boolean;
   readonly hasReply: boolean;
 }): ThreadVoiceEffectiveStatus {
@@ -194,8 +227,9 @@ export function resolveThreadVoiceEffectiveStatus(input: {
     return "transcribing";
   if (input.readAloud === "loading" || input.readAloud === "playing") return "speaking";
   if (input.readAloud === "paused") return "paused";
-  if (input.queued) return "queued";
-  if (input.companionWorking) return "thinking";
+  if (input.delivery === "offline") return "queued";
+  if (input.delivery === "sending" || input.awaitingReply || input.companionWorking)
+    return "thinking";
   return input.hasReply ? "ready" : "idle";
 }
 
@@ -227,17 +261,40 @@ export type ThreadVoiceLink =
       readonly sideChatThreadId: ThreadId | null;
     };
 
+/** A message Voice Mode sent to the side chat, kept until its fate is known. */
+export type ThreadVoiceOutgoing = {
+  readonly messageId: MessageId;
+  /** Left the outbox. Kept a while, since a rejection lands just after the message leaves. */
+  readonly delivered: boolean;
+} & (
+  | { readonly kind: "user"; readonly transcript: string }
+  | {
+      readonly kind: "briefing";
+      readonly cursor: ParentBriefedCursor;
+      /** The acknowledged cursor before this briefing, restored when it is rejected. */
+      readonly previous: ParentBriefedCursor;
+    }
+);
+
 export type ThreadVoiceSessionState = {
   readonly parent: ThreadVoiceParent;
   readonly link: ThreadVoiceLink;
-  /** A parent update that arrived while the user was talking; sent once they finish. */
-  readonly pendingBriefing: ParentVoiceUpdate | null;
-  readonly lastBriefedParentKey: string | null;
+  /** What the side chat has been sent about the parent, delivered or not. */
+  readonly briefed: ParentBriefedCursor;
+  /** What the side chat has received about the parent; the part that is saved. */
+  readonly acknowledged: ParentBriefedCursor;
+  readonly outgoing: ReadonlyArray<ThreadVoiceOutgoing>;
+  /** Set by a send; cleared by the companion's answer, its run ending, or a rejection. */
+  readonly awaitingReply: {
+    readonly afterReplyId: string | null;
+    readonly sawWork: boolean;
+  } | null;
+  /** What the user said in a message that could not be sent, so a retry sends it again. */
+  readonly failedUserTranscript: string | null;
   readonly lastSpokenMessageId: string | null;
   readonly lastUserTranscript: string | null;
   readonly lastCompanionMessageId: string | null;
   readonly lastCompanionText: string | null;
-  readonly pendingOutboxMessageId: MessageId | null;
 };
 
 export type ThreadVoiceAction =
@@ -248,20 +305,62 @@ export type ThreadVoiceAction =
       /** The side chat's last reply when it is reused; spoken only when it is still current. */
       readonly companionReply: VoiceReply | null;
       readonly replyIsCurrent: boolean;
+      /** What the side chat had already received, from the saved mapping. */
+      readonly acknowledged: ParentBriefedCursor;
     }
   | { readonly type: "failed"; readonly error: string }
   /** Claimed before the send, so a change that lands meanwhile does not brief twice. */
-  | { readonly type: "briefed"; readonly key: string | null }
-  | { readonly type: "briefing-deferred"; readonly update: ParentVoiceUpdate }
+  | { readonly type: "briefing-claimed"; readonly cursor: ParentBriefedCursor }
   | { readonly type: "user-spoke"; readonly transcript: string }
-  | { readonly type: "queued"; readonly messageId: MessageId }
-  | { readonly type: "delivered" }
-  | { readonly type: "companion-replied"; readonly reply: VoiceReply }
+  | { readonly type: "sent"; readonly outgoing: ThreadVoiceOutgoing }
+  | { readonly type: "send-failed"; readonly error: string; readonly transcript: string | null }
+  | { readonly type: "delivered"; readonly messageId: MessageId }
+  | { readonly type: "rejected"; readonly messageId: MessageId; readonly error: string }
+  | { readonly type: "retried" }
+  | { readonly type: "companion-observed"; readonly companion: CompanionVoiceSnapshot }
   | { readonly type: "spoken"; readonly messageId: string };
 
 export function sideChatOf(state: ThreadVoiceSessionState | null): ThreadId | null {
   if (state === null || state.link.status === "starting") return null;
   return state.link.sideChatThreadId;
+}
+
+const linkError = (state: ThreadVoiceSessionState, error: string): ThreadVoiceLink => ({
+  status: "error",
+  error,
+  sideChatThreadId: sideChatOf(state),
+});
+
+function observeCompanion(
+  state: ThreadVoiceSessionState,
+  companion: CompanionVoiceSnapshot,
+): ThreadVoiceSessionState {
+  const reply = companion.latestReply;
+  const working = companion.status === "working";
+  const replied = reply !== null && !working && reply.id !== state.lastCompanionMessageId;
+  const awaiting = state.awaitingReply;
+  const nextAwaiting =
+    awaiting === null ||
+    (reply !== null && !working && reply.id !== awaiting.afterReplyId) ||
+    companion.status === "needs-input" ||
+    (awaiting.sawWork && !working)
+      ? null
+      : working && !awaiting.sawWork
+        ? { ...awaiting, sawWork: true }
+        : awaiting;
+  if (!replied && nextAwaiting === awaiting) return state;
+  return {
+    ...state,
+    awaitingReply: nextAwaiting,
+    ...(replied
+      ? {
+          lastCompanionMessageId: reply.id,
+          lastCompanionText: reply.text,
+          // Any rejection of a delivered message has surfaced by the time the companion answers.
+          outgoing: state.outgoing.filter((outgoing) => !outgoing.delivered),
+        }
+      : {}),
+  };
 }
 
 export function threadVoiceReducer(
@@ -272,13 +371,15 @@ export function threadVoiceReducer(
     return {
       parent: action.parent,
       link: { status: "starting" },
-      pendingBriefing: null,
-      lastBriefedParentKey: null,
+      briefed: EMPTY_BRIEFED_CURSOR,
+      acknowledged: EMPTY_BRIEFED_CURSOR,
+      outgoing: [],
+      awaitingReply: null,
+      failedUserTranscript: null,
       lastSpokenMessageId: null,
       lastUserTranscript: null,
       lastCompanionMessageId: null,
       lastCompanionText: null,
-      pendingOutboxMessageId: null,
     };
   }
   if (state === null) return null;
@@ -288,52 +389,69 @@ export function threadVoiceReducer(
       return {
         ...state,
         link: { status: "ready", sideChatThreadId: action.sideChatThreadId },
+        briefed: action.acknowledged,
+        acknowledged: action.acknowledged,
         lastCompanionMessageId: reply?.id ?? null,
         lastCompanionText: reply?.text ?? null,
         lastSpokenMessageId: action.replyIsCurrent ? null : (reply?.id ?? null),
       };
     }
     case "failed":
-      return {
-        ...state,
-        link: { status: "error", error: action.error, sideChatThreadId: sideChatOf(state) },
-        pendingOutboxMessageId: null,
-      };
-    case "briefed":
-      return {
-        ...state,
-        lastBriefedParentKey: action.key ?? state.lastBriefedParentKey,
-        pendingBriefing: null,
-      };
-    case "briefing-deferred":
-      return {
-        ...state,
-        pendingBriefing: action.update,
-        lastBriefedParentKey: action.update.key,
-      };
+      return { ...state, link: linkError(state, action.error) };
+    case "briefing-claimed":
+      return { ...state, briefed: action.cursor };
     case "user-spoke":
       return { ...state, lastUserTranscript: action.transcript };
-    case "queued": {
-      const sideChatThreadId = sideChatOf(state);
+    case "sent":
       return {
         ...state,
-        // A send that went through clears an earlier send's error.
-        link: sideChatThreadId === null ? state.link : { status: "ready", sideChatThreadId },
-        pendingOutboxMessageId: action.messageId,
+        outgoing: [...state.outgoing, action.outgoing],
+        awaitingReply: state.awaitingReply ?? {
+          afterReplyId: state.lastCompanionMessageId,
+          sawWork: false,
+        },
+      };
+    case "send-failed":
+      return {
+        ...state,
+        link: linkError(state, action.error),
+        briefed: state.acknowledged,
+        failedUserTranscript: action.transcript ?? state.failedUserTranscript,
+      };
+    case "delivered": {
+      const delivered = state.outgoing.find((outgoing) => outgoing.messageId === action.messageId);
+      if (delivered === undefined || delivered.delivered) return state;
+      return {
+        ...state,
+        outgoing: state.outgoing.map((outgoing) =>
+          outgoing === delivered ? { ...outgoing, delivered: true } : outgoing,
+        ),
+        acknowledged: delivered.kind === "briefing" ? delivered.cursor : state.acknowledged,
       };
     }
-    case "delivered":
-      return state.pendingOutboxMessageId === null
+    case "rejected": {
+      const rejected = state.outgoing.find((outgoing) => outgoing.messageId === action.messageId);
+      if (rejected === undefined) return state;
+      const acknowledged = rejected.kind === "briefing" ? rejected.previous : state.acknowledged;
+      return {
+        ...state,
+        link: linkError(state, action.error),
+        outgoing: state.outgoing.filter((outgoing) => outgoing !== rejected),
+        awaitingReply: null,
+        briefed: acknowledged,
+        acknowledged,
+        failedUserTranscript:
+          rejected.kind === "user" ? rejected.transcript : state.failedUserTranscript,
+      };
+    }
+    case "retried": {
+      const sideChatThreadId = sideChatOf(state);
+      return state.link.status !== "error" || sideChatThreadId === null
         ? state
-        : { ...state, pendingOutboxMessageId: null };
-    case "companion-replied":
-      return state.lastCompanionMessageId === action.reply.id
-        ? state
-        : {
-            ...state,
-            lastCompanionMessageId: action.reply.id,
-            lastCompanionText: action.reply.text,
-          };
+        : { ...state, link: { status: "ready", sideChatThreadId }, failedUserTranscript: null };
+    }
+    case "companion-observed":
+      return observeCompanion(state, action.companion);
     case "spoken":
       return { ...state, lastSpokenMessageId: action.messageId };
   }

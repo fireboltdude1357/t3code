@@ -5,8 +5,11 @@ import { writeFileAtomically } from "../../lib/atomic-file";
 
 const ThreadVoiceChatRecord = Schema.Struct({
   sideChatThreadId: ThreadId,
-  /** The parent reply or request the side chat last briefed, so a reopen skips a repeat TL;DR. */
-  briefedParentKey: Schema.NullOr(Schema.String),
+  /** The parent reply and request the side chat received, so a reopen skips a repeat TL;DR. */
+  briefed: Schema.Struct({
+    replyId: Schema.NullOr(Schema.String),
+    requestId: Schema.NullOr(Schema.String),
+  }),
 });
 export type ThreadVoiceChatRecord = typeof ThreadVoiceChatRecord.Type;
 

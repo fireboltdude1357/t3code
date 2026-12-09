@@ -3,11 +3,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   detectParentVoiceUpdate,
+  EMPTY_BRIEFED_CURSOR,
+  extractCompanionVoiceSnapshot,
   latestCompletedReply,
   resolveThreadVoiceEffectiveStatus,
   resolveThreadVoiceReadAloudSettings,
   resolveThreadVoiceTapAction,
   threadVoiceReducer,
+  type CompanionVoiceSnapshot,
   type ParentVoiceSnapshot,
 } from "./threadVoiceModel";
 
@@ -20,24 +23,32 @@ const snapshot = (overrides: Partial<ParentVoiceSnapshot> = {}): ParentVoiceSnap
 });
 
 describe("detectParentVoiceUpdate", () => {
+  const briefedM1 = { replyId: "m1", requestId: null };
+  const question = snapshot({
+    status: "needs-input",
+    pending: { kind: "question", requestId: "r1", questions: [] },
+  });
+
   it("briefs a finished reply once", () => {
-    expect(detectParentVoiceUpdate(null, snapshot())?.key).toBe("msg:m1");
-    expect(detectParentVoiceUpdate("msg:m1", snapshot())).toBeNull();
+    expect(detectParentVoiceUpdate(EMPTY_BRIEFED_CURSOR, snapshot())?.cursor).toEqual(briefedM1);
+    expect(detectParentVoiceUpdate(briefedM1, snapshot())).toBeNull();
   });
 
   it("waits for a running thread to finish before briefing its reply", () => {
-    expect(detectParentVoiceUpdate(null, snapshot({ status: "running" }))).toBeNull();
+    expect(
+      detectParentVoiceUpdate(EMPTY_BRIEFED_CURSOR, snapshot({ status: "running" })),
+    ).toBeNull();
   });
 
   it("briefs a new question ahead of the reply", () => {
-    const update = detectParentVoiceUpdate(
-      "msg:m1",
-      snapshot({
-        status: "needs-input",
-        pending: { kind: "question", requestId: "r1", questions: [] },
-      }),
-    );
-    expect(update).toMatchObject({ kind: "pending", key: "req:r1" });
+    expect(detectParentVoiceUpdate(briefedM1, question)).toMatchObject({
+      kind: "pending",
+      cursor: { replyId: "m1", requestId: "r1" },
+    });
+  });
+
+  it("does not repeat the reply once its question is answered", () => {
+    expect(detectParentVoiceUpdate({ replyId: "m1", requestId: "r1" }, snapshot())).toBeNull();
   });
 
   it("ignores streaming and empty assistant messages", () => {
@@ -75,13 +86,40 @@ describe("resolveThreadVoiceReadAloudSettings", () => {
   });
 });
 
+describe("extractCompanionVoiceSnapshot", () => {
+  const shell = {
+    title: "Voice Mode",
+    hasActionableProposedPlan: false,
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    pendingSubagentRequest: null,
+    interactionMode: "default",
+    latestRun: null,
+    runtime: null,
+    remoteWorking: false,
+  } as never;
+  const status = (overrides: object) =>
+    extractCompanionVoiceSnapshot({
+      shell: { ...(shell as object), ...overrides } as never,
+      messages: [],
+    }).status;
+
+  it("tells an approval or question apart from a failed or finished run", () => {
+    expect(status({})).toBe("idle");
+    expect(status({ remoteWorking: true })).toBe("working");
+    expect(status({ hasPendingApprovals: true })).toBe("needs-input");
+    expect(status({ latestRun: { runId: "r", status: "failed" } })).toBe("error");
+  });
+});
+
 describe("tap action", () => {
   const status = (input: Partial<Parameters<typeof resolveThreadVoiceEffectiveStatus>[0]>) =>
     resolveThreadVoiceEffectiveStatus({
       link: "ready",
       voicePhase: null,
       readAloud: null,
-      queued: false,
+      delivery: "idle",
+      awaitingReply: false,
       companionWorking: false,
       hasReply: true,
       ...input,
@@ -93,8 +131,11 @@ describe("tap action", () => {
     [{ readAloud: "paused" as const }, "paused", "start-recording"],
     [{}, "ready", "start-recording"],
     [{ voicePhase: "transcribing" as const }, "transcribing", "none"],
-    [{ queued: true }, "queued", "none"],
+    [{ delivery: "offline" as const }, "queued", "none"],
+    [{ delivery: "sending" as const }, "thinking", "none"],
+    [{ awaitingReply: true }, "thinking", "none"],
     [{ companionWorking: true }, "thinking", "none"],
+    [{ readAloud: "error" as const }, "ready", "start-recording"],
     [{ link: "starting" as const }, "starting", "none"],
   ])("%o is %s and taps to %s", (input, expectedStatus, action) => {
     expect(status(input)).toBe(expectedStatus);
@@ -110,6 +151,7 @@ describe("threadVoiceReducer", () => {
       sideChatThreadId: ThreadId.make("side"),
       companionReply: { id: "c1", text: "Earlier TL;DR." },
       replyIsCurrent,
+      acknowledged: EMPTY_BRIEFED_CURSOR,
     });
 
   it("speaks a reused reply only when it is still current", () => {
@@ -117,12 +159,24 @@ describe("threadVoiceReducer", () => {
     expect(bound(false)?.lastSpokenMessageId).toBe("c1");
   });
 
-  it("holds a deferred briefing and claims its key", () => {
-    const update = { kind: "reply" as const, key: "msg:m2", reply: { id: "m2", text: "Hi" } };
-    const deferred = threadVoiceReducer(bound(false), { type: "briefing-deferred", update });
-    expect(deferred).toMatchObject({ pendingBriefing: update, lastBriefedParentKey: "msg:m2" });
-    expect(
-      threadVoiceReducer(deferred, { type: "briefed", key: "msg:m2" })?.pendingBriefing,
-    ).toBeNull();
+  it("waits for an answer until the companion replies or its run ends", () => {
+    const sent = threadVoiceReducer(bound(false), {
+      type: "sent",
+      outgoing: { messageId: "out-1" as never, delivered: false, kind: "user", transcript: "Hi" },
+    });
+    const observe = (state: typeof sent, companion: CompanionVoiceSnapshot) =>
+      threadVoiceReducer(state, { type: "companion-observed", companion });
+    // The earlier reply is not an answer to this message.
+    const earlier = { id: "c1", text: "Earlier TL;DR." };
+    expect(observe(sent, { status: "idle", latestReply: earlier })?.awaitingReply).not.toBeNull();
+    const working = observe(sent, { status: "working", latestReply: null });
+    expect(working?.awaitingReply).toEqual({ afterReplyId: "c1", sawWork: true });
+    expect(observe(working, { status: "idle", latestReply: null })?.awaitingReply).toBeNull();
+    expect(observe(sent, { status: "idle", latestReply: { id: "c2", text: "Hi." } })).toMatchObject(
+      {
+        awaitingReply: null,
+        lastCompanionMessageId: "c2",
+      },
+    );
   });
 });

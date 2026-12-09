@@ -9,14 +9,21 @@ import {
   MessageId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-react-native";
 import { useSyncExternalStore } from "react";
 
 import { m } from "../../i18n/messages";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
+import { environmentShell } from "../../state/shell";
+import {
+  clearThreadComposerError,
+  threadComposerErrorsAtom,
+} from "../../state/thread-composer-error";
 import { enqueueThreadOutboxMessage, threadOutboxManager } from "../../state/thread-outbox";
 import {
   environmentThreadDetails,
@@ -25,6 +32,7 @@ import {
 } from "../../state/threads";
 import { readAloudController } from "../read-aloud/playback";
 import { waitForThreadShell } from "../threads/threadForkNavigation";
+import { retryingQueuedMessageIdsAtom } from "../../state/use-thread-outbox";
 import { voiceInputAtom } from "../voice-input/VoiceInputProvider";
 import { createThreadVoiceController, type ThreadVoiceSettings } from "./threadVoiceController";
 import {
@@ -35,6 +43,48 @@ import {
 import { threadVoiceStorage } from "./threadVoiceStorage";
 
 const scoped = (ref: ThreadVoiceParent) => scopeThreadRef(ref.environmentId, ref.threadId);
+const DETAIL_TIMEOUT_MS = 10_000;
+
+/** Resolves once a thread's messages have loaded, from cache or the server, or it is deleted. */
+function waitForThreadDetail(ref: ThreadVoiceParent): Promise<"loaded" | "deleted" | "timeout"> {
+  const atom = environmentThreadDetails.stateAtom(scoped(ref));
+  return new Promise((resolve) => {
+    let settled = false;
+    let release: (() => void) | null = null;
+    const finish = (result: "loaded" | "deleted" | "timeout") => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      release?.();
+      resolve(result);
+    };
+    const check = () => {
+      const detail = appAtomRegistry.get(atom);
+      if (detail.status === "deleted") finish("deleted");
+      else if (Option.isSome(detail.data)) finish("loaded");
+    };
+    const timer = setTimeout(() => finish("timeout"), DETAIL_TIMEOUT_MS);
+    // Subscribing mounts the thread, which starts loading it.
+    release = appAtomRegistry.subscribe(atom, check);
+    if (settled) release();
+    else check();
+  });
+}
+
+async function lookUpSideChat(ref: ThreadVoiceParent): Promise<boolean> {
+  const cannotTell = () =>
+    new Error(m(msg("Voice Mode could not reach its chat. Try again when you have signal.")));
+  if (await waitForThreadShell(scoped(ref))) {
+    const shell = appAtomRegistry.get(environmentThreadShells.threadShellAtom(scoped(ref)));
+    if (shell !== null && shell.deletedAt !== null) return false;
+    const detail = await waitForThreadDetail(ref);
+    if (detail === "timeout") throw cannotTell();
+    return detail === "loaded";
+  }
+  // Only a live shell is a complete list; a cached or reconnecting one may lack the chat.
+  if (appAtomRegistry.get(environmentShell.statusAtom(ref.environmentId)) === "live") return false;
+  throw cannotTell();
+}
 
 export const threadVoiceAtom = Atom.make((get) => {
   const registry = get.registry;
@@ -62,13 +112,14 @@ export const threadVoiceAtom = Atom.make((get) => {
         const thread = readThread(ref);
         return thread === null ? null : extractCompanionVoiceSnapshot(thread);
       },
-      sideChatExists: (ref) => waitForThreadShell(scoped(ref)),
+      sideChatExists: lookUpSideChat,
       // Structure changes when a message finishes streaming; streamed text alone is not a change.
       watch: (ref, onChange) => {
         const releases = [
           registry.subscribe(environmentThreadShells.threadShellAtom(scoped(ref)), onChange),
           registry.subscribe(environmentThreadDetails.quietThreadAtom(scoped(ref)), onChange),
           registry.subscribe(environmentThreadDetails.pendingRequestsAtom(scoped(ref)), onChange),
+          registry.subscribe(environmentShell.statusAtom(ref.environmentId), onChange),
         ];
         return () => {
           for (const release of releases) release();
@@ -115,12 +166,33 @@ export const threadVoiceAtom = Atom.make((get) => {
         });
         return messageId;
       },
-      isQueued: (messageId) =>
-        Object.values(registry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom)).some(
-          (queue) => queue.some((message) => message.messageId === messageId),
-        ),
-      watchOutbox: (onChange) =>
-        registry.subscribe(threadOutboxManager.queuedMessagesByThreadKeyAtom, onChange),
+      delivery: (ref, messageId) => {
+        const rejection =
+          registry.get(threadComposerErrorsAtom)[scopedThreadKey(ref.environmentId, ref.threadId)];
+        if (rejection?.messageId === messageId) {
+          return { status: "rejected", error: rejection.message };
+        }
+        const queued = Object.values(
+          registry.get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
+        ).some((queue) => queue.some((message) => message.messageId === messageId));
+        if (!queued) return { status: "delivered" };
+        const offline =
+          registry.get(retryingQueuedMessageIdsAtom)[messageId] === true ||
+          registry.get(environmentShell.statusAtom(ref.environmentId)) !== "live";
+        return { status: offline ? "offline" : "sending" };
+      },
+      clearRejection: (ref, messageId) =>
+        clearThreadComposerError(scopedThreadKey(ref.environmentId, ref.threadId), messageId),
+      watchOutbox: (onChange) => {
+        const releases = [
+          registry.subscribe(threadOutboxManager.queuedMessagesByThreadKeyAtom, onChange),
+          registry.subscribe(retryingQueuedMessageIdsAtom, onChange),
+          registry.subscribe(threadComposerErrorsAtom, onChange),
+        ];
+        return () => {
+          for (const release of releases) release();
+        };
+      },
     },
     voiceInput: {
       start: (target) => session.start(target),

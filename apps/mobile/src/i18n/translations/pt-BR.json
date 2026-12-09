@@ -13947,5 +13947,21 @@
     "c": "O modo de voz está desativado."
   },
   "22c03882f02329e3": "O chat de voz foi criado, mas não chegou a este dispositivo.",
-  "e6073d86ccaf80f4": "O modo de voz não conseguiu iniciar o chat."
+  "e6073d86ccaf80f4": "O modo de voz não conseguiu iniciar o chat.",
+  "aff8be65739d9246": "Parar gravação",
+  "61b8f3a096eacc14": "Interromper e falar",
+  "e6c484ab09307a46": "O chat de voz precisa da sua aprovação ou resposta.",
+  "12c54e6bbc62677d": "O chat de voz parou com um erro.",
+  "ef540ad7be6c9036": "Abrir chat de voz",
+  "df5b7b67e8390344": {
+    "t": "Text",
+    "i": 1,
+    "c": "Outro ditado está usando o microfone."
+  },
+  "0a38f7c3e8f9af2d": {
+    "t": "Text",
+    "i": 1,
+    "c": "Toque para falar"
+  },
+  "123f1ac54b4e2667": "O modo de voz não conseguiu acessar o chat. Tente de novo quando tiver sinal."
 }

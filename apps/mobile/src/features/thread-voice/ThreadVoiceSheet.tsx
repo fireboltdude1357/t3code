@@ -23,8 +23,14 @@ import * as Dialog from "../../components/ui/Dialog";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { cn } from "../../lib/cn";
 import { readAloudController } from "../read-aloud/playback";
+import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
-import type { ParentVoiceStatus, ThreadVoiceEffectiveStatus } from "./threadVoiceModel";
+import {
+  resolveThreadVoiceTapAction,
+  type ParentVoiceStatus,
+  type ThreadVoiceEffectiveStatus,
+  type ThreadVoiceTapAction,
+} from "./threadVoiceModel";
 import { threadVoiceOwnerKey } from "./threadVoiceController";
 import { useThreadVoice } from "./threadVoiceRuntime";
 
@@ -48,10 +54,17 @@ const PARENT_STATUS_LABELS = {
   error: msg("Main thread stopped"),
 } satisfies Record<ParentVoiceStatus, string>;
 
+const PRIMARY_LABELS = {
+  "start-recording": msg("Tap to talk"),
+  "stop-recording": msg("Stop recording"),
+  "interrupt-and-record": msg("Interrupt and talk"),
+} satisfies Record<Exclude<ThreadVoiceTapAction, "none">, string>;
+
 export function useThreadVoiceLabels() {
   const m = useMessages();
   return {
     status: (status: ThreadVoiceEffectiveStatus) => m(STATUS_TITLES[status]),
+    primary: (action: Exclude<ThreadVoiceTapAction, "none">) => m(PRIMARY_LABELS[action]),
     parentStatus: (status: ParentVoiceStatus | null) =>
       status === null ? null : m(PARENT_STATUS_LABELS[status]),
   };
@@ -92,16 +105,37 @@ export function ThreadVoiceSheet(
     voiceSession.setOwnerFocused(ownerKey, true);
     return () => voiceSession.setOwnerFocused(ownerKey, false);
   }, [ownerKey, voiceSession]);
+  const openLinkedThread = useOpenLinkedThread();
   const busy = BUSY_STATUSES.has(status);
+  const action = resolveThreadVoiceTapAction(status);
+  const disabled = session === null || action === "none" || view.micBusyElsewhere;
+  const primaryLabel =
+    status === "error"
+      ? gt`Retry`
+      : action === "none"
+        ? labels.status(status)
+        : labels.primary(action);
+  const { sideChatRef, companionStatus } = view;
+  const companionNotice =
+    companionStatus === "needs-input"
+      ? gt`The voice chat needs your approval or input.`
+      : companionStatus === "error"
+        ? gt`The voice chat stopped with an error.`
+        : null;
   const minimize = () => navigation.goBack();
   const end = () => {
     navigation.goBack();
     controller.end();
   };
+  const openVoiceChat = () => {
+    if (sideChatRef === null) return;
+    navigation.goBack();
+    openLinkedThread(sideChatRef);
+  };
   const tap = () => {
-    if (busy) return;
+    if (disabled) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    controller.tap();
+    void controller.tap();
   };
   const confirmNewChat = () =>
     Dialog.confirm({
@@ -155,16 +189,33 @@ export function ThreadVoiceSheet(
           </T>
         )}
         {view.error ? <Text className="text-base text-danger">{view.error}</Text> : null}
+        {companionNotice ? (
+          <Text className="text-base text-foreground-secondary">{companionNotice}</Text>
+        ) : null}
+        {view.micBusyElsewhere ? (
+          <T>
+            <Text className="text-base text-foreground-secondary">
+              Another dictation is using the microphone.
+            </Text>
+          </T>
+        ) : null}
       </ScrollView>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={labels.status(status)}
-        accessibilityState={{ busy, disabled: session === null }}
-        disabled={session === null}
+        accessibilityLabel={primaryLabel}
+        accessibilityState={{ busy, disabled }}
+        disabled={disabled}
         className="items-center gap-4 py-6"
         onPress={tap}
       >
-        <Text className="font-t3-bold text-2xl text-foreground">{labels.status(status)}</Text>
+        <View className="items-center">
+          <Text className="font-t3-bold text-2xl text-foreground">{labels.status(status)}</Text>
+          {status === "speaking" ? (
+            <T>
+              <Text className="text-sm text-foreground-secondary">Tap to talk</Text>
+            </T>
+          ) : null}
+        </View>
         <View
           className={cn(
             "size-[156px] items-center justify-center rounded-full",
@@ -197,6 +248,9 @@ export function ThreadVoiceSheet(
         className="flex-row justify-center gap-3 px-6"
         style={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
       >
+        {companionNotice && sideChatRef ? (
+          <VoicePill label={gt`Open voice chat`} icon="bubble.left" onPress={openVoiceChat} />
+        ) : null}
         {view.microphoneBlocked ? (
           <VoicePill
             label={gt`Open settings`}

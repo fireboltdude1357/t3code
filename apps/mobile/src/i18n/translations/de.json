@@ -13997,5 +13997,21 @@
     "c": "Der Sprachmodus ist aus."
   },
   "22c03882f02329e3": "Der Sprachchat wurde erstellt, hat dieses Gerät aber nicht erreicht.",
-  "e6073d86ccaf80f4": "Der Sprachmodus konnte seinen Chat nicht starten."
+  "e6073d86ccaf80f4": "Der Sprachmodus konnte seinen Chat nicht starten.",
+  "aff8be65739d9246": "Aufnahme beenden",
+  "61b8f3a096eacc14": "Unterbrechen und sprechen",
+  "e6c484ab09307a46": "Der Sprachchat braucht deine Freigabe oder Eingabe.",
+  "12c54e6bbc62677d": "Der Sprachchat wurde mit einem Fehler beendet.",
+  "ef540ad7be6c9036": "Sprachchat öffnen",
+  "df5b7b67e8390344": {
+    "t": "Text",
+    "i": 1,
+    "c": "Eine andere Diktierfunktion nutzt das Mikrofon."
+  },
+  "0a38f7c3e8f9af2d": {
+    "t": "Text",
+    "i": 1,
+    "c": "Zum Sprechen tippen"
+  },
+  "123f1ac54b4e2667": "Der Sprachmodus konnte seinen Chat nicht erreichen. Versuche es erneut, sobald du Empfang hast."
 }

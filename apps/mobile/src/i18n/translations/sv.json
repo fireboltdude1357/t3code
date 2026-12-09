@@ -13809,5 +13809,21 @@
     "c": "Röstläget är av."
   },
   "22c03882f02329e3": "Röstchatten skapades men nådde inte den här enheten.",
-  "e6073d86ccaf80f4": "Röstläget kunde inte starta sin chatt."
+  "e6073d86ccaf80f4": "Röstläget kunde inte starta sin chatt.",
+  "aff8be65739d9246": "Stoppa inspelningen",
+  "61b8f3a096eacc14": "Avbryt och prata",
+  "e6c484ab09307a46": "Röstchatten behöver ditt godkännande eller svar.",
+  "12c54e6bbc62677d": "Röstchatten stoppades av ett fel.",
+  "ef540ad7be6c9036": "Öppna röstchatten",
+  "df5b7b67e8390344": {
+    "t": "Text",
+    "i": 1,
+    "c": "En annan diktering använder mikrofonen."
+  },
+  "0a38f7c3e8f9af2d": {
+    "t": "Text",
+    "i": 1,
+    "c": "Tryck för att prata"
+  },
+  "123f1ac54b4e2667": "Röstläget kunde inte nå sin chatt. Försök igen när du har täckning."
 }

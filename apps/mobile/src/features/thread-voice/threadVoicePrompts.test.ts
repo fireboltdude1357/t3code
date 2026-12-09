@@ -45,7 +45,11 @@ describe("thread voice prompts", () => {
 
   it("marks parent updates as automatic", () => {
     const prompt = buildVoiceParentUpdatePrompt({
-      update: { kind: "reply", key: "msg:m2", reply: { id: "m2", text: "Tests pass." } },
+      update: {
+        kind: "reply",
+        cursor: { replyId: "m2", requestId: null },
+        reply: { id: "m2", text: "Tests pass." },
+      },
       snapshot: null,
     });
     expect(prompt).toContain("Automatic update, not from the user.");
