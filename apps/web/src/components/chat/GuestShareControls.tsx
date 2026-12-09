@@ -35,7 +35,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { PortalContainerProvider } from "../ui/portal-container";
+import { PortalContainerContext } from "../ui/portal-container";
 import { useOpenSidebarPopoutRoot } from "../sidebar/sidebarPopoutState";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { type ChatFileAttachment, isImageAttachment } from "../../types";
@@ -54,13 +54,13 @@ export function GuestShareDialogHost() {
   if (request === null) return null;
   const { threadRef } = request;
   return (
-    <PortalContainerProvider value={container}>
+    <PortalContainerContext value={container ?? undefined}>
       <GuestShareDialog
         key={`${threadRef.environmentId}:${threadRef.threadId}`}
         threadRef={threadRef}
         onClose={() => appAtomRegistry.set(guestShareDialogThreadAtom, null)}
       />
-    </PortalContainerProvider>
+    </PortalContainerContext>
   );
 }
 

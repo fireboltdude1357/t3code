@@ -5,7 +5,6 @@ import { cn } from "~/lib/utils";
 import { renderClosingPositioner } from "./closing-positioner";
 import { usePortalContainer } from "./portal-container";
 import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
-import { usePortalContainer } from "./portal-container";
 
 const PopoverCreateHandle = PopoverPrimitive.createHandle;
 

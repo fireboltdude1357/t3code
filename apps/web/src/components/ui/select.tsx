@@ -8,7 +8,6 @@ import type * as React from "react";
 import { cn } from "~/lib/utils";
 import { usePortalContainer } from "./portal-container";
 import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
-import { usePortalContainer } from "./portal-container";
 
 function Select<Value, Multiple extends boolean | undefined = false>(
   props: SelectPrimitive.Root.Props<Value, Multiple>,

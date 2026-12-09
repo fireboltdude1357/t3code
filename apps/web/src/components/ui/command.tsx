@@ -19,7 +19,6 @@ import { DIALOG_BACKDROP_CLASS, DIALOG_POPUP_CLASS } from "~/components/ui/dialo
 import { Button } from "~/components/ui/button";
 import { usePortalContainer } from "./portal-container";
 import { closeOpenPopups } from "~/components/ui/open-popups";
-import { usePortalContainer } from "./portal-container";
 
 const CommandDialog = CommandDialogPrimitive.Root;
 

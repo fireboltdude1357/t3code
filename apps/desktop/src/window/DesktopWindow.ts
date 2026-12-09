@@ -935,8 +935,8 @@ export const make = Effect.gen(function* () {
         },
       };
     });
-    window.webContents.on("did-create-window", (popout, { frameName }) => {
-      if (frameName !== SIDEBAR_POPOUT_FRAME_NAME) return;
+    // Thread pop-outs and the sidebar popout share the one `did-create-window` listener below.
+    const adoptSidebarPopout = (popout: Electron.BrowserWindow) => {
       // Sandboxed iframes with allow-popups can open the same name; only the app's own frame may.
       if (popout.webContents.opener !== window.webContents.mainFrame) {
         popout.destroy();
@@ -986,7 +986,7 @@ export const make = Effect.gen(function* () {
         popout.setBounds(centeredOnPrimaryDisplay(bounds));
       }
       popout.show();
-    });
+    };
     // Chromium asks this before handing a navigation to an OS protocol handler, and grants it
     // when nothing answers. External links are opened through ElectronShell only.
     window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
@@ -1019,8 +1019,10 @@ export const make = Effect.gen(function* () {
     });
 
     window.webContents.on("did-create-window", (popout, { frameName }) => {
-      // The sidebar popout has its own handler above.
-      if (frameName === SIDEBAR_POPOUT_FRAME_NAME) return;
+      if (frameName === SIDEBAR_POPOUT_FRAME_NAME) {
+        adoptSidebarPopout(popout);
+        return;
+      }
       threadPopouts.set(frameName, popout);
       // The app runs in this window's page. A covered or minimized page stops its frames,
       // timers and resize observers, which would freeze every pop-out it draws.
