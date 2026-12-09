@@ -294,8 +294,10 @@ export type ThreadVoiceLink =
 /** A message Voice Mode sent to the side chat, kept until its fate is known. */
 export type ThreadVoiceOutgoing = {
   readonly messageId: MessageId;
-  /** Left the outbox. Confirmed only once the companion runs or answers, never during removal. */
+  /** Left the outbox. Confirmed only once a later run or reply arrives, never while an old run is still active. */
   readonly delivered: boolean;
+  readonly afterRunId?: string | null;
+  readonly afterReplyId?: string | null;
 } & (
   | { readonly kind: "user"; readonly transcript: string }
   | { readonly kind: "briefing"; readonly cursor: ParentBriefedCursor }
@@ -322,6 +324,7 @@ export type ThreadVoiceSessionState = {
   readonly lastCompanionMessageId: string | null;
   readonly lastCompanionText: string | null;
   readonly lastCompanionRunId: string | null;
+  readonly lastCompanionWorking: boolean;
 };
 
 export type ThreadVoiceAction =
@@ -360,12 +363,28 @@ const linkError = (state: ThreadVoiceSessionState, error: string): ThreadVoiceLi
   sideChatThreadId: sideChatOf(state),
 });
 
+function isOutgoingConfirmed(
+  item: ThreadVoiceOutgoing,
+  context: {
+    readonly replied: boolean;
+    readonly replyId: string | null;
+    readonly runId: string | null;
+    readonly startedWorking: boolean;
+  },
+): boolean {
+  if (!item.delivered) return false;
+  if (context.replied && context.replyId !== (item.afterReplyId ?? null)) return true;
+  if (context.runId !== null) return context.runId !== (item.afterRunId ?? null);
+  return context.startedWorking;
+}
+
 function observeCompanion(
   state: ThreadVoiceSessionState,
   companion: CompanionVoiceSnapshot,
 ): ThreadVoiceSessionState {
   const reply = companion.latestReply;
   const working = companion.status === "working";
+  const startedWorking = working && !state.lastCompanionWorking;
   const replied = reply !== null && !working && reply.id !== state.lastCompanionMessageId;
   const runId =
     companion.latestRunId === undefined ? state.lastCompanionRunId : companion.latestRunId;
@@ -383,22 +402,25 @@ function observeCompanion(
       : working && !awaiting.sawWork
         ? { ...awaiting, sawWork: true }
         : awaiting;
-  const runConfirmed = working || replied || (runId !== null && runId !== state.lastCompanionRunId);
-  const deliveredBriefings = runConfirmed
-    ? state.outgoing.filter((outgoing) => outgoing.delivered && outgoing.kind === "briefing")
-    : [];
+  const confirmContext = { replied, replyId: reply?.id ?? null, runId, startedWorking };
   let acknowledged = state.acknowledged;
-  for (const item of deliveredBriefings) {
-    if (item.kind === "briefing") acknowledged = mergeBriefedCursor(acknowledged, item.cursor);
+  const outgoing: Array<ThreadVoiceOutgoing> = [];
+  for (const item of state.outgoing) {
+    if (isOutgoingConfirmed(item, confirmContext)) {
+      if (item.kind === "briefing") acknowledged = mergeBriefedCursor(acknowledged, item.cursor);
+    } else {
+      outgoing.push(item);
+    }
   }
-  const outgoing = runConfirmed ? state.outgoing.filter((item) => !item.delivered) : state.outgoing;
   const ackChanged = !sameBriefedCursor(acknowledged, state.acknowledged);
   const runChanged = runId !== state.lastCompanionRunId;
+  const workingChanged = working !== state.lastCompanionWorking;
   if (
     !replied &&
     nextAwaiting === awaiting &&
     !ackChanged &&
     !runChanged &&
+    !workingChanged &&
     outgoing.length === state.outgoing.length
   ) {
     return state;
@@ -409,6 +431,7 @@ function observeCompanion(
     acknowledged,
     outgoing,
     lastCompanionRunId: runId,
+    lastCompanionWorking: working,
     ...(replied
       ? {
           lastCompanionMessageId: reply.id,
@@ -436,6 +459,7 @@ export function threadVoiceReducer(
       lastCompanionMessageId: null,
       lastCompanionText: null,
       lastCompanionRunId: null,
+      lastCompanionWorking: false,
     };
   }
   if (state === null) return null;
@@ -450,6 +474,7 @@ export function threadVoiceReducer(
         lastCompanionMessageId: reply?.id ?? null,
         lastCompanionText: reply?.text ?? null,
         lastCompanionRunId: action.companionRunId ?? null,
+        lastCompanionWorking: false,
         lastSpokenMessageId: action.replyIsCurrent ? null : (reply?.id ?? null),
       };
     }
@@ -462,7 +487,14 @@ export function threadVoiceReducer(
     case "sent":
       return {
         ...state,
-        outgoing: [...state.outgoing, action.outgoing],
+        outgoing: [
+          ...state.outgoing,
+          {
+            ...action.outgoing,
+            afterRunId: action.outgoing.afterRunId ?? state.lastCompanionRunId,
+            afterReplyId: action.outgoing.afterReplyId ?? state.lastCompanionMessageId,
+          },
+        ],
         awaitingReply: state.awaitingReply ?? {
           afterReplyId: state.lastCompanionMessageId,
           afterRunId: state.lastCompanionRunId,

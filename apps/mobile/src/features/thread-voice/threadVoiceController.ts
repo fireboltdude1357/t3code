@@ -163,6 +163,7 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
   let speechRun = 0;
   let speechInFlight = false;
   let speechError: string | null = null;
+  let userPaused = false;
   const listeners = new Set<() => void>();
 
   const ownerKey = () => (state === null ? null : threadVoiceOwnerKey(state.parent));
@@ -292,6 +293,7 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
     speechRun++;
     speechInFlight = false;
     speechError = null;
+    userPaused = false;
     if (reading) deps.readAloud.stop();
   };
 
@@ -300,6 +302,7 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
     const speech = ++speechRun;
     speechInFlight = true;
     speechError = null;
+    userPaused = false;
     const current = () => run === generation && speech === speechRun && !micHeld();
     const id = threadVoiceReadId(session.parent, messageId);
     const voiceSettings = resolveThreadVoiceReadAloudSettings(deps.readAloudSettings());
@@ -323,9 +326,10 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
         speech === speechRun &&
         micHeld() &&
         after.id === id &&
-        after.status === "error"
+        (after.status === "error" || after.status === "paused")
       ) {
-        // Another composer took the microphone during preparation; defer speech until it finishes.
+        // Another composer took the microphone during preparation or activation; defer speech until it finishes.
+        if (after.status === "paused") deps.readAloud.stop();
         dispatch({ type: "unspoken", messageId });
       }
     } finally {
@@ -363,6 +367,16 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
     const session = state;
     const sideChat = session && sideChatRef(session);
     if (!session || !sideChat) return refresh();
+    if (
+      micBusyElsewhere() &&
+      !userPaused &&
+      readAloudStatus() === "paused" &&
+      session.lastSpokenMessageId !== null
+    ) {
+      const deferredMessageId = session.lastSpokenMessageId;
+      stopSpeech();
+      dispatch({ type: "unspoken", messageId: deferredMessageId });
+    }
     settleOutgoing(session, sideChat);
     const companion = deps.threads.readCompanion(sideChat);
     if (companion) {
@@ -441,7 +455,7 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
       deps.threads.watch(parent, sync),
       deps.threads.watchOutbox(sync),
       deps.voiceInput.subscribe(sync),
-      deps.readAloud.subscribe(refresh),
+      deps.readAloud.subscribe(sync),
     );
     try {
       const record = await deps.storage.read(parentKey);
@@ -551,10 +565,16 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
     },
     pause() {
       const status = readAloudStatus();
-      if (status === "playing" || status === "loading") deps.readAloud.pause();
+      if (status === "playing" || status === "loading") {
+        userPaused = true;
+        deps.readAloud.pause();
+      }
     },
     resume() {
-      if (readAloudStatus() === "paused") void deps.readAloud.resume();
+      if (readAloudStatus() === "paused") {
+        userPaused = false;
+        void deps.readAloud.resume();
+      }
     },
     replay() {
       const session = state;

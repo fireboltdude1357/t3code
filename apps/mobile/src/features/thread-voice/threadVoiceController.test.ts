@@ -68,6 +68,7 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
   let reading: ReadAloudState = { id: null, status: "idle" };
   const reads: Array<{ readonly id: string; readonly settings: ReadAloudSettings }> = [];
   let failNextRead = false;
+  let pauseNextRead = false;
   let readGate: Promise<void> | null = null;
   let stops = 0;
   let sequence = 0;
@@ -161,10 +162,16 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
         reads.push({ id, settings: readSettings });
         const failed = failNextRead;
         failNextRead = false;
+        const paused = pauseNextRead;
+        pauseNextRead = false;
         const gate = readGate;
         readGate = null;
         const publish = () => {
-          reading = failed ? { id, status: "error", error: "offline" } : { id, status: "playing" };
+          reading = failed
+            ? { id, status: "error", error: "offline" }
+            : paused
+              ? { id, status: "paused" }
+              : { id, status: "playing" };
           notify();
         };
         if (gate === null) {
@@ -272,6 +279,9 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
     },
     failNextRead() {
       failNextRead = true;
+    },
+    pauseNextRead() {
+      pauseNextRead = true;
     },
   };
 }
@@ -672,6 +682,43 @@ describe("thread voice controller", () => {
 
     expect(h.view().error).toBeNull();
     expect(h.view().session?.lastSpokenMessageId).toBeNull();
+
+    h.holdMicElsewhere(false);
+    await h.settled();
+    expect(h.reads.map((read) => read.id)).toEqual([readId("c1"), readId("c1")]);
+    expect(h.view().status).toBe("speaking");
+  });
+
+  it("catches a rejected second briefing even while the first run is still working", async () => {
+    const h = await opened();
+    h.deliverAll();
+    h.setCompanion("side-1", { status: "working", latestReply: null, latestRunId: "run-1" });
+    await h.settled();
+    expect(h.stored.get(parentKey)?.briefed).toEqual({ replyId: "m1", requestId: null });
+
+    h.setParent(asking("q1", "First.", "m1"));
+    await h.settled();
+    const second = h.sent.at(-1)!;
+    h.reject(second.id, "The thread is busy.");
+    await h.settled();
+
+    expect(h.view().status).toBe("error");
+    expect(h.view().error).toBe("The thread is busy.");
+    expect(h.stored.get(parentKey)?.briefed).toEqual({ replyId: "m1", requestId: null });
+  });
+
+  it("replays automatically when another composer pauses playback during activation", async () => {
+    const h = await opened();
+    h.deliverAll();
+    const release = h.holdNextRead();
+    h.pauseNextRead();
+    h.setCompanion("side-1", reply("c1"));
+    h.holdMicElsewhere(true);
+    release();
+    await h.settled();
+
+    expect(h.view().session?.lastSpokenMessageId).toBeNull();
+    expect(h.view().status).toBe("ready");
 
     h.holdMicElsewhere(false);
     await h.settled();
