@@ -17,7 +17,7 @@ import {
   threadSearchSubject,
   type ThreadSearchShell,
 } from "./threadSearch.ts";
-import { adjacentGroupMembers, placeInboxGroups } from "./threadGroups.ts";
+import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
 import {
@@ -261,25 +261,27 @@ export function partitionThreadList<T extends PartitionableThread>(
       settled: isSettled,
       pinned: isPinned,
       bot: isBot,
+      // A group stays in place while its members work, so its threads never wait in Working.
       working:
         !isSnoozed &&
         !isSettled &&
         !isPinned &&
         !isBot &&
         workingShelfEnabled &&
+        !thread.group &&
         checkWorking(thread),
     });
     sections[section].push(thread);
   }
 
-  placeInboxGroups(sections.pinned, sections.active, sections.working);
+  placePinnedGroups(sections.pinned, sections.active);
   const pinnedThreads = adjacentGroupMembers(sortPinnedThreadsByOrderKey(sections.pinned));
   const activeThreads = adjacentGroupMembers(
     input.sortActiveBySend
       ? sortWorkingThreadsBySend(sections.active)
       : workingShelfEnabled
-        ? sortInboxThreadsByReturn(sections.active, input.inboxReturnAt)
-        : sortActiveThreadsByOrderKey(sections.active),
+        ? sortInboxThreadsByReturn(sections.active, input.inboxReturnAt, visibleThreads)
+        : sortActiveThreadsByOrderKey(sections.active, undefined, visibleThreads),
   );
   const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(sections.working));
   const botThreads = sortBotThreads(sections.bots);
