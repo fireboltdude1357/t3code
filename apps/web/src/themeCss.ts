@@ -7,25 +7,6 @@ import { themeCssValueFetches, themeCssWithoutDeclarations } from "@t3tools/shar
 
 let themeSheet: CSSStyleSheet | null = null;
 let appliedCss = "";
-const themeCssListeners = new Set<(css: string) => void>();
-
-function cleanedThemeCss(): string {
-  return themeSheet ? Array.from(themeSheet.cssRules, (rule) => rule.cssText).join("\n") : "";
-}
-
-function notifyThemeCssListeners(): void {
-  const cleaned = cleanedThemeCss();
-  for (const listener of themeCssListeners) listener(cleaned);
-}
-
-/** Calls `listener` with the applied theme CSS, cleaned, now and after each change. */
-export function subscribeThemeCss(listener: (css: string) => void): () => void {
-  themeCssListeners.add(listener);
-  listener(cleanedThemeCss());
-  return () => {
-    themeCssListeners.delete(listener);
-  };
-}
 
 type RuleParent = Pick<CSSStyleSheet, "cssRules" | "deleteRule">;
 
@@ -122,6 +103,21 @@ function stripFetches(parent: RuleParent): void {
   }
 }
 
+const themeCssListeners = new Set<() => void>();
+
+/**
+ * The applied theme rules as text, after cleaning, and a way to hear when they change. A
+ * constructed sheet belongs to one document, so a thread pop-out keeps its own copy.
+ */
+export function readAppliedThemeCss(): string {
+  return themeSheet ? Array.from(themeSheet.cssRules, (rule) => rule.cssText).join("\n") : "";
+}
+
+export function subscribeThemeCss(listener: () => void): () => void {
+  themeCssListeners.add(listener);
+  return () => themeCssListeners.delete(listener);
+}
+
 export function applyThemeCss(css: string | undefined): void {
   if (typeof document === "undefined" || typeof CSSStyleSheet === "undefined") return;
   const next = css ?? "";
@@ -138,9 +134,9 @@ export function applyThemeCss(css: string | undefined): void {
     // A half-cleaned sheet can still fetch; leave none applied so the next call retries.
     themeSheet.replaceSync("");
     appliedCss = "";
-    notifyThemeCssListeners();
+    for (const listener of themeCssListeners) listener();
     throw error;
   }
   appliedCss = next;
-  notifyThemeCssListeners();
+  for (const listener of themeCssListeners) listener();
 }

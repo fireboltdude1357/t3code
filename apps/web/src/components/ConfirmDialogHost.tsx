@@ -19,7 +19,7 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { Button } from "./ui/button";
-import { PortalContainerProvider } from "./ui/portal-container";
+import { PortalContainerContext } from "./ui/portal-container";
 import type { MessageResolver } from "../i18n/messages";
 
 type ConfirmationCopy = {
@@ -74,7 +74,7 @@ export function ConfirmDialogHost() {
   const container = useOpenSidebarPopoutRoot(state.status === "idle" ? null : state.container);
 
   return (
-    <PortalContainerProvider value={container}>
+    <PortalContainerContext value={container ?? undefined}>
       <AlertDialog
         open={state.status === "confirming"}
         onOpenChange={(open) => {
@@ -109,6 +109,6 @@ export function ConfirmDialogHost() {
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
-    </PortalContainerProvider>
+    </PortalContainerContext>
   );
 }

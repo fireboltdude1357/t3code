@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 
 import { isElectron } from "../../env";
 import ThreadSidebar from "../Sidebar";
-import { PortalContainerProvider } from "../ui/portal-container";
+import { PortalContainerContext } from "../ui/portal-container";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { Sidebar } from "../ui/sidebar";
 import type { SidebarRouteReveal } from "./routeReveal";
@@ -40,7 +40,7 @@ export function SidebarPopoutPortal({
   if (!popout.styled) return null;
   return createPortal(
     <SidebarPopoutContext value={true}>
-      <PortalContainerProvider value={popout.root}>
+      <PortalContainerContext value={popout.root}>
         <SharedTooltipProvider>
           <div
             className="flex min-h-0 flex-1 flex-col"
@@ -58,7 +58,7 @@ export function SidebarPopoutPortal({
             </Sidebar>
           </div>
         </SharedTooltipProvider>
-      </PortalContainerProvider>
+      </PortalContainerContext>
     </SidebarPopoutContext>,
     popout.root,
   );
