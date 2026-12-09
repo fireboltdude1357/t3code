@@ -153,6 +153,9 @@ function createPositionAnchor(anchor: HTMLElement) {
     freeze() {
       frozen = true;
     },
+    resume() {
+      frozen = false;
+    },
   };
 }
 
@@ -258,6 +261,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
         if (guard.anchor === anchor) {
           stopSafePolygon();
           clearTimer();
+          current.current?.positionAnchor?.resume();
           onHover();
           return;
         }
@@ -305,6 +309,8 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
         const isOwnPending = pending.current?.anchor === anchor;
         // A popup over other triggers takes no pointer, so there is nothing to move toward.
         if (isOwnActive && popupRef.current && !active.placement?.overTriggers) {
+          // A sidebar badge can move when the pointer enters its popup and the row loses hover.
+          active.positionAnchor?.freeze();
           const floating = popupRef.current;
           const ancestor = findHoveredAncestor(event.relatedTarget);
           const guard: SafePolygonGuard = {
@@ -315,6 +321,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
           safePolygon.current = guard;
           const tracker = trackSafePolygon({
             reference: anchor,
+            referenceRect: active.positionAnchor?.getBoundingClientRect(),
             floating,
             side: resolvePopupSide(floating, active.side ?? "top"),
             origin: { x: event.clientX, y: event.clientY },
