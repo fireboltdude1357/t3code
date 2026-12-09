@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
 import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
 import { useOpenSidebarPopoutRoot } from "./sidebar/sidebarPopoutState";
-import { PortalContainerProvider } from "./ui/portal-container";
+import { PortalContainerContext } from "./ui/portal-container";
 
 const LazyCustomSnoozeDialog = lazy(() =>
   import("./CustomSnoozeDialog").then((module) => ({ default: module.CustomSnoozeDialog })),
@@ -22,11 +22,11 @@ export function CustomSnoozeDialogHost() {
   useEffect(() => () => finishCustomSnooze(null), []);
   if (!request) return null;
   return (
-    <PortalContainerProvider value={container}>
+    <PortalContainerContext value={container ?? undefined}>
       <Suspense fallback={null}>
         <LazyCustomSnoozeDialog />
       </Suspense>
-    </PortalContainerProvider>
+    </PortalContainerContext>
   );
 }
 

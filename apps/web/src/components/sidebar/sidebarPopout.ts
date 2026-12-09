@@ -12,7 +12,7 @@ import { getLocalStorageItem, writeLocalStorageValue } from "../../hooks/useLoca
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { m } from "../../i18n/messages";
 import { resetShortcutModifierState } from "../../shortcutModifierState";
-import { subscribeThemeCss } from "../../themeCss";
+import { readAppliedThemeCss, subscribeThemeCss } from "../../themeCss";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { SIDEBAR_MOBILE_QUERY } from "../ui/sidebarState";
 import { toastManager } from "../ui/toast";
@@ -160,7 +160,9 @@ function prepareDocument(popout: Window): {
   // Constructed sheets cannot be adopted by another document, so the popout keeps its own copy.
   const themeSheet = new (popout as Window & typeof globalThis).CSSStyleSheet();
   target.adoptedStyleSheets = [themeSheet];
-  const stopTheme = subscribeThemeCss((css) => themeSheet.replaceSync(css));
+  const syncTheme = () => themeSheet.replaceSync(readAppliedThemeCss());
+  syncTheme();
+  const stopTheme = subscribeThemeCss(syncTheme);
 
   const links = Array.from(clones.values()).filter((clone) =>
     clone.matches('link[href]:not([href=""]):not([disabled])'),

@@ -234,6 +234,21 @@ describe("splitMarkdown", () => {
       "> ***",
       "[qt]: /after-a-quoted-break",
       "",
+      "> Quoted heading",
+      "with a lazy line",
+      "> ===",
+      "[qs]: /after-a-quoted-setext-heading",
+      "",
+      "> - quoted item",
+      "with a lazy line",
+      "> continued",
+      "> ===",
+      "[ql]: /continues-the-quoted-list-item",
+      "",
+      "> [qd]: /a-quoted-definition",
+      "> ===",
+      "[qx]: /continues-the-quoted-paragraph",
+      "",
       "> Quoted text",
       "[qp]: /continues-the-quoted-paragraph",
       "",
@@ -293,7 +308,7 @@ describe("splitMarkdown", () => {
       "  ```",
     ].join("\n");
     expect(splitMarkdown(text).definitions).toBe(
-      "[site]: https://example.com\n[b]: https://example.com/badge.svg 'Badge'\n[h]: /after-heading\n[t]: /after-break\n[qh]: /after-a-quoted-heading\n[qf]: /after-a-quoted-fence\n[qfm]: /after-a-quoted-fence-with-dollars\n[qt]: /after-a-quoted-break\n[fence]: /after-fence\n[comment]: /after-a-closed-comment\n[html]: /after-an-html-block\n[one-line]: /after-a-one-line-comment\n[pre]: /after-a-one-line-html-block",
+      "[site]: https://example.com\n[b]: https://example.com/badge.svg 'Badge'\n[h]: /after-heading\n[t]: /after-break\n[qh]: /after-a-quoted-heading\n[qf]: /after-a-quoted-fence\n[qfm]: /after-a-quoted-fence-with-dollars\n[qt]: /after-a-quoted-break\n[qs]: /after-a-quoted-setext-heading\n[qd]: </a-quoted-definition>\n[fence]: /after-fence\n[comment]: /after-a-closed-comment\n[html]: /after-an-html-block\n[one-line]: /after-a-one-line-comment\n[pre]: /after-a-one-line-html-block",
     );
     const frontmatter = ["---", "title: x", "...", "[fm]: /after-frontmatter", "", "# A"];
     expect(splitMarkdown(frontmatter.join("\n")).definitions).toBe("[fm]: /after-frontmatter");
@@ -351,6 +366,28 @@ describe("withMarkdownDefinitions", () => {
 });
 
 describe("chunked Markdown footnotes", () => {
+  it.each([
+    ["> [^1]: Footnote one\n> $$x = 1$$ continues the note.", false],
+    ["> [^1]: Footnote one\n> $$x = 1$$ continues the note.", true],
+    ["> [^1]: Footnote one\n$$x = 1$$ continues the note.", false],
+    ["> [^1]: Footnote one\n$$x = 1$$ continues the note.", true],
+  ] as const)(
+    "keeps a quoted footnote line that starts with inline double-dollar math: %j, math %s",
+    (note, math) => {
+      const filler = "Filler words here. ".repeat(300);
+      const { chunks, definitions, footnotes } = splitMarkdown(
+        `Body ref[^1].\n\n${filler}\n\n${note}\n`,
+        undefined,
+        { math },
+      );
+      expect(chunks.length).toBeGreaterThan(1);
+      expect(footnotes!.definitions).toBe(note);
+      expect(buildMarkdownFootnotesSection(definitions, footnotes)?.text).toContain(
+        "$$x = 1$$ continues the note.",
+      );
+    },
+  );
+
   it("collects footnote definitions and per-chunk references across pieces", () => {
     const paragraphs = Array.from(
       { length: 60 },
