@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  canCreateProjectInEnvironment,
   getAddProjectInitialQuery,
   getCloneDestinationPath,
   getCloneDirectoryName,
@@ -204,16 +205,29 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
   };
 
   const cloneRepository = async (repository: PromptLinkRepository) => {
-    // A default machine the user picked wins when it can clone; otherwise clone where they
-    // worked last.
-    const serverConfigFor = (id: EnvironmentId | null) =>
-      environments.find((entry) => entry.environmentId === id)?.serverConfig ?? null;
-    const environmentId =
-      defaultEnvironmentId !== primaryEnvironmentId &&
-      serverConfigFor(defaultEnvironmentId)?.newProjectsRoot
-        ? defaultEnvironmentId
-        : lastActiveEnvironmentId();
-    const serverConfig = serverConfigFor(environmentId);
+    const canClone = (entry: (typeof environments)[number]) =>
+      canCreateProjectInEnvironment(entry.connection.phase) &&
+      entry.serverConfig?.newProjectsRoot != null;
+    const lastActiveId = lastActiveEnvironmentId();
+    const lastActive = environments.find((entry) => entry.environmentId === lastActiveId);
+    // A default machine the user picked wins when it can clone. Otherwise clone where they worked
+    // last, or on the only machine that can, which is the clear choice without thread history or
+    // a local server.
+    const cloneable = environments.filter(canClone);
+    const defaultEnvironment =
+      defaultEnvironmentId === primaryEnvironmentId
+        ? undefined
+        : environments.find((entry) => entry.environmentId === defaultEnvironmentId);
+    const environment =
+      defaultEnvironment !== undefined && canClone(defaultEnvironment)
+        ? defaultEnvironment
+        : lastActive !== undefined && canClone(lastActive)
+          ? lastActive
+          : cloneable.length === 1
+            ? cloneable[0]
+            : undefined;
+    const environmentId = environment?.environmentId ?? null;
+    const serverConfig = environment?.serverConfig ?? null;
     const newProjectsRoot = serverConfig?.newProjectsRoot ?? null;
     if (environmentId === null || serverConfig === null || newProjectsRoot === null) {
       setState({
