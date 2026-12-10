@@ -1287,6 +1287,7 @@ const CodexThreadHistoryMetadata = Schema.Struct({
   thread: Schema.Struct({
     historyMode: Schema.optionalKey(Schema.Literals(["legacy", "paginated"])),
     status: Schema.optionalKey(Schema.Struct({ type: Schema.String })),
+    cwd: Schema.optionalKey(Schema.String),
   }),
 });
 const decodeCodexThreadHistoryMetadata = Schema.decodeUnknownEffect(CodexThreadHistoryMetadata);
@@ -1309,6 +1310,7 @@ const readCodexThreadHistoryMetadata = Effect.fn("CodexAdapterV2.readThreadHisto
     return {
       historyMode: metadata.thread.historyMode,
       loaded: metadata.thread.status?.type !== "notLoaded",
+      cwd: metadata.thread.cwd,
     };
   },
 );
@@ -10227,9 +10229,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   ]),
                 ),
               );
-              const { historyMode, loaded } = yield* ensureInitialized.pipe(
+              const { historyMode, loaded, cwd } = yield* ensureInitialized.pipe(
                 Effect.andThen(readCodexThreadHistoryMetadata(client.raw, threadId)),
               );
+              rememberThreadCwd(threadId, cwd);
               if (historyMode !== "paginated") {
                 return yield* new ProviderAdapter.ProviderAdapterRollbackThreadError({
                   driver: CODEX_PROVIDER,
@@ -10241,14 +10244,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               // Like withLoadedThread, resume with the thread's saved model and cwd, not the session's.
               if (!loaded) {
                 const mcpSession = yield* readMcpSession(threadInput.providerThread.appThreadId);
+                const disableExternal = mcpSession?.tools?.disableExternalMcpServers === true;
                 const configuredMcp = yield* readConfiguredMcpServers(
-                  cwdByNativeThread.get(threadId),
-                  {
-                    failOnError: mcpSession?.tools?.disableExternalMcpServers === true,
-                  },
+                  disableExternal ? (cwd ?? cwdByNativeThread.get(threadId)) : undefined,
+                  { failOnError: disableExternal },
                 );
-                const activeStdio =
-                  mcpSession?.tools?.disableExternalMcpServers === true ? [] : configuredMcp.stdio;
+                const activeStdio = disableExternal ? [] : configuredMcp.stdio;
                 yield* resumeNativeThread(threadId, activeStdio, {
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({

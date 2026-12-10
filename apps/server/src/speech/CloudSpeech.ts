@@ -384,7 +384,11 @@ export const layer = Layer.effect(
       (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
     );
     const loadSynthesisModels = Effect.fn("CloudSpeech.synthesisModels")(
-      function* (provider: CloudSpeechSynthesisProvider, preResolvedKey?: string) {
+      function* (input: {
+        readonly provider: CloudSpeechSynthesisProvider;
+        readonly preResolvedKey?: string;
+      }) {
+        const { provider, preResolvedKey } = input;
         if (provider === "xai" || provider === "elevenlabs") {
           let key: string;
           if (preResolvedKey !== undefined) {
@@ -480,18 +484,20 @@ export const layer = Layer.effect(
           })),
         };
       },
-      (effect, provider) =>
+      (effect, input) =>
         effect.pipe(
           Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(1024 * 1024)),
           Effect.timeoutOrElse({
             duration: "10 seconds",
             orElse: () =>
-              Effect.fail(new SpeechSynthesisError({ provider, reason: "unavailable" })),
+              Effect.fail(
+                new SpeechSynthesisError({ provider: input.provider, reason: "unavailable" }),
+              ),
           }),
         ),
     );
     const openRouterSpeechModels = yield* Effect.cachedWithTTL(
-      loadSynthesisModels("openrouter"),
+      loadSynthesisModels({ provider: "openrouter" }),
       (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
     );
     // Voices belong to the account, so a catalog made with another key (including a rotated vault
@@ -511,7 +517,7 @@ export const layer = Layer.effect(
       const [cached, invalidate] = yield* Effect.cachedInvalidateWithTTL(
         Effect.gen(function* () {
           const key = yield* resolveCurrentKey();
-          const catalog = yield* loadSynthesisModels(provider, key);
+          const catalog = yield* loadSynthesisModels({ provider, preResolvedKey: key });
           return [key, catalog] as const;
         }),
         (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
