@@ -14118,5 +14118,12 @@
     "i": 1,
     "c": "Toque para falar"
   },
-  "123f1ac54b4e2667": "O modo de voz não conseguiu acessar o chat. Tente de novo quando tiver sinal."
+  "123f1ac54b4e2667": "O modo de voz não conseguiu acessar o chat. Tente de novo quando tiver sinal.",
+  "7a101aceb8045610": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " em execução"], "other": [["count"], " em execução"] }
+    ]
+  ]
 }

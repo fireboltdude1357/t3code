@@ -14172,5 +14172,8 @@
     "i": 1,
     "c": "Zum Sprechen tippen"
   },
-  "123f1ac54b4e2667": "Der Sprachmodus konnte seinen Chat nicht erreichen. Versuche es erneut, sobald du Empfang hast."
+  "123f1ac54b4e2667": "Der Sprachmodus konnte seinen Chat nicht erreichen. Versuche es erneut, sobald du Empfang hast.",
+  "7a101aceb8045610": [
+    ["count", "plural", { "one": [["count"], " läuft"], "other": [["count"], " laufen"] }]
+  ]
 }

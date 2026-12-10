@@ -13980,5 +13980,8 @@
     "i": 1,
     "c": "Tryck för att prata"
   },
-  "123f1ac54b4e2667": "Röstläget kunde inte nå sin chatt. Försök igen när du har täckning."
+  "123f1ac54b4e2667": "Röstläget kunde inte nå sin chatt. Försök igen när du har täckning.",
+  "7a101aceb8045610": [
+    ["count", "plural", { "one": [["count"], " körs"], "other": [["count"], " körs"] }]
+  ]
 }

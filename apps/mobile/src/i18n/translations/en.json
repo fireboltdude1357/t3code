@@ -13915,5 +13915,8 @@
     "i": 1,
     "c": "Tap to talk"
   },
-  "123f1ac54b4e2667": "Voice Mode could not reach its chat. Try again when you have signal."
+  "123f1ac54b4e2667": "Voice Mode could not reach its chat. Try again when you have signal.",
+  "7a101aceb8045610": [
+    ["count", "plural", { "one": [["count"], " running"], "other": [["count"], " running"] }]
+  ]
 }
