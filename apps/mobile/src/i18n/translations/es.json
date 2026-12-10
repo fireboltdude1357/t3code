@@ -14138,5 +14138,12 @@
     "i": 1,
     "c": "Toca para hablar"
   },
-  "123f1ac54b4e2667": "El modo de voz no pudo conectar con su chat. Inténtalo de nuevo cuando tengas señal."
+  "123f1ac54b4e2667": "El modo de voz no pudo conectar con su chat. Inténtalo de nuevo cuando tengas señal.",
+  "7a101aceb8045610": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " en ejecución"], "other": [["count"], " en ejecución"] }
+    ]
+  ]
 }

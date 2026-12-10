@@ -14179,5 +14179,8 @@
     "i": 1,
     "c": "Touchez pour parler"
   },
-  "123f1ac54b4e2667": "Le mode vocal n’a pas pu joindre sa discussion. Réessayez quand vous aurez du réseau."
+  "123f1ac54b4e2667": "Le mode vocal n’a pas pu joindre sa discussion. Réessayez quand vous aurez du réseau.",
+  "7a101aceb8045610": [
+    ["count", "plural", { "one": [["count"], " en cours"], "other": [["count"], " en cours"] }]
+  ]
 }
