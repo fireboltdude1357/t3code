@@ -384,16 +384,21 @@ export const layer = Layer.effect(
       (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
     );
     const loadSynthesisModels = Effect.fn("CloudSpeech.synthesisModels")(
-      function* (provider: CloudSpeechSynthesisProvider) {
+      function* (provider: CloudSpeechSynthesisProvider, preResolvedKey?: string) {
         if (provider === "xai" || provider === "elevenlabs") {
-          const source = (yield* credentials)[provider];
-          const key = yield* resolveKey(
-            source,
-            (reason, cause) => new SpeechSynthesisError({ provider, reason, cause }),
-          );
-          const current = (yield* credentials)[provider];
-          if (!source || !current || !sameCredential(source, current))
-            return yield* new SpeechSynthesisError({ provider, reason: "key-changed" });
+          let key: string;
+          if (preResolvedKey !== undefined) {
+            key = preResolvedKey;
+          } else {
+            const source = (yield* credentials)[provider];
+            key = yield* resolveKey(
+              source,
+              (reason, cause) => new SpeechSynthesisError({ provider, reason, cause }),
+            );
+            const current = (yield* credentials)[provider];
+            if (!source || !current || !sameCredential(source, current))
+              return yield* new SpeechSynthesisError({ provider, reason: "key-changed" });
+          }
           const unavailable = (cause?: unknown) =>
             isSynthesisError(cause)
               ? cause
@@ -506,7 +511,7 @@ export const layer = Layer.effect(
       const [cached, invalidate] = yield* Effect.cachedInvalidateWithTTL(
         Effect.gen(function* () {
           const key = yield* resolveCurrentKey();
-          const catalog = yield* loadSynthesisModels(provider);
+          const catalog = yield* loadSynthesisModels(provider, key);
           return [key, catalog] as const;
         }),
         (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),

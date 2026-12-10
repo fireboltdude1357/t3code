@@ -200,11 +200,13 @@ const make = Effect.gen(function* () {
       };
       yield* Ref.update(bindings, (map) => new Map(map).set(input.threadId, binding));
     }
-    return agentTools(servers, input.tools.disabledSkills, {
-      ...(input.tools.disableExternalMcpServers === true
+    return agentTools(
+      servers,
+      input.tools.disabledSkills,
+      input.tools.disableExternalMcpServers === true
         ? { disableExternalMcpServers: true }
-        : {}),
-    });
+        : undefined,
+    );
   });
 
   const signInTarget = Effect.fn("McpGateway.signInTarget")(function* (
