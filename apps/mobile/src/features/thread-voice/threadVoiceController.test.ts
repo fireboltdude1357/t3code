@@ -55,7 +55,9 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
   const rejections = new Map<string, { readonly messageId: MessageId; readonly error: string }>();
   const sent: Array<{ readonly threadId: string; readonly text: string; readonly id: MessageId }> =
     [];
-  const forks: Array<string> = [];
+  const forks: Array<{ readonly threadId: string; readonly voiceCompanion: boolean }> = [];
+  const events: Array<string> = [];
+  const warmed: Array<ReadAloudSettings> = [];
   let lookup: ((threadId: string) => Promise<boolean>) | null = null;
   let storageGate: Promise<void> | null = null;
   let sendGate: Promise<void> | null = null;
@@ -66,7 +68,11 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
   let target: VoiceInputTarget | null = null;
   let voiceStarts = 0;
   let reading: ReadAloudState = { id: null, status: "idle" };
-  const reads: Array<{ readonly id: string; readonly settings: ReadAloudSettings }> = [];
+  const reads: Array<{
+    readonly id: string;
+    readonly text: string;
+    readonly settings: ReadAloudSettings;
+  }> = [];
   let failNextRead = false;
   let pauseNextRead = false;
   let readGate: Promise<void> | null = null;
@@ -96,9 +102,9 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
         listeners.add(onChange);
         return () => listeners.delete(onChange);
       },
-      forkSideChat: async () => {
+      forkSideChat: async (_parent, { voiceCompanion }) => {
         const threadId = ThreadId.make(`side-${forks.length + 1}`);
-        forks.push(threadId);
+        forks.push({ threadId, voiceCompanion });
         companions.set(threadId, { status: "idle", latestReply: null });
         return threadId;
       },
@@ -158,8 +164,8 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
     },
     readAloud: {
       // Like Read Aloud, the reading is published only after its words are prepared.
-      start: (id, _text, readSettings) => {
-        reads.push({ id, settings: readSettings });
+      start: (id, text, readSettings) => {
+        reads.push({ id, text, settings: readSettings });
         const failed = failNextRead;
         failNextRead = false;
         const paused = pauseNextRead;
@@ -200,13 +206,23 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
       },
     },
     readAloudSettings: () => options.readAloud ?? DEFAULT_READ_ALOUD_SETTINGS,
+    warmReadAloud: (readSettings) => {
+      warmed.push(readSettings);
+    },
+    cueText: (cue) => `cue:${cue}`,
+    onEvent: (event) => {
+      events.push(event.type === "sent" ? `sent:${event.kind}` : event.type);
+    },
     describeError: (error) => (error instanceof Error ? error.message : String(error)),
   });
 
   return {
     controller,
     sent,
-    forks,
+    forks: () => forks.map((fork) => fork.threadId),
+    forkOptions: () => forks.map((fork) => fork.voiceCompanion),
+    events,
+    warmed,
     stored,
     reads,
     view: () => controller.getSnapshot(),
@@ -280,6 +296,12 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
     failNextRead() {
       failNextRead = true;
     },
+    /** The reading playing now comes to its end. */
+    finishReading() {
+      reading = { id: null, status: "idle" };
+      notify();
+    },
+    cues: () => reads.filter((read) => read.id.startsWith(`${threadVoiceOwnerKey(parent)}:cue:`)),
     pauseNextRead() {
       pauseNextRead = true;
     },
@@ -322,7 +344,7 @@ describe("thread voice controller", () => {
   it("forks a side chat, briefs it, and speaks the TL;DR with the phone voice", async () => {
     const h = await opened();
 
-    expect(h.forks).toEqual(["side-1"]);
+    expect(h.forks()).toEqual(["side-1"]);
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0]?.text).toContain("First.");
     expect(h.view().status).toBe("thinking");
@@ -431,7 +453,7 @@ describe("thread voice controller", () => {
     await reset;
 
     expect(h.view().session).toBeNull();
-    expect(h.forks).toEqual(["side-1"]);
+    expect(h.forks()).toEqual(["side-1"]);
   });
 
   it("cancels a reply still preparing its words when the user taps to talk", async () => {
@@ -502,6 +524,7 @@ describe("thread voice controller", () => {
     await h.settled();
     expect(h.view().error).toBe("offline");
     expect(h.view().status).toBe("ready");
+    expect(h.cues()).toEqual([]);
   });
 
   it("keeps what the user said when the outbox refuses it, and resends it on retry", async () => {
@@ -551,13 +574,13 @@ describe("thread voice controller", () => {
     h.controller.end();
 
     await h.controller.open(parent, settings);
-    expect(h.forks).toEqual(["side-1"]);
+    expect(h.forks()).toEqual(["side-1"]);
     // The parent has not moved since the last TL;DR, so it is spoken again rather than re-asked.
     expect(h.sent).toHaveLength(1);
     expect(h.reads.at(-1)?.id).toBe(readId("c1"));
 
     await h.controller.reset();
-    expect(h.forks).toEqual(["side-1", "side-2"]);
+    expect(h.forks()).toEqual(["side-1", "side-2"]);
     expect(h.sent.at(-1)?.threadId).toBe("side-2");
   });
 
@@ -602,13 +625,13 @@ describe("thread voice controller", () => {
     });
 
     await h.controller.open(parent, settings);
-    expect(h.forks).toEqual(["side-1"]);
+    expect(h.forks()).toEqual(["side-1"]);
     expect(h.view().error).toBe("No signal.");
     expect(h.stored.get(parentKey)?.sideChatThreadId).toBe("side-1");
 
     h.setLookup(async () => true);
     await h.controller.tap();
-    expect(h.forks).toEqual(["side-1"]);
+    expect(h.forks()).toEqual(["side-1"]);
     expect(h.view().session?.link).toEqual({ status: "ready", sideChatThreadId: "side-1" });
   });
 
@@ -618,7 +641,7 @@ describe("thread voice controller", () => {
     h.setLookup(async () => false);
 
     await h.controller.open(parent, settings);
-    expect(h.forks).toEqual(["side-1", "side-2"]);
+    expect(h.forks()).toEqual(["side-1", "side-2"]);
     expect(h.stored.get(parentKey)?.sideChatThreadId).toBe("side-2");
   });
 
@@ -724,5 +747,74 @@ describe("thread voice controller", () => {
     await h.settled();
     expect(h.reads.map((read) => read.id)).toEqual([readId("c1"), readId("c1")]);
     expect(h.view().status).toBe("speaking");
+  });
+
+  it("forks a voice companion and warms the reply voice while it starts", async () => {
+    const h = harness();
+    h.setParent(idleParent("First."));
+    await h.controller.open(parent, { ...settings, voiceCompanion: true });
+    expect(h.forkOptions()).toEqual([true]);
+    expect(h.warmed).toEqual([
+      expect.objectContaining({ provider: "system", backgroundPlayback: true }),
+    ]);
+
+    h.deliverAll();
+    h.setCompanion("side-1", reply("c1"));
+    await h.settled();
+    h.controller.tap();
+    h.finishTranscript("ship it");
+    await h.settled();
+    expect(h.events).toEqual(["open", "linked", "sent:briefing", "reply", "speaking", "sent:user"]);
+  });
+
+  it("says a blocker cue once, apart from the reply that Replay speaks", async () => {
+    const h = await answered();
+    h.finishReading();
+    h.setCompanion("side-1", { status: "needs-input", latestReply: { id: "c1", text: "Done." } });
+    h.setParent(idleParent("First."));
+
+    expect(h.cues()).toEqual([
+      expect.objectContaining({
+        text: "cue:companion-needs-you",
+        settings: expect.objectContaining({ provider: "system", backgroundPlayback: true }),
+      }),
+    ]);
+    expect(h.view().status).toBe("ready");
+
+    h.controller.replay();
+    expect(h.reads.at(-1)).toMatchObject({ id: readId("c1"), text: "Done." });
+    expect(h.cues()).toHaveLength(1);
+  });
+
+  it("holds a cue while the user records and says it once they stop", async () => {
+    const h = await answered();
+    h.finishReading();
+    h.controller.tap();
+    h.setCompanion("side-1", { status: "needs-input", latestReply: { id: "c1", text: "Done." } });
+    expect(h.cues()).toEqual([]);
+
+    h.controller.cancelRecording();
+    expect(h.cues().map((cue) => cue.text)).toEqual(["cue:companion-needs-you"]);
+  });
+
+  it("says the snag cue once, even when its voice fails", async () => {
+    const h = await opened();
+    h.failNextRead();
+    h.reject(h.sent[0]!.id, "Too long.");
+    await h.settled();
+    h.setParent(idleParent("First."));
+
+    expect(h.cues().map((cue) => cue.text)).toEqual(["cue:snag"]);
+    expect(h.view()).toMatchObject({ status: "error", error: "Too long." });
+    expect(h.events).toContain("error");
+  });
+
+  it("stops a cue when the user taps", async () => {
+    const h = await opened();
+    h.reject(h.sent[0]!.id, "Too long.");
+    expect(h.cues()).toHaveLength(1);
+    const stopsBefore = h.stops();
+    h.controller.tap();
+    expect(h.stops()).toBe(stopsBefore + 1);
   });
 });

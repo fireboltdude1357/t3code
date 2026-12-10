@@ -13991,30 +13991,17 @@
   "3d5e66c056d8a786": "Le prochain TL;DR repart de zéro. L’ancienne discussion vocale reste dans les discussions annexes du fil.",
   "40d24c813f90db38": "Réduire le mode vocal",
   "802122f41a7213d0": "Nouvelle discussion vocale",
-  "ceace544bd4525b7": ["Vous avez dit : ", ["transcript"]],
+  "23e2e11001bed904": "Micro utilisé",
+  "8ad9fb61216aee94": "Vous attend à l’arrêt",
+  "a08377c34cb78a3b": "L’accès au micro est bloqué dans les Réglages.",
+  "6d4c9221d9945c1e": "La discussion vocale vous attend une fois garé.",
+  "70896185d6834335": "Le mode vocal a rencontré un problème. Touchez pour réessayer.",
   "3a715cdd915d06c5": "Réécouter",
-  "d14499a20ff9f57a": {
-    "t": "Text",
-    "i": 1,
-    "c": "Préparation d’un TL;DR de ce fil…"
-  },
-  "c13c9447a0825118": {
-    "t": "Text",
-    "i": 1,
-    "c": "Le mode vocal est désactivé."
-  },
   "22c03882f02329e3": "La discussion vocale a été créée, mais n’a pas atteint cet appareil.",
   "e6073d86ccaf80f4": "Le mode vocal n’a pas pu démarrer sa discussion.",
   "aff8be65739d9246": "Arrêter l’enregistrement",
   "61b8f3a096eacc14": "Interrompre et parler",
-  "e6c484ab09307a46": "La discussion vocale attend votre approbation ou une réponse.",
-  "12c54e6bbc62677d": "La discussion vocale s’est arrêtée sur une erreur.",
   "ef540ad7be6c9036": "Ouvrir la discussion vocale",
-  "df5b7b67e8390344": {
-    "t": "Text",
-    "i": 1,
-    "c": "Une autre dictée utilise le micro."
-  },
   "0a38f7c3e8f9af2d": {
     "t": "Text",
     "i": 1,

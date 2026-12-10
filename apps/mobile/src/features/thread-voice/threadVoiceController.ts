@@ -39,11 +39,21 @@ import {
 } from "./threadVoicePrompts";
 import type { ThreadVoiceStorage } from "./threadVoiceStorage";
 
-/** What the parent's composer would send, so the companion runs with the parent's permissions. */
+/** The parent's permissions, with the model its companion answers on. */
 export type ThreadVoiceSettings = {
   readonly runtimeMode: RuntimeMode;
   readonly modelSelection: ModelSelection;
+  /** The environment starts digest-only companion side chats instead of native forks. */
+  readonly voiceCompanion?: boolean;
 };
+
+/** A short fixed line spoken once when Voice Mode needs the user, so they need not look. */
+export type ThreadVoiceCue = "microphone-blocked" | "companion-needs-you" | "snag";
+
+/** Milestones of a Voice Mode run, for haptics and timing. */
+export type ThreadVoiceEvent =
+  | { readonly type: "open" | "linked" | "reply" | "speaking" | "error" }
+  | { readonly type: "sent"; readonly kind: "user" | "briefing" };
 
 export type ThreadVoiceDependencies = {
   readonly storage: ThreadVoiceStorage;
@@ -58,7 +68,10 @@ export type ThreadVoiceDependencies = {
     /** Keeps the thread loaded and calls `onChange` when it changes; returns the release. */
     readonly watch: (ref: ThreadVoiceParent, onChange: () => void) => () => void;
     /** Rejects with a displayable error when the side chat could not start. */
-    readonly forkSideChat: (parent: ThreadVoiceParent) => Promise<ThreadId>;
+    readonly forkSideChat: (
+      parent: ThreadVoiceParent,
+      options: { readonly voiceCompanion: boolean },
+    ) => Promise<ThreadId>;
     /** Queues `text` in the durable outbox, which retries it until the server takes or refuses it. */
     readonly send: (
       ref: ThreadVoiceParent,
@@ -89,6 +102,10 @@ export type ThreadVoiceDependencies = {
     readonly subscribe: (listener: () => void) => () => void;
   };
   readonly readAloudSettings: () => ReadAloudSettings;
+  /** Loads the reply voice ahead of the first reply; may throw. */
+  readonly warmReadAloud: (settings: ReadAloudSettings) => void;
+  readonly cueText: (cue: ThreadVoiceCue) => string;
+  readonly onEvent: (event: ThreadVoiceEvent) => void;
   readonly describeError: (error: unknown) => string;
 };
 
@@ -139,6 +156,23 @@ export const threadVoiceOwnerKey = (parent: ThreadVoiceParent) =>
 export const threadVoiceReadId = (parent: ThreadVoiceParent, messageId: string) =>
   `${threadVoiceOwnerKey(parent)}:${messageId}`;
 
+const cueReadPrefix = (parent: ThreadVoiceParent) => `${threadVoiceOwnerKey(parent)}:cue:`;
+
+/**
+ * What Voice Mode needs from the user right now, if anything. A reply the voice could not speak
+ * is left out: its cue would go through the same voice that just failed.
+ */
+export function resolveThreadVoiceCue(view: ThreadVoiceView): ThreadVoiceCue | null {
+  if (view.microphoneBlocked) return "microphone-blocked";
+  if (
+    (view.companionStatus === "needs-input" || view.companionStatus === "error") &&
+    (view.status === "ready" || view.status === "idle")
+  ) {
+    return "companion-needs-you";
+  }
+  return view.status === "error" ? "snag" : null;
+}
+
 const USER_BUSY_PHASES = new Set<VoiceInputState["phase"]>([
   "preparing",
   "recording",
@@ -164,6 +198,9 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
   let speechInFlight = false;
   let speechError: string | null = null;
   let userPaused = false;
+  // The cue last spoken for the current trouble, so it is said once rather than on every change.
+  let announcedCue: ThreadVoiceCue | null = null;
+  let cueCount = 0;
   const listeners = new Set<() => void>();
 
   const ownerKey = () => (state === null ? null : threadVoiceOwnerKey(state.parent));
@@ -178,10 +215,18 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
   /** Anyone, Voice Mode included, is using the one microphone. */
   const micHeld = () => USER_BUSY_PHASES.has(deps.voiceInput.getSnapshot().state.phase);
   const micBusyElsewhere = () => micHeld() && !userBusy();
-  const readAloudStatus = () => {
+  /** Read Aloud's reading when it is Voice Mode's, a cue included. */
+  const ownReading = () => {
     const snapshot = deps.readAloud.getSnapshot();
     const prefix = state === null ? null : `${threadVoiceOwnerKey(state.parent)}:`;
-    return prefix !== null && snapshot.id?.startsWith(prefix) ? snapshot.status : null;
+    return prefix !== null && snapshot.id?.startsWith(prefix) ? snapshot : null;
+  };
+  /** The status of a Voice Mode reply being read; cues never change what the sheet shows. */
+  const readAloudStatus = () => {
+    const reading = ownReading();
+    return reading === null || state === null || reading.id?.startsWith(cueReadPrefix(state.parent))
+      ? null
+      : reading.status;
   };
   const sideChatRef = (session: ThreadVoiceSessionState): ThreadVoiceParent | null => {
     const threadId = sideChatOf(session);
@@ -232,10 +277,43 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
       micBusyElsewhere: micBusyElsewhere(),
     };
   };
+  const speechActive = () => {
+    const status = readAloudStatus();
+    return speechInFlight || (status !== null && status !== "error");
+  };
+  const replyUnspoken = () =>
+    state !== null &&
+    state.lastCompanionMessageId !== null &&
+    state.lastCompanionMessageId !== state.lastSpokenMessageId;
+  /** Speaks a new cue once, after any reply and while nobody holds the microphone. */
+  const announceCue = (next: ThreadVoiceView) => {
+    const cue = resolveThreadVoiceCue(next);
+    if (cue === announcedCue) return;
+    if (cue !== null && (micHeld() || speechActive() || replyUnspoken())) return;
+    announcedCue = cue;
+    if (cue === null || state === null) return;
+    const id = `${cueReadPrefix(state.parent)}${++cueCount}`;
+    const voiceSettings = resolveThreadVoiceReadAloudSettings(deps.readAloudSettings());
+    void deps.readAloud
+      .start(id, deps.cueText(cue), { ...voiceSettings, provider: "system" })
+      .catch(() => {});
+  };
+  const stopCue = () => {
+    const reading = ownReading();
+    if (state !== null && reading?.id?.startsWith(cueReadPrefix(state.parent))) {
+      deps.readAloud.stop();
+    }
+  };
   const refresh = () => {
     const next = computeView();
+    announceCue(next);
     if (sameView(view, next)) return;
+    const previous = view;
     view = next;
+    if (next.status === "speaking" && previous.status !== "speaking") {
+      deps.onEvent({ type: "speaking" });
+    }
+    if (next.error !== null && next.error !== previous.error) deps.onEvent({ type: "error" });
     for (const listener of listeners) listener();
   };
   const dispatch = (action: ThreadVoiceAction) => {
@@ -271,6 +349,7 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
           ? { messageId, delivered: false, kind: "user", transcript: outgoing.transcript }
           : { messageId, delivered: false, kind: "briefing", cursor: outgoing.cursor };
       dispatch({ type: "sent", outgoing: sent });
+      deps.onEvent({ type: "sent", kind: outgoing.kind });
     } catch (error) {
       if (run !== generation) return;
       dispatch({
@@ -289,7 +368,7 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
 
   /** Cancels Voice Mode's speech, including one still preparing its words. */
   const stopSpeech = () => {
-    const reading = speechInFlight || readAloudStatus() !== null;
+    const reading = speechInFlight || ownReading() !== null;
     speechRun++;
     speechInFlight = false;
     speechError = null;
@@ -381,8 +460,10 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
     const companion = deps.threads.readCompanion(sideChat);
     if (companion) {
       const prevAck = state?.acknowledged ?? EMPTY_BRIEFED_CURSOR;
+      const prevReply = state?.lastCompanionMessageId ?? null;
       dispatch({ type: "companion-observed", companion });
       if (state && !sameBriefedCursor(prevAck, state.acknowledged)) void persist(state);
+      if (state && state.lastCompanionMessageId !== prevReply) deps.onEvent({ type: "reply" });
     }
     const parent = deps.threads.readParent(session.parent);
     // Held while the user talks, then checked against the parent as it is by then, so a question
@@ -427,7 +508,8 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
     if (state === null) return;
     const key = ownerKey();
     const ownsMic = voice() !== null;
-    const reading = speechInFlight || readAloudStatus() !== null;
+    const reading = speechInFlight || ownReading() !== null;
+    announcedCue = null;
     speechRun++;
     speechInFlight = false;
     speechError = null;
@@ -450,6 +532,11 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
     const run = ++generation;
     const parentKey = scopedThreadKey(parent.environmentId, parent.threadId);
     settings = nextSettings;
+    deps.onEvent({ type: "open" });
+    // Loads the voice while the side chat forks and the model thinks.
+    try {
+      deps.warmReadAloud(resolveThreadVoiceReadAloudSettings(deps.readAloudSettings()));
+    } catch {}
     dispatch({ type: "opened", parent });
     releases.push(
       deps.threads.watch(parent, sync),
@@ -471,7 +558,10 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
           : null;
       if (run !== generation) return;
       const sideChatThreadId =
-        reused?.sideChatThreadId ?? (await deps.threads.forkSideChat(parent));
+        reused?.sideChatThreadId ??
+        (await deps.threads.forkSideChat(parent, {
+          voiceCompanion: nextSettings.voiceCompanion === true,
+        }));
       if (run !== generation) return;
       const sideChat = { environmentId: parent.environmentId, threadId: sideChatThreadId };
       const snapshot = deps.threads.readParent(parent);
@@ -491,6 +581,7 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
         replyIsCurrent,
         acknowledged,
       });
+      deps.onEvent({ type: "linked" });
       if (reused === null && state) void persist(state);
       // Bound before watching, so the side chat's existing reply is never taken for a new one.
       releases.push(deps.threads.watch(sideChat, sync));
@@ -548,6 +639,7 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
     /** The one big button: talk, stop talking, cut the reply short and talk, or retry. */
     tap() {
       if (state === null || micBusyElsewhere()) return;
+      stopCue();
       if (state.link.status === "error") {
         if (state.link.sideChatThreadId !== null) return retry(state);
         const { parent } = state;

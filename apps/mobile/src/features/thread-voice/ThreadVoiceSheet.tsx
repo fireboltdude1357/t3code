@@ -4,7 +4,7 @@ import * as Haptics from "expo-haptics";
 import { useKeepAwake } from "expo-keep-awake";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { memo, useEffect, useSyncExternalStore } from "react";
-import { Linking, Pressable, ScrollView, View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -84,8 +84,8 @@ const PRIMARY_ICONS: Partial<Record<ThreadVoiceEffectiveStatus, AppSymbolName>> 
 };
 
 /**
- * Eyes-off Voice Mode for a thread: the companion's latest TL;DR in large type and one big
- * button to talk. Closing it only minimizes; Voice Mode keeps running until End.
+ * Eyes-off Voice Mode for a thread: no prose to read, just a short status and one big button that
+ * fills the middle of the screen. Closing it only minimizes; Voice Mode keeps running until End.
  */
 export function ThreadVoiceSheet(
   _props: StaticScreenProps<{ readonly environmentId: EnvironmentId; readonly threadId: ThreadId }>,
@@ -118,12 +118,12 @@ export function ThreadVoiceSheet(
         ? labels.status(status)
         : labels.primary(action);
   const { sideChatRef, companionStatus } = view;
-  const companionNotice =
-    companionStatus === "needs-input"
-      ? gt`The voice chat needs your approval or input.`
-      : companionStatus === "error"
-        ? gt`The voice chat stopped with an error.`
-        : null;
+  const companionNeedsYou = companionStatus === "needs-input" || companionStatus === "error";
+  const statusLabel = view.micBusyElsewhere
+    ? gt`Mic in use`
+    : companionNeedsYou && (status === "ready" || status === "idle")
+      ? gt`Needs you when parked`
+      : labels.status(status);
   const minimize = () => navigation.goBack();
   const end = () => {
     navigation.goBack();
@@ -146,8 +146,6 @@ export function ThreadVoiceSheet(
       confirmText: gt`New chat`,
       onConfirm: () => void controller.reset(),
     });
-  const elapsed = voiceInput.elapsedSeconds;
-  const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
@@ -169,55 +167,18 @@ export function ThreadVoiceSheet(
             : []
         }
       />
-      <ScrollView
-        className="flex-1"
-        contentInsetAdjustmentBehavior="never"
-        contentContainerClassName="gap-3 px-6 pb-4"
-        contentContainerStyle={{ paddingTop: barOverlap + 16 }}
-      >
-        {session?.lastUserTranscript ? (
-          <Text className="text-base text-foreground-muted" numberOfLines={2}>
-            {gt`You said: ${{ transcript: session.lastUserTranscript }}`}
-          </Text>
-        ) : null}
-        {session?.lastCompanionText ? (
-          <Text className="font-t3-medium text-2xl leading-9 text-foreground" selectable>
-            {session.lastCompanionText}
-          </Text>
-        ) : session ? (
-          <T>
-            <Text className="text-2xl leading-9 text-foreground-muted">
-              Getting a TL;DR of this thread…
-            </Text>
-          </T>
-        ) : (
-          <T>
-            <Text className="text-2xl leading-9 text-foreground-muted">Voice Mode is off.</Text>
-          </T>
-        )}
-        {view.error ? <Text className="text-base text-danger-foreground">{view.error}</Text> : null}
-        {companionNotice ? (
-          <Text className="text-base text-foreground-secondary">{companionNotice}</Text>
-        ) : null}
-        {view.micBusyElsewhere ? (
-          <T>
-            <Text className="text-base text-foreground-secondary">
-              Another dictation is using the microphone.
-            </Text>
-          </T>
-        ) : null}
-      </ScrollView>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={primaryLabel}
         accessibilityState={{ busy, disabled }}
         disabled={disabled}
-        className="items-center gap-4 py-6"
+        className="flex-1 items-center justify-center gap-4 px-6"
+        style={{ paddingTop: barOverlap }}
         onPress={tap}
       >
         <View className="items-center">
-          <Text className="font-t3-bold text-2xl text-foreground">{labels.status(status)}</Text>
-          {status === "speaking" ? (
+          <Text className="font-t3-bold text-2xl text-foreground">{statusLabel}</Text>
+          {status === "speaking" && !view.micBusyElsewhere ? (
             <T>
               <Text className="text-sm text-foreground-secondary">Tap to talk</Text>
             </T>
@@ -250,18 +211,13 @@ export function ThreadVoiceSheet(
           {status === "listening" || status === "speaking" ? (
             <ThreadVoiceLevels status={status} recordingLevels={voiceInput.audioLevels} />
           ) : null}
-          {status === "listening" ? (
-            <Text className="font-t3-medium text-lg tabular-nums text-foreground-secondary">
-              {clock}
-            </Text>
-          ) : null}
         </View>
       </Pressable>
       <View
         className="flex-row justify-center gap-3 px-6"
         style={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
       >
-        {companionNotice && sideChatRef ? (
+        {companionNeedsYou && sideChatRef ? (
           <VoicePill label={gt`Open voice chat`} icon="bubble.left" onPress={openVoiceChat} />
         ) : null}
         {view.microphoneBlocked ? (

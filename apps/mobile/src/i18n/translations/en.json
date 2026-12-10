@@ -13731,30 +13731,17 @@
   "3d5e66c056d8a786": "The next TL;DR starts fresh. The old voice chat stays in the thread's side chats.",
   "40d24c813f90db38": "Minimize Voice Mode",
   "802122f41a7213d0": "New voice chat",
-  "ceace544bd4525b7": ["You said: ", ["transcript"]],
+  "23e2e11001bed904": "Mic in use",
+  "8ad9fb61216aee94": "Needs you when parked",
+  "a08377c34cb78a3b": "Microphone access is blocked in Settings.",
+  "6d4c9221d9945c1e": "The voice chat needs you when parked.",
+  "70896185d6834335": "Voice Mode hit a snag. Tap to try again.",
   "3a715cdd915d06c5": "Replay",
-  "d14499a20ff9f57a": {
-    "t": "Text",
-    "i": 1,
-    "c": "Getting a TL;DR of this thread…"
-  },
-  "c13c9447a0825118": {
-    "t": "Text",
-    "i": 1,
-    "c": "Voice Mode is off."
-  },
   "22c03882f02329e3": "The voice chat was created, but it did not reach this device.",
   "e6073d86ccaf80f4": "Voice Mode could not start its chat.",
   "aff8be65739d9246": "Stop recording",
   "61b8f3a096eacc14": "Interrupt and talk",
-  "e6c484ab09307a46": "The voice chat needs your approval or input.",
-  "12c54e6bbc62677d": "The voice chat stopped with an error.",
   "ef540ad7be6c9036": "Open voice chat",
-  "df5b7b67e8390344": {
-    "t": "Text",
-    "i": 1,
-    "c": "Another dictation is using the microphone."
-  },
   "0a38f7c3e8f9af2d": {
     "t": "Text",
     "i": 1,

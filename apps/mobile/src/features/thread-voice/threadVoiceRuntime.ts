@@ -10,6 +10,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import * as Haptics from "expo-haptics";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-react-native";
 import { useSyncExternalStore } from "react";
@@ -30,11 +31,16 @@ import {
   environmentThreadShells,
   threadEnvironment,
 } from "../../state/threads";
-import { readAloudController } from "../read-aloud/playback";
+import { readAloudController, warmReadAloud } from "../read-aloud/playback";
 import { waitForThreadShell } from "../threads/threadForkNavigation";
 import { retryingQueuedMessageIdsAtom } from "../../state/use-thread-outbox";
 import { voiceInputAtom } from "../voice-input/VoiceInputProvider";
-import { createThreadVoiceController, type ThreadVoiceSettings } from "./threadVoiceController";
+import {
+  createThreadVoiceController,
+  type ThreadVoiceCue,
+  type ThreadVoiceEvent,
+  type ThreadVoiceSettings,
+} from "./threadVoiceController";
 import {
   extractCompanionVoiceSnapshot,
   extractParentVoiceSnapshot,
@@ -46,6 +52,27 @@ import { threadVoiceStorage } from "./threadVoiceStorage";
 
 const scoped = (ref: ThreadVoiceParent) => scopeThreadRef(ref.environmentId, ref.threadId);
 const DETAIL_TIMEOUT_MS = 10_000;
+
+const CUES = {
+  "microphone-blocked": msg("Microphone access is blocked in Settings."),
+  "companion-needs-you": msg("The voice chat needs you when parked."),
+  snag: msg("Voice Mode hit a snag. Tap to try again."),
+} satisfies Record<ThreadVoiceCue, string>;
+
+let openedAt = 0;
+
+/** Buzzes when the user's words go out or something fails; logs timings in development. */
+function onThreadVoiceEvent(event: ThreadVoiceEvent) {
+  if (event.type === "sent" && event.kind === "user") {
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  } else if (event.type === "error") {
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+  }
+  if (!__DEV__) return;
+  if (event.type === "open") openedAt = Date.now();
+  const label = event.type === "sent" ? `sent ${event.kind}` : event.type;
+  console.debug("[thread-voice]", label, `${Date.now() - openedAt}ms`);
+}
 
 /** Resolves once a thread's messages have loaded, from cache or the server, or it is deleted. */
 function waitForThreadDetail(ref: ThreadVoiceParent): Promise<"loaded" | "deleted" | "timeout"> {
@@ -153,7 +180,7 @@ export const threadVoiceAtom = Atom.make((get) => {
           for (const release of releases) release();
         };
       },
-      forkSideChat: async (parent) => {
+      forkSideChat: async (parent, { voiceCompanion }) => {
         const threadId = ThreadId.make(uuidv4());
         const fork = await runAtomCommand(
           registry,
@@ -166,6 +193,7 @@ export const threadVoiceAtom = Atom.make((get) => {
               targetThreadId: threadId,
               title: m(msg("Voice Mode")),
               creationSource: "mobile",
+              ...(voiceCompanion ? { voiceCompanion: true } : {}),
             },
           },
           { reportFailure: false },
@@ -236,6 +264,9 @@ export const threadVoiceAtom = Atom.make((get) => {
         ? (preferences.value.readAloud ?? DEFAULT_READ_ALOUD_SETTINGS)
         : DEFAULT_READ_ALOUD_SETTINGS;
     },
+    warmReadAloud,
+    cueText: (cue) => m(CUES[cue]),
+    onEvent: onThreadVoiceEvent,
     describeError: (error) =>
       errorDisplayMessage(error, m) ?? m(msg("Voice Mode could not start its chat.")),
   });

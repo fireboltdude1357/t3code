@@ -13984,30 +13984,17 @@
   "3d5e66c056d8a786": "Das nächste TL;DR beginnt von vorn. Der alte Sprachchat bleibt in den Nebenchats des Threads.",
   "40d24c813f90db38": "Sprachmodus minimieren",
   "802122f41a7213d0": "Neuer Sprachchat",
-  "ceace544bd4525b7": ["Du hast gesagt: ", ["transcript"]],
+  "23e2e11001bed904": "Mikrofon belegt",
+  "8ad9fb61216aee94": "Braucht dich, wenn du parkst",
+  "a08377c34cb78a3b": "Der Mikrofonzugriff ist in den Einstellungen blockiert.",
+  "6d4c9221d9945c1e": "Der Sprachchat braucht dich, wenn du parkst.",
+  "70896185d6834335": "Der Sprachmodus hat ein Problem. Tippe, um es erneut zu versuchen.",
   "3a715cdd915d06c5": "Wiederholen",
-  "d14499a20ff9f57a": {
-    "t": "Text",
-    "i": 1,
-    "c": "Hole ein TL;DR dieses Threads…"
-  },
-  "c13c9447a0825118": {
-    "t": "Text",
-    "i": 1,
-    "c": "Der Sprachmodus ist aus."
-  },
   "22c03882f02329e3": "Der Sprachchat wurde erstellt, hat dieses Gerät aber nicht erreicht.",
   "e6073d86ccaf80f4": "Der Sprachmodus konnte seinen Chat nicht starten.",
   "aff8be65739d9246": "Aufnahme beenden",
   "61b8f3a096eacc14": "Unterbrechen und sprechen",
-  "e6c484ab09307a46": "Der Sprachchat braucht deine Freigabe oder Eingabe.",
-  "12c54e6bbc62677d": "Der Sprachchat wurde mit einem Fehler beendet.",
   "ef540ad7be6c9036": "Sprachchat öffnen",
-  "df5b7b67e8390344": {
-    "t": "Text",
-    "i": 1,
-    "c": "Eine andere Diktierfunktion nutzt das Mikrofon."
-  },
   "0a38f7c3e8f9af2d": {
     "t": "Text",
     "i": 1,

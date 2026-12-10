@@ -13796,30 +13796,17 @@
   "3d5e66c056d8a786": "Nästa TL;DR börjar om från början. Den gamla röstchatten finns kvar bland trådens sidochattar.",
   "40d24c813f90db38": "Minimera röstläge",
   "802122f41a7213d0": "Ny röstchatt",
-  "ceace544bd4525b7": ["Du sa: ", ["transcript"]],
+  "23e2e11001bed904": "Mikrofonen används",
+  "8ad9fb61216aee94": "Behöver dig när du har parkerat",
+  "a08377c34cb78a3b": "Mikrofonåtkomst är blockerad i Inställningar.",
+  "6d4c9221d9945c1e": "Röstchatten behöver dig när du har parkerat.",
+  "70896185d6834335": "Röstläget stötte på ett problem. Tryck för att försöka igen.",
   "3a715cdd915d06c5": "Spela upp igen",
-  "d14499a20ff9f57a": {
-    "t": "Text",
-    "i": 1,
-    "c": "Hämtar en TL;DR av tråden…"
-  },
-  "c13c9447a0825118": {
-    "t": "Text",
-    "i": 1,
-    "c": "Röstläget är av."
-  },
   "22c03882f02329e3": "Röstchatten skapades men nådde inte den här enheten.",
   "e6073d86ccaf80f4": "Röstläget kunde inte starta sin chatt.",
   "aff8be65739d9246": "Stoppa inspelningen",
   "61b8f3a096eacc14": "Avbryt och prata",
-  "e6c484ab09307a46": "Röstchatten behöver ditt godkännande eller svar.",
-  "12c54e6bbc62677d": "Röstchatten stoppades av ett fel.",
   "ef540ad7be6c9036": "Öppna röstchatten",
-  "df5b7b67e8390344": {
-    "t": "Text",
-    "i": 1,
-    "c": "En annan diktering använder mikrofonen."
-  },
   "0a38f7c3e8f9af2d": {
     "t": "Text",
     "i": 1,

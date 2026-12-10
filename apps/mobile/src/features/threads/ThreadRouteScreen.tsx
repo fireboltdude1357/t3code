@@ -150,6 +150,7 @@ import { ThreadInspectorHeader, type ThreadInspectorPresentation } from "./threa
 import { InspectorContentScope, ThreadInspectorPreview } from "./thread-inspector-preview";
 import { useStartSideChat } from "./useStartSideChat";
 import { openThreadVoiceMode } from "../thread-voice/threadVoiceRuntime";
+import { resolveVoiceCompanionModelSelection } from "../thread-voice/threadVoiceModelSelection";
 import { resolveThreadModelSelection } from "../../lib/modelOptions";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
@@ -1289,9 +1290,15 @@ function ThreadRouteContent(
     if (!selectedThread) return;
     const parent = { environmentId: selectedThread.environmentId, threadId: selectedThread.id };
     const settings = selectedThreadWithDraftSettings ?? selectedThread;
+    const serverConfig = routeEnvironmentRuntime?.serverConfig;
     openThreadVoiceMode(parent, {
       runtimeMode: settings.runtimeMode,
-      modelSelection: resolveThreadModelSelection(routeEnvironmentRuntime?.serverConfig, settings),
+      modelSelection: resolveVoiceCompanionModelSelection({
+        serverConfig,
+        parentSelection: resolveThreadModelSelection(serverConfig, settings),
+        projectId: settings.projectId,
+      }),
+      voiceCompanion: serverConfig?.environment.capabilities.voiceCompanionSideChats === true,
     });
     navigation.navigate("ThreadVoice", parent);
   };

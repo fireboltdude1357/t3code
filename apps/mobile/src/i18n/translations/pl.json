@@ -15033,30 +15033,17 @@
   "3d5e66c056d8a786": "Następne TL;DR zacznie od nowa. Poprzedni czat głosowy zostanie w czatach bocznych wątku.",
   "40d24c813f90db38": "Zminimalizuj tryb głosowy",
   "802122f41a7213d0": "Nowy czat głosowy",
-  "ceace544bd4525b7": ["Powiedziałeś: ", ["transcript"]],
+  "23e2e11001bed904": "Mikrofon w użyciu",
+  "8ad9fb61216aee94": "Czeka, aż zaparkujesz",
+  "a08377c34cb78a3b": "Dostęp do mikrofonu jest zablokowany w Ustawieniach.",
+  "6d4c9221d9945c1e": "Czat głosowy czeka, aż zaparkujesz.",
+  "70896185d6834335": "Tryb głosowy napotkał problem. Stuknij, aby spróbować ponownie.",
   "3a715cdd915d06c5": "Odtwórz ponownie",
-  "d14499a20ff9f57a": {
-    "t": "Text",
-    "i": 1,
-    "c": "Przygotowuję TL;DR tego wątku…"
-  },
-  "c13c9447a0825118": {
-    "t": "Text",
-    "i": 1,
-    "c": "Tryb głosowy jest wyłączony."
-  },
   "22c03882f02329e3": "Czat głosowy został utworzony, ale nie dotarł na to urządzenie.",
   "e6073d86ccaf80f4": "Tryb głosowy nie mógł rozpocząć czatu.",
   "aff8be65739d9246": "Zatrzymaj nagrywanie",
   "61b8f3a096eacc14": "Przerwij i mów",
-  "e6c484ab09307a46": "Czat głosowy czeka na Twoją zgodę lub odpowiedź.",
-  "12c54e6bbc62677d": "Czat głosowy zatrzymał się z błędem.",
   "ef540ad7be6c9036": "Otwórz czat głosowy",
-  "df5b7b67e8390344": {
-    "t": "Text",
-    "i": 1,
-    "c": "Inne dyktowanie używa mikrofonu."
-  },
   "0a38f7c3e8f9af2d": {
     "t": "Text",
     "i": 1,

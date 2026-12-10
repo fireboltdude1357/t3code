@@ -29,6 +29,8 @@ describe("thread voice prompts", () => {
     expect(prompt).toContain("2 to 4 short");
     expect(prompt).toContain(`t3_thread_send or t3_pending_request on ${parentThreadId}`);
     expect(prompt).toContain("Never edit files");
+    expect(prompt).toContain("Answer immediately from this message in one turn.");
+    expect(prompt).toContain("(including unslop)");
     expect(prompt).toContain("request req-7");
     expect(prompt).toContain("Ship the fix? Options: Yes; No.");
     expect(prompt).toContain("I found the bug in the session cookie.");
@@ -41,6 +43,8 @@ describe("thread voice prompts", () => {
     });
     expect(prompt).toContain('The user said: "tell it to ship"');
     expect(prompt).toContain('Main thread "Fix login" is still working.');
+    expect(prompt).toContain("Do not read files, skills, or style guides");
+    expect(prompt).toContain("Call a tool only to act on the main thread");
   });
 
   it("marks parent updates as automatic", () => {

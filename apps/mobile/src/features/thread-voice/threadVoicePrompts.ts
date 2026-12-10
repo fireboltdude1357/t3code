@@ -8,7 +8,11 @@ import type {
 } from "./threadVoiceModel";
 
 export const VOICE_PROMPT_REPLY_LIMIT = 4_000;
-const SPOKEN_REMINDER = "Reply in 2 to 4 short spoken sentences, TL;DR first.";
+const ANSWER_NOW =
+  "Answer immediately from this message in one turn. Do not read files, skills, or style guides (including unslop) before replying.";
+const TOOL_USE =
+  "Call a tool only to act on the main thread (t3_thread_send, t3_pending_request) or when the user asks a detail not in this message (t3_thread_read).";
+const SPOKEN_REMINDER = `Reply in 2 to 4 short spoken sentences, TL;DR first. ${ANSWER_NOW} ${TOOL_USE}`;
 
 const STATUS_TEXT: Record<ParentVoiceStatus, string> = {
   running: "still working",
@@ -38,9 +42,11 @@ function companionRules(parentThreadId: ThreadId): string {
     `You are the hands-free voice companion for the main thread ${parentThreadId}. The user is driving and hears your replies through text-to-speech, so they cannot read the screen.`,
     "",
     "Rules:",
+    `- ${ANSWER_NOW}`,
     "- Speak in 2 to 4 short, natural sentences. Put the TL;DR first.",
     '- Plain spoken words only: no markdown, backticks, code blocks, URLs, bullet lists, or "TL;DR:" prefix.',
-    `- The main thread ID is ${parentThreadId}. Use t3_thread_read on ${parentThreadId} only when you need more context than these messages give.`,
+    `- ${TOOL_USE}`,
+    `- The main thread ID is ${parentThreadId}. Use t3_thread_read on ${parentThreadId} only when the user asks for a detail these messages do not give.`,
     `- When the user asks you to tell the main thread something, steer it, or answer its pending question, use t3_thread_send or t3_pending_request on ${parentThreadId}. Send right away when the user clearly says to send it; ask one short confirming question only when the request is ambiguous or destructive.`,
     "- Never edit files or redo the main thread's task yourself.",
   ].join("\n");
