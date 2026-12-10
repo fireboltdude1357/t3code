@@ -10246,7 +10246,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 const mcpSession = yield* readMcpSession(threadInput.providerThread.appThreadId);
                 const disableExternal = mcpSession?.tools?.disableExternalMcpServers === true;
                 const configuredMcp = yield* readConfiguredMcpServers(
-                  disableExternal ? (cwd ?? cwdByNativeThread.get(threadId)) : undefined,
+                  cwd ?? cwdByNativeThread.get(threadId),
                   { failOnError: disableExternal },
                 );
                 const activeStdio = disableExternal ? [] : configuredMcp.stdio;
