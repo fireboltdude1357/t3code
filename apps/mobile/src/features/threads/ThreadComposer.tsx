@@ -121,6 +121,7 @@ import {
   ComposerDictationError,
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
+  ComposerVoiceModeAction,
   ComposerDictationStatus,
   ComposerDictationToolbar,
   useDictationAccessibilityFocus,
@@ -160,6 +161,8 @@ export interface ThreadComposerProps {
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
+  /** Opens hands-free Voice Mode for this thread; absent where it is unavailable. */
+  readonly onOpenVoiceMode?: () => void;
   readonly serverConfig: T3ServerConfig | null;
   readonly queueCount: number;
   readonly activeThreadBusy: boolean;
@@ -1072,6 +1075,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {compactControl}
                   {modelControl}
                 </Animated.View>
+                {props.onOpenVoiceMode ? (
+                  <ComposerVoiceModeAction
+                    size={usesLargeControls ? "large" : "regular"}
+                    onPress={props.onOpenVoiceMode}
+                  />
+                ) : null}
                 <ComposerDictationStartAction
                   ref={dictationStartRef}
                   size={usesLargeControls ? "large" : "regular"}
