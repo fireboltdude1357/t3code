@@ -1,5 +1,7 @@
 import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts";
 
+import { focusedSidebarPopoutRoot } from "./components/sidebar/sidebarPopoutState";
+
 export type ConfirmDialogState =
   | { readonly status: "idle" }
   | {
@@ -7,18 +9,23 @@ export type ConfirmDialogState =
       readonly message: string;
       readonly variant: ConfirmDialogVariant;
       readonly initialFocus: ConfirmDialogOptions["initialFocus"];
+      /** The popped-out sidebar's root when the request came from there. */
+      readonly container: HTMLElement | null;
     }
   | {
       readonly status: "closing";
       readonly message: string;
       readonly variant: ConfirmDialogVariant;
       readonly initialFocus: ConfirmDialogOptions["initialFocus"];
+      /** The popped-out sidebar's root when the request came from there. */
+      readonly container: HTMLElement | null;
     };
 
 type PendingConfirmation = {
   readonly message: string;
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
+  readonly container: HTMLElement | null;
   readonly resolve: (confirmed: boolean) => void;
 };
 
@@ -73,6 +80,7 @@ export function requestConfirmDialog(
       message,
       variant: options?.variant ?? "default",
       initialFocus: options?.initialFocus,
+      container: focusedSidebarPopoutRoot(),
       resolve,
     } satisfies PendingConfirmation;
     if (activeConfirmation || state.status === "closing") {
@@ -86,6 +94,7 @@ export function requestConfirmDialog(
       message,
       variant: pending.variant,
       initialFocus: pending.initialFocus,
+      container: pending.container,
     });
   });
 
@@ -107,6 +116,7 @@ export function respondToConfirmDialog(confirmed: boolean): void {
     message: state.message,
     variant: state.variant,
     initialFocus: state.initialFocus,
+    container: state.container,
   });
 }
 
@@ -125,6 +135,7 @@ export function completeConfirmDialogClose(): void {
     message: next.message,
     variant: next.variant,
     initialFocus: next.initialFocus,
+    container: next.container,
   });
 }
 
