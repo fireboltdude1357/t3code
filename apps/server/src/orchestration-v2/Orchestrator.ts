@@ -6653,7 +6653,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
-    const sourceRun = runForSourcePoint(sourceProjection, command.sourcePoint);
+    // Voice Mode's side chat starts from a digest, so it can run a fast model without copying the
+    // parent's whole history or touching the parent's live provider session.
+    const voiceCompanion = command.sideChat === true && command.voiceCompanion === true;
+    const sourceRun = voiceCompanion
+      ? null
+      : runForSourcePoint(sourceProjection, command.sourcePoint);
 
     // A side chat may open during the parent's first turn; it starts from a digest instead.
     if (
@@ -6710,6 +6715,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         targetThreadId: command.targetThreadId,
         ...(command.title === undefined ? {} : { title: command.title }),
         ...(command.sideChat ? { sideChat: true } : {}),
+        ...(voiceCompanion ? { voiceCompanion: true } : {}),
         ...(group === undefined ? {} : { group }),
         createdBy: command.createdBy,
         creationSource: command.creationSource,
@@ -11376,8 +11382,51 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             updatedAt: now,
             acceptedEnvironmentId: handoff.environmentId,
             acceptedLabel: handoff.label,
+            acceptedHandoffId: handoff.handoffId,
           },
         });
+      }
+      // The agent that asked reads its card, not the thread's move.
+      const failed = command.handoff?.state === "failed" ? command.handoff : undefined;
+      if (failed !== undefined) {
+        const { turnItems } = yield* projectionStore
+          .getThreadRecords(command.threadId, ["turnItems"], {
+            turnItemTypes: ["handoff_request"],
+            messageRoles: [],
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+            ),
+          );
+        for (const request of turnItems) {
+          if (
+            request.type !== "handoff_request" ||
+            request.handoffStatus !== "accepted" ||
+            request.acceptedHandoffId !== failed.handoffId ||
+            request.failure !== undefined
+          ) {
+            continue;
+          }
+          const run = projection.runs.find((candidate) => candidate.id === request.runId);
+          if (run === undefined) continue;
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "turn-item.updated",
+            threadId: command.threadId,
+            runId: run.id,
+            ...(request.nodeId === null ? {} : { nodeId: request.nodeId }),
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...request,
+              failure: failed.lastError,
+              updatedAt: now,
+            },
+          });
+        }
       }
       const { handoff: _previous, ...rest } = thread;
       yield* emit(
