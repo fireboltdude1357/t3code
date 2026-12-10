@@ -585,6 +585,7 @@ export const layerWithOptions = (
                   [],
                   resolveAgentTools(settings, thread.projectId, thread.toolOverrides)
                     .disabledSkills,
+                  { disableExternalMcpServers: true },
                 ),
               };
             const entries = Object.values(settings.projectSettingsOverrides);

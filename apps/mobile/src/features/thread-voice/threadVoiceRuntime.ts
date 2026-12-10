@@ -100,24 +100,31 @@ function waitForThreadDetail(ref: ThreadVoiceParent): Promise<"loaded" | "delete
   });
 }
 
-async function lookUpSideChat(ref: ThreadVoiceParent): Promise<boolean> {
+async function lookUpSideChat(
+  ref: ThreadVoiceParent,
+  options?: { readonly voiceCompanion?: boolean },
+): Promise<boolean> {
   const cannotTell = () =>
     new Error(m(msg("Voice Mode could not reach its chat. Try again when you have signal.")));
+  const matchesCompanion = () => {
+    const thread = appAtomRegistry.get(environmentThreadDetails.threadAtom(scoped(ref)));
+    if (thread === null || thread.projection.thread.deletedAt !== null) return false;
+    return options?.voiceCompanion === true
+      ? thread.projection.thread.lineage.voiceCompanion === true
+      : true;
+  };
   if (await waitForThreadShell(scoped(ref))) {
     const shell = appAtomRegistry.get(environmentThreadShells.threadShellAtom(scoped(ref)));
     if (shell !== null && shell.deletedAt !== null) return false;
     const detail = await waitForThreadDetail(ref);
     if (detail === "timeout") throw cannotTell();
-    return detail === "loaded";
+    return detail === "loaded" && matchesCompanion();
   }
   // An archived side chat is absent from the active shell even when the environment is live;
   // check its detail projection before declaring it deleted.
   const detail = await waitForThreadDetail(ref);
   if (detail === "deleted") return false;
-  if (detail === "loaded") {
-    const thread = appAtomRegistry.get(environmentThreadDetails.threadAtom(scoped(ref)));
-    return thread !== null && thread.projection.thread.deletedAt === null;
-  }
+  if (detail === "loaded") return matchesCompanion();
   throw cannotTell();
 }
 

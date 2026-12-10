@@ -489,21 +489,32 @@ export const layer = Layer.effect(
       loadSynthesisModels("openrouter"),
       (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
     );
-    // Voices belong to the account, so a catalog made with another key is fetched again.
+    // Voices belong to the account, so a catalog made with another key (including a rotated vault
+    // secret at the same reference) is fetched again.
     const accountSpeechModels = Effect.fn("CloudSpeech.accountSpeechModels")(function* (
       provider: "xai" | "elevenlabs",
     ) {
+      const resolveCurrentKey = () =>
+        credentials.pipe(
+          Effect.flatMap((all) =>
+            resolveKey(
+              all[provider],
+              (reason, cause) => new SpeechSynthesisError({ provider, reason, cause }),
+            ),
+          ),
+        );
       const [cached, invalidate] = yield* Effect.cachedInvalidateWithTTL(
-        Effect.all([
-          credentials.pipe(Effect.map((all) => all[provider])),
-          loadSynthesisModels(provider),
-        ]),
+        Effect.gen(function* () {
+          const key = yield* resolveCurrentKey();
+          const catalog = yield* loadSynthesisModels(provider);
+          return [key, catalog] as const;
+        }),
         (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
       );
       return Effect.gen(function* () {
-        const [source, catalog] = yield* cached;
-        const current = (yield* credentials)[provider];
-        if (source && current && sameCredential(source, current)) return catalog;
+        const currentKey = yield* resolveCurrentKey().pipe(Effect.tapError(() => invalidate));
+        const [cachedKey, catalog] = yield* cached;
+        if (cachedKey === currentKey) return catalog;
         yield* invalidate;
         return (yield* cached)[1];
       });

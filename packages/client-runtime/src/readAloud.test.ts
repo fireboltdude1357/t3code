@@ -693,3 +693,36 @@ it("lets a stopped reading leave the shared catalog request running", async () =
   await expect(second).resolves.toMatchObject({ url: expect.stringContaining("stream-token") });
   expect(speech.catalogRequests).toHaveBeenCalledTimes(1);
 });
+
+it("drops expired catalogs for old routes when another route is read", async () => {
+  let clock = 1_000;
+  let route = SPEECH_PREPARED;
+  const catalogRequests = vi.fn();
+  const speech = createEnvironmentReadAloud({
+    connection: () => route,
+    now: () => clock,
+    run: (async (request: unknown) => {
+      if (request === speechRequests.start)
+        return { url: `${route.httpBaseUrl}/audio?token=stream-token`, token: "t" };
+      catalogRequests();
+      return CATALOG;
+    }) as RunEnvironmentSpeech,
+  });
+  const settings = {
+    ...DEFAULT_READ_ALOUD_SETTINGS,
+    provider: "xai" as const,
+    environmentId: SPEECH_PREPARED.environmentId,
+  };
+  await speech.start("First", settings, new AbortController().signal, undefined);
+  expect(catalogRequests).toHaveBeenCalledTimes(1);
+
+  clock += 5 * 60_000 + 1;
+  route = { ...SPEECH_PREPARED, httpBaseUrl: "https://relay.example.test" };
+  await speech.start("Second", settings, new AbortController().signal, undefined);
+  expect(catalogRequests).toHaveBeenCalledTimes(2);
+
+  // Returning to the original route after expiry triggers a fresh fetch instead of stale cache.
+  route = SPEECH_PREPARED;
+  await speech.start("Third", settings, new AbortController().signal, undefined);
+  expect(catalogRequests).toHaveBeenCalledTimes(3);
+});

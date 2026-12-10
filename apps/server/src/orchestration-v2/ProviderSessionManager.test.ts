@@ -2666,10 +2666,12 @@ it.effect(
       assert.isFalse(voice?.capabilities?.has("device"));
       assert.deepEqual(voice?.tools?.servers, []);
       assert.deepEqual(voice?.tools?.disabledSkills, ["slow-skill"]);
+      assert.isTrue(voice?.tools?.disableExternalMcpServers);
 
       const plain = yield* scenario(false);
       assert.isTrue(plain?.browserToolsAvailable);
       assert.isTrue(plain?.capabilities?.has("device"));
+      assert.isUndefined(plain?.tools?.disableExternalMcpServers);
       assert.deepEqual(
         plain?.tools?.servers.map((server) => server.name),
         ["tracker"],

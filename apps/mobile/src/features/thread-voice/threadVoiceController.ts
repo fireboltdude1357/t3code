@@ -64,7 +64,10 @@ export type ThreadVoiceDependencies = {
      * Resolves true once the side chat and its messages have loaded, and false only when its
      * environment confirms it is gone. Rejects when it cannot tell yet, such as without signal.
      */
-    readonly sideChatExists: (ref: ThreadVoiceParent) => Promise<boolean>;
+    readonly sideChatExists: (
+      ref: ThreadVoiceParent,
+      options?: { readonly voiceCompanion?: boolean },
+    ) => Promise<boolean>;
     /** Keeps the thread loaded and calls `onChange` when it changes; returns the release. */
     readonly watch: (ref: ThreadVoiceParent, onChange: () => void) => () => void;
     /** Rejects with a displayable error when the side chat could not start. */
@@ -220,6 +223,12 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
     const snapshot = deps.readAloud.getSnapshot();
     const prefix = state === null ? null : `${threadVoiceOwnerKey(state.parent)}:`;
     return prefix !== null && snapshot.id?.startsWith(prefix) ? snapshot : null;
+  };
+  const cueReading = () => {
+    const reading = ownReading();
+    return reading !== null && state !== null && reading.id?.startsWith(cueReadPrefix(state.parent))
+      ? reading
+      : null;
   };
   /** The status of a Voice Mode reply being read; cues never change what the sheet shows. */
   const readAloudStatus = () => {
@@ -456,6 +465,12 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
       stopSpeech();
       dispatch({ type: "unspoken", messageId: deferredMessageId });
     }
+    // Cues have no Pause control, so a paused cue means another audio user took focus. Clear it
+    // instead of leaving Read Aloud paused, and allow re-announcement once the mic is free.
+    if (cueReading()?.status === "paused") {
+      stopCue();
+      announcedCue = null;
+    }
     settleOutgoing(session, sideChat);
     const companion = deps.threads.readCompanion(sideChat);
     if (companion) {
@@ -550,10 +565,13 @@ export function createThreadVoiceController(deps: ThreadVoiceDependencies) {
       // A lookup that cannot tell rejects, keeping the mapping so a retry finds the same chat.
       const reused =
         record !== null &&
-        (await deps.threads.sideChatExists({
-          environmentId: parent.environmentId,
-          threadId: record.sideChatThreadId,
-        }))
+        (await deps.threads.sideChatExists(
+          {
+            environmentId: parent.environmentId,
+            threadId: record.sideChatThreadId,
+          },
+          { voiceCompanion: nextSettings.voiceCompanion === true },
+        ))
           ? record
           : null;
       if (run !== generation) return;

@@ -56,6 +56,10 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
   const sent: Array<{ readonly threadId: string; readonly text: string; readonly id: MessageId }> =
     [];
   const forks: Array<{ readonly threadId: string; readonly voiceCompanion: boolean }> = [];
+  const lookupCalls: Array<{
+    readonly threadId: ThreadId;
+    readonly voiceCompanion?: boolean | undefined;
+  }> = [];
   const events: Array<string> = [];
   const warmed: Array<ReadAloudSettings> = [];
   let lookup: ((threadId: string) => Promise<boolean>) | null = null;
@@ -97,7 +101,10 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
     threads: {
       readParent: (ref) => parents.get(ref.threadId) ?? null,
       readCompanion: (ref) => companions.get(ref.threadId) ?? null,
-      sideChatExists: async (ref) => (lookup ? lookup(ref.threadId) : companions.has(ref.threadId)),
+      sideChatExists: async (ref, options) => {
+        lookupCalls.push({ threadId: ref.threadId, voiceCompanion: options?.voiceCompanion });
+        return lookup ? lookup(ref.threadId) : companions.has(ref.threadId);
+      },
       watch: (_ref, onChange) => {
         listeners.add(onChange);
         return () => listeners.delete(onChange);
@@ -221,6 +228,7 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
     sent,
     forks: () => forks.map((fork) => fork.threadId),
     forkOptions: () => forks.map((fork) => fork.voiceCompanion),
+    lookupCalls,
     events,
     warmed,
     stored,
@@ -304,6 +312,12 @@ function harness(options: { readonly readAloud?: ReadAloudSettings } = {}) {
     cues: () => reads.filter((read) => read.id.startsWith(`${threadVoiceOwnerKey(parent)}:cue:`)),
     pauseNextRead() {
       pauseNextRead = true;
+    },
+    pauseReading() {
+      if (reading.id !== null) {
+        reading = { ...reading, status: "paused" };
+        notify();
+      }
     },
   };
 }
@@ -816,5 +830,38 @@ describe("thread voice controller", () => {
     const stopsBefore = h.stops();
     h.controller.tap();
     expect(h.stops()).toBe(stopsBefore + 1);
+  });
+
+  it("checks voiceCompanion lineage when reusing a saved chat and forks fresh when legacy", async () => {
+    const h = harness();
+    h.stored.set(parentKey, {
+      sideChatThreadId: ThreadId.make("legacy-side"),
+      briefed: { replyId: "p1", requestId: null },
+    });
+    h.setParent(idleParent("First."));
+    h.setLookup(async () => false);
+    await h.controller.open(parent, { ...settings, voiceCompanion: true });
+
+    expect(h.lookupCalls).toEqual([
+      { threadId: ThreadId.make("legacy-side"), voiceCompanion: true },
+    ]);
+    expect(h.forkOptions()).toEqual([true]);
+    expect(h.view().sideChatRef?.threadId).toBe(ThreadId.make("side-1"));
+  });
+
+  it("clears a spoken cue paused by another dictation and re-announces once the mic is free", async () => {
+    const h = await answered();
+    h.finishReading();
+    h.setCompanion("side-1", { status: "needs-input", latestReply: { id: "c1", text: "Done." } });
+    h.setParent(idleParent("First."));
+    expect(h.cues()).toHaveLength(1);
+
+    const stopsBefore = h.stops();
+    h.pauseReading();
+    h.holdMicElsewhere(true);
+    expect(h.stops()).toBe(stopsBefore + 1);
+
+    h.holdMicElsewhere(false);
+    expect(h.cues()).toHaveLength(2);
   });
 });

@@ -287,11 +287,15 @@ export function createEnvironmentReadAloud(options: {
     { readonly expiresAt: number; readonly catalog: Promise<SpeechSynthesisCatalog> }
   >();
   const catalogFor = (prepared: PreparedConnection, provider: SpeechSynthesisProvider) => {
+    const timestamp = now();
+    for (const [entryKey, entry] of catalogs) {
+      if (timestamp >= entry.expiresAt) catalogs.delete(entryKey);
+    }
     const key = `${prepared.environmentId}\0${prepared.httpBaseUrl}\0${provider}`;
     const cached = catalogs.get(key);
-    if (cached && now() < cached.expiresAt) return cached.catalog;
+    if (cached) return cached.catalog;
     const catalog = options.run(getSpeechSynthesisModels(prepared, provider));
-    const entry = { expiresAt: now() + CATALOG_TTL_MS, catalog };
+    const entry = { expiresAt: timestamp + CATALOG_TTL_MS, catalog };
     const evict = () => {
       if (catalogs.get(key) === entry) catalogs.delete(key);
     };

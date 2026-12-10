@@ -287,6 +287,8 @@ it.effect.each(["xai", "elevenlabs"] as const)(
   (provider) =>
     Effect.gen(function* () {
       let available = false;
+      let vaultSecret: string | undefined = "vault-first";
+      let cachedVault: string | undefined;
       const upstream = vi.fn<typeof fetch>(async (input) => {
         if (!available) return new Response("busy", { status: 503 });
         const path = new URL(String(input)).pathname;
@@ -302,9 +304,12 @@ it.effect.each(["xai", "elevenlabs"] as const)(
             Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
             Layer.provide(
               Layer.mock(SecretResolver.SecretResolver)({
-                read: () => Effect.succeed([]),
+                read: () => Effect.sync(() => [(cachedVault ??= vaultSecret)]),
                 label: () => Effect.succeed("Work"),
-                invalidate: () => Effect.void,
+                invalidate: () =>
+                  Effect.sync(() => {
+                    cachedVault = undefined;
+                  }),
               }),
             ),
           ),
@@ -327,5 +332,20 @@ it.effect.each(["xai", "elevenlabs"] as const)(
       yield* catalog;
       expect(upstream.mock.calls.length).toBeGreaterThan(fetches);
       expect(keysSent()).toEqual(new Set(["first", "second"]));
+
+      // Rotating a vault-backed secret at the same reference must invalidate the cached catalog.
+      const reference = {
+        provider: SecretProviderId.make("work"),
+        reference: "op://Work/Voice/key",
+      };
+      yield* service.setKey(provider, reference);
+      yield* catalog;
+      const beforeRotate = upstream.mock.calls.length;
+      yield* catalog;
+      expect(upstream).toHaveBeenCalledTimes(beforeRotate);
+      vaultSecret = "vault-second";
+      yield* catalog;
+      expect(upstream.mock.calls.length).toBeGreaterThan(beforeRotate);
+      expect(keysSent()).toEqual(new Set(["first", "second", "vault-first", "vault-second"]));
     }),
 );
