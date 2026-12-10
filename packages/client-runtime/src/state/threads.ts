@@ -76,6 +76,7 @@ import {
 } from "./threadHistoryMerge.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
 import { makeThreadRequestsResolvedAnnouncer } from "./threadRequests.ts";
+import { makeThreadOpenTiming } from "./syncTimings.ts";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
@@ -274,6 +275,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   );
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const environmentId = supervisor.target.environmentId;
+  yield* Effect.annotateCurrentSpan("environment.id", environmentId);
+  const openTiming = yield* makeThreadOpenTiming(environmentId, threadId);
   const candidate = resumeCache?.snapshot;
   const retained =
     candidate &&
@@ -324,6 +327,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         sequence: initialSequence,
       };
   const state = yield* SubscriptionRef.make(initialState);
+  if (Option.isSome(initialState.data)) {
+    yield* openTiming.content(retained ? "memory" : "cache", initialState.data.value);
+  }
+  if (initialState.status === "deleted") yield* openTiming.missing;
   const canLoadHistory = Option.isSome(httpClient) && Option.isSome(historyController);
   const acceptsBoundedSocketSnapshots = yield* Ref.make(canLoadHistory);
   const lastSequence = yield* SubscriptionRef.make(initialSequence);
@@ -440,6 +447,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   // closing the thread saves the latest state anyway, so this only bounds crash staleness.
   yield* runCachePersistence(persistence, persist, "2 minutes").pipe(Effect.forkScoped);
 
+  const endStaleSyncTiming = SubscriptionRef.get(supervisor.session).pipe(
+    Effect.flatMap(openTiming.sessionChanged),
+  );
   const setConnecting = SubscriptionRef.update(state, (current) =>
     current.status === "deleted" || Option.isSome(current.error)
       ? current
@@ -448,7 +458,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           status: "synchronizing" as const,
           error: Option.none(),
         },
-  );
+  ).pipe(Effect.andThen(endStaleSyncTiming));
   const setReady = SubscriptionRef.update(state, (current) =>
     current.status === "live" || current.status === "deleted" || Option.isSome(current.error)
       ? current
@@ -464,6 +474,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       ...current,
       status: current.status === "deleted" ? current.status : statusWithoutLiveData(current.data),
     }));
+    yield* endStaleSyncTiming;
   });
   const setStreamError = (message: string) =>
     Ref.set(awaitingCompletion, false).pipe(
@@ -547,6 +558,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   let httpMisses = 0;
   const setDeleted = Effect.fn("EnvironmentThreadState.setDeleted")(function* () {
     yield* Ref.set(awaitingCompletion, false);
+    yield* openTiming.missing;
     const sequence = yield* SubscriptionRef.get(lastSequence);
     yield* SubscriptionRef.update(state, () => {
       snapshotGeneration += 1;
@@ -849,7 +861,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   ) {
     if (item.kind === "synchronized") {
       yield* Ref.set(awaitingCompletion, false);
-      yield* SubscriptionRef.updateSome(state, (current) =>
+      const synchronized = yield* SubscriptionRef.updateSomeAndGet(state, (current) =>
         Option.isSome(current.data) &&
         current.status !== "deleted" &&
         current.status !== "live" &&
@@ -857,6 +869,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           ? Option.some({ ...current, status: "live" as const })
           : Option.none(),
       );
+      if (synchronized.status === "live") yield* openTiming.live(synchronized.data);
       return;
     }
 
@@ -874,6 +887,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           ? { history: historyMetaFromSnapshot({ ...item, projection }) }
           : { resetHistory: true },
       );
+      yield* openTiming.content("socket", projection);
       return;
     }
 
@@ -1517,6 +1531,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 
         const config = yield* Effect.option(session.initialConfig);
         yield* Ref.set(awaitingCompletion, true);
+        yield* openTiming.subscriptionStarted(session);
         yield* markSynchronizing;
         yield* Ref.set(resumingLive, false);
 
@@ -1569,6 +1584,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
                       ? historyMetaFromSnapshot({ ...httpResult.snapshot, ...httpResult.history })
                       : EMPTY_THREAD_HISTORY_META;
                   yield* setThread(httpResult.snapshot.projection, { history });
+                  yield* openTiming.content("http", httpResult.snapshot.projection);
                   yield* remember;
                 }),
               );
