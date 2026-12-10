@@ -89,7 +89,6 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
-  AppWindowIcon,
   PanelLeftIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
