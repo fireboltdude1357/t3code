@@ -38,6 +38,7 @@ import { useScratchProject } from "~/hooks/useScratchProject";
 import { newProjectId } from "~/lib/utils";
 import { useProjects, useThreadShells, waitForProject } from "~/state/entities";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useDefaultEnvironmentId } from "~/state/defaultEnvironment";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { environmentPresentations } from "~/state/presentation";
 import { allReachableShellsLiveAtom, environmentShell } from "~/state/shell";
@@ -114,6 +115,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
   const threads = useThreadShells();
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const defaultEnvironmentId = useDefaultEnvironmentId();
   const handleNewThread = useNewThreadHandler();
   const { scratchEnvironmentId, openScratchProject } = useScratchProject();
   const startProjectClone = useAtomCommand(sourceControlEnvironment.startProjectClone, {
@@ -209,14 +211,22 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
       entry.serverConfig?.newProjectsRoot != null;
     const lastActiveId = lastActiveEnvironmentId();
     const lastActive = environments.find((entry) => entry.environmentId === lastActiveId);
-    // Without thread history or a local server, the only machine that can clone is the clear choice.
+    // A default machine the user picked wins when it can clone. Otherwise clone where they worked
+    // last, or on the only machine that can, which is the clear choice without thread history or
+    // a local server.
     const cloneable = environments.filter(canClone);
+    const defaultEnvironment =
+      defaultEnvironmentId === primaryEnvironmentId
+        ? undefined
+        : environments.find((entry) => entry.environmentId === defaultEnvironmentId);
     const environment =
-      lastActive !== undefined && canClone(lastActive)
-        ? lastActive
-        : cloneable.length === 1
-          ? cloneable[0]
-          : undefined;
+      defaultEnvironment !== undefined && canClone(defaultEnvironment)
+        ? defaultEnvironment
+        : lastActive !== undefined && canClone(lastActive)
+          ? lastActive
+          : cloneable.length === 1
+            ? cloneable[0]
+            : undefined;
     const environmentId = environment?.environmentId ?? null;
     const serverConfig = environment?.serverConfig ?? null;
     const newProjectsRoot = serverConfig?.newProjectsRoot ?? null;
