@@ -39,13 +39,24 @@ export function resolveAgentTools(
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
+  options?: { readonly disableExternalMcpServers?: boolean },
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
+  const disableExternalMcpServers = options?.disableExternalMcpServers === true;
   const fingerprint =
-    servers.length === 0 && disabledSkills.length === 0
+    servers.length === 0 && disabledSkills.length === 0 && !disableExternalMcpServers
       ? ""
-      : JSON.stringify({ servers, disabledSkills });
-  return { servers, disabledSkills, fingerprint };
+      : JSON.stringify({
+          servers,
+          disabledSkills,
+          ...(disableExternalMcpServers ? { disableExternalMcpServers: true } : {}),
+        });
+  return {
+    servers,
+    disabledSkills,
+    ...(disableExternalMcpServers ? { disableExternalMcpServers: true } : {}),
+    fingerprint,
+  };
 }
 
 const byName = (left: { readonly name: string }, right: { readonly name: string }) =>
