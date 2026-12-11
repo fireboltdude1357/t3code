@@ -629,7 +629,12 @@ const createParent = (threadId: ThreadId) =>
     });
   });
 
-const forkSideChat = (commandId: string, sourceThreadId: ThreadId, targetThreadId: ThreadId) =>
+const forkSideChat = (
+  commandId: string,
+  sourceThreadId: ThreadId,
+  targetThreadId: ThreadId,
+  voiceCompanion = false,
+) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     return yield* orchestrator.dispatch({
@@ -639,6 +644,7 @@ const forkSideChat = (commandId: string, sourceThreadId: ThreadId, targetThreadI
       targetThreadId,
       sourcePoint: { type: "latest_stable" },
       sideChat: true,
+      ...(voiceCompanion ? { voiceCompanion: true } : {}),
       createdBy: "user",
       creationSource: "web",
     });
@@ -738,6 +744,48 @@ it.effect("a side chat of an idle parent still starts with the framing note", ()
       handoff!.summaryText.startsWith("You are in a side chat beside the main thread."),
     );
     assert.notInclude(handoff!.summaryText, "Main thread activity");
+  }).pipe(Effect.provide(forkCases[0]!.layer)),
+);
+
+it.effect("a voice companion side chat starts from the parent's digest, not a native fork", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const parentId = ThreadId.make("voice-companion-parent");
+    const voiceId = ThreadId.make("voice-companion-child");
+    const sideChatId = ThreadId.make("voice-companion-plain-side-chat");
+    yield* createParent(parentId);
+    yield* writeParentRun({
+      threadId: parentId,
+      runId: RunId.make("voice-companion-parent-run"),
+      ordinal: 1,
+      status: "completed",
+      text: "VOICE_PARENT_MARKER",
+      stable: true,
+    });
+
+    yield* forkSideChat("voice-companion-plain-fork", parentId, sideChatId);
+    const plain = yield* orchestrator.getThreadProjection(sideChatId);
+    assert.isUndefined(plain.thread.lineage.voiceCompanion);
+    assert.isNotNull(plain.thread.forkedFrom);
+
+    yield* forkSideChat("voice-companion-fork", parentId, voiceId, true);
+    const created = yield* orchestrator.getThreadProjection(voiceId);
+    assert.isTrue(created.thread.lineage.sideChat);
+    assert.isTrue(created.thread.lineage.voiceCompanion);
+    assert.isNull(created.thread.forkedFrom);
+    assert.deepEqual(created.contextTransfers[0]?.sourcePoint, { threadId: parentId });
+
+    yield* askSideChat(voiceId, "voice-companion-first-message", {
+      ...forkCases[0]!.modelSelection,
+      model: "voice-model",
+    });
+    const started = yield* orchestrator.getThreadProjection(voiceId);
+    const [handoff] = started.contextHandoffs;
+    assert.deepEqual(started.contextTransfers[0]?.resolution, {
+      strategy: "portable_context",
+      contextHandoffId: handoff!.id,
+    });
+    assert.include(handoff!.summaryText, "VOICE_PARENT_MARKER");
   }).pipe(Effect.provide(forkCases[0]!.layer)),
 );
 

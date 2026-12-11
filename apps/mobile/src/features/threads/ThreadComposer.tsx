@@ -114,6 +114,7 @@ import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   ComposerDictationButton,
   ComposerDictationError,
+  ComposerVoiceModeAction,
   VoiceWaveform,
 } from "../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
@@ -153,6 +154,8 @@ export interface ThreadComposerProps {
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
+  /** Opens hands-free Voice Mode for this thread; absent where it is unavailable. */
+  readonly onOpenVoiceMode?: () => void;
   readonly serverConfig: T3ServerConfig | null;
   readonly queueCount: number;
   readonly activeThreadBusy: boolean;
@@ -1134,6 +1137,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {compactControl}
                   {modelControl}
                 </Animated.View>
+                {props.onOpenVoiceMode && !dictationCoversDraft ? (
+                  <ComposerVoiceModeAction
+                    size={usesLargeControls ? "large" : "regular"}
+                    onPress={props.onOpenVoiceMode}
+                  />
+                ) : null}
                 <ComposerDictationButton
                   size={usesLargeControls ? "large" : "regular"}
                   state={voiceInput.state}
