@@ -21,6 +21,7 @@ import { isMouseEvent } from "~/lib/domRealm";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { shortcutLabelForCommand } from "~/keybindings";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
+import { textDirection } from "~/textDirection";
 import { ProjectRowActions } from "../ProjectComboboxRow";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -391,7 +392,12 @@ export function SidebarProjectScopeMenu({
                     <FolderIcon className="size-4 shrink-0" />
                   )}
                 </ProjectScopeRowIcon>
-                <span className="min-w-0 truncate text-sm">{label}</span>
+                <span
+                  className="min-w-0 truncate text-sm"
+                  dir={project ? textDirection(label) : undefined}
+                >
+                  {label}
+                </span>
                 {project && showProjectEnvironments ? (
                   <ProjectEnvironmentBadge
                     group={project}

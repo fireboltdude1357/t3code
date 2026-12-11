@@ -282,14 +282,17 @@ export function partitionThreadList<T extends PartitionableThread>(
       : workingShelfEnabled
         ? sortInboxThreadsByReturn(sections.active, input.inboxReturnAt, visibleThreads)
         : sortActiveThreadsByOrderKey(sections.active, undefined, visibleThreads),
+    true,
   );
-  const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(sections.working));
+  const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(sections.working), true);
   const botThreads = sortBotThreads(sections.bots);
-  const snoozedThreads = adjacentGroupMembers(sortSnoozedThreads(sections.snoozed));
+  const snoozedByWake = sortSnoozedThreads(sections.snoozed);
+  const snoozedThreads = adjacentGroupMembers(snoozedByWake, true);
   // Settled stays in settled order: the shelf pages by thread, then gathers each page's groups.
   const settledThreads = (input.sortSettled ?? sortSettledThreads)(sections.settled);
+  // Read before grouping: listing groups first can put a later wake on the first row.
   const nextSnoozeWakeAt =
-    snoozedThreads.find((thread) => thread.snoozedUntil != null)?.snoozedUntil ?? null;
+    snoozedByWake.find((thread) => thread.snoozedUntil != null)?.snoozedUntil ?? null;
 
   return {
     visibleThreads,
@@ -437,7 +440,7 @@ export function searchThreadList<
   threads: readonly T[],
   query: string,
   contentMatchKeys: ReadonlySet<string> = EMPTY_KEYS,
-  // @effect-diagnostics-next-line globalDate:off -- Search recency uses wall-clock time outside an Effect runtime.
+  // oxlint-disable-next-line effecttsgo/global-date -- Search recency uses wall-clock time outside an Effect runtime.
   now = Date.now(),
   searchOptions?: ThreadListSearchOptions<T>,
 ): { readonly titleMatches: T[]; readonly contentMatches: T[] } {
