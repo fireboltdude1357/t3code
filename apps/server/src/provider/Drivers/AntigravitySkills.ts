@@ -285,7 +285,8 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
   ];
   const resolvedConfigSkills = path.resolve(configSkills);
   const profileSkillsConfigPath = path.resolve(input.profileDirectory, "config", "skills.json");
-  const walkedUnfiltered = new Set<string>();
+  const walkedDirectories = new Set<string>();
+  const walkedChildren = new Set<string>();
   const listedDirectories = new Map<string, ReadonlyArray<string> | null>();
   const parsedSkillFiles = new Map<string, ReturnType<typeof parseSkillFrontmatter>>();
   const visitedUnfilteredConfigs = new Set<string>();
@@ -330,13 +331,20 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     pluginName?: string,
   ): Effect.fn.Return<void, AntigravitySkillsProbeError, FileSystem.FileSystem> {
     const resolvedDirectory = path.resolve(directory);
-    const walkKey =
-      mode !== "child" && filter.includeGroups.length === 0 && filter.excludeNames.length === 0
-        ? `${mode === "agent-root" ? "agent-root" : "dir"}\0${pluginName ?? ""}\0${resolvedDirectory}`
-        : undefined;
-    if (walkKey !== undefined) {
-      if (walkedUnfiltered.has(walkKey)) return;
-      walkedUnfiltered.add(walkKey);
+    const isUnfiltered = filter.includeGroups.length === 0 && filter.excludeNames.length === 0;
+    if (mode === "child") {
+      const childKey = `${pluginName ?? ""}\0${resolvedDirectory}`;
+      if (walkedChildren.has(childKey)) return;
+      walkedChildren.add(childKey);
+    } else {
+      const modeGroup = mode === "agent-root" ? "agent-root" : "dir";
+      const unfilteredKey = `${modeGroup}\0${pluginName ?? ""}\0\0${resolvedDirectory}`;
+      const filterKey = isUnfiltered
+        ? ""
+        : `${filter.includeGroups.map((group) => group.join("\u001f")).join("\u001e")}\u001d${filter.excludeNames.join("\u001f")}`;
+      const walkKey = `${modeGroup}\0${pluginName ?? ""}\0${filterKey}\0${resolvedDirectory}`;
+      if (walkedDirectories.has(unfilteredKey) || walkedDirectories.has(walkKey)) return;
+      walkedDirectories.add(walkKey);
     }
     const info = yield* readIfPresent(fileSystem.stat(directory), directory);
     if (info?.type === "File" && mode === "manifest") {
@@ -369,6 +377,14 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
       budget.remainingEntries -= readEntries.length;
       entries = readEntries;
       listedDirectories.set(resolvedDirectory, entries);
+    } else if (entries !== null && mode !== "child" && !isUnfiltered) {
+      if (entries.length > budget.remainingEntries) {
+        return yield* new AntigravitySkillsProbeError({
+          reason: "scan-budget-exhausted",
+          path: directory,
+        });
+      }
+      budget.remainingEntries -= entries.length;
     }
     if (entries === null) return;
 
