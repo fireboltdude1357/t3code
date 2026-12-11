@@ -3,7 +3,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../test/render";
-import { ThreadHoverCardTrigger } from "./ThreadHoverCard";
+import { ThreadHoverCard, ThreadHoverCardTrigger } from "./ThreadHoverCard";
 import { SharedTooltipProvider, SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 function Rows({ className, rowClassName }: { className: string; rowClassName: string }) {
@@ -132,4 +132,15 @@ it("opens above a row with no room beside or below it", async () => {
   await userEvent.hover(third);
   await expect.element(page.getByText("Third details")).toBeVisible();
   await expect.poll(() => box(card("Third")).bottom).toBeLessThanOrEqual(box(third.element()).top);
+});
+
+it("lays a right-to-left thread title out right to left", async () => {
+  const title = "إصلاح صفحة تسجيل الدخول في التطبيق";
+  await using screen = await render(
+    <ThreadHoverCard title={title}>
+      <div>details</div>
+    </ThreadHoverCard>,
+  );
+
+  await expect.element(screen.getByText(title)).toHaveAttribute("dir", "rtl");
 });
