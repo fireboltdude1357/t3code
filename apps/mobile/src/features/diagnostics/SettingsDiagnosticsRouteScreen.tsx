@@ -22,6 +22,8 @@ import {
   connectionTracesAvailable,
 } from "../observability/ConnectionTracesSwitch";
 import { crashReportingAvailable, setCrashReportsEnabled } from "../observability/observe";
+import { posthogAvailable } from "../observability/posthog";
+import { SessionRecordingDiagnosticsSection } from "../observability/SessionRecordingDiagnosticsSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
@@ -109,6 +111,7 @@ export function SettingsDiagnosticsRouteScreen() {
       >
         {crashReportingAvailable ? <CrashReportsSetting /> : null}
         {connectionTracesAvailable ? <ConnectionTracesSetting /> : null}
+        {posthogAvailable ? <SessionRecordingDiagnosticsSection /> : null}
 
         <SettingsSection title={gt`Startup crashes`}>
           {state.status === "loading" ? (

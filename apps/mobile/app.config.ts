@@ -285,6 +285,8 @@ const config: ExpoConfig = {
       // System picture in picture needs background audio to start and survive outside the app.
       UIBackgroundModes: ["audio"],
       ITSAppUsesNonExemptEncryption: false,
+      // Skips PostHog's launch-time push tap hook; the app does not capture push opens.
+      "com.posthog.posthog.CAPTURE_PUSH_NOTIFICATION_OPENED": false,
       // Capture builds disable multitasking because iPadOS otherwise ignores orientation requests.
       ...(process.env.T3_SHOWCASE_CAPTURE_BUILD === "1"
         ? {
@@ -486,6 +488,11 @@ const config: ExpoConfig = {
     clerk: {
       publishableKey: repoEnv.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? null,
       jwtTemplate: repoEnv.EXPO_PUBLIC_CLERK_JWT_TEMPLATE ?? null,
+    },
+    posthog: {
+      apiKey: repoEnv.EXPO_PUBLIC_POSTHOG_KEY ?? null,
+      host: repoEnv.EXPO_PUBLIC_POSTHOG_HOST ?? "https://us.i.posthog.com",
+      projectId: repoEnv.EXPO_PUBLIC_POSTHOG_PROJECT_ID ?? null,
     },
     // Clerk reads these exact names at prebuild. Omit unset values: manifest null becomes truthy {}.
     EXPO_PUBLIC_CLERK_GOOGLE_WEB_CLIENT_ID: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_WEB_CLIENT_ID,
