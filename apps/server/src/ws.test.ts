@@ -1599,7 +1599,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
       ],
     );
     assert.deepEqual(withoutOld?.olderSettled?.counts, [
-      { projectId: ProjectId.make("project"), count: 3 },
+      { projectId: ProjectId.make("project"), count: 3, botCount: 0 },
     ]);
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
