@@ -1,4 +1,21 @@
 {
+  "1fa6ef3e8d285001": "Copiar link da gravação da sessão",
+  "9ad3ba6b7211be13": "Copiar ID da sessão",
+  "353879f27e142e45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " flag ativa"],
+        "other": [["count"], " flags ativas"]
+      }
+    ]
+  ],
+  "2beba78445984239": "Não foi possível recarregar",
+  "f67c7b781fd4841e": "Gravação de sessão",
+  "5b17c7a69ad50e4d": "Nenhuma sessão ativa",
+  "428cc075625a0e50": "Recarregar feature flags",
+  "bab04c56684925d3": "Esta build grava sessões para a equipe do T3 Code, incluindo a tela, os toques e os logs do console. Compartilhe o link ao relatar um bug para que a equipe possa ver o que aconteceu.",
   "20bcb51b72f81d18": "Carregar mesmo assim",
   "ff043b6f11a3c75e": "Este arquivo é grande demais para a prévia.",
   "1cddd78588e82fc5": "Chats",
@@ -10065,6 +10082,7 @@
   "69643c4709fff61e": [["hours"], "h ", ["minutes"], "min ", ["seconds"], "s"],
   "49be54dbb30869ff": [["hours"], "h ", ["seconds"], "s"],
   "a0617ef433010e57": "PR",
+  "c58b93a7d1fc5b54": "Issue",
   "bbb46141e6b2842e": "ID ou link",
   "b6696b946a92478c": [["name"], " (setup, ao concluir)"],
   "28876a1af0f91aaf": [["name"], " (setup)"],
@@ -13283,6 +13301,7 @@
   "e530f384a0d19632": "Cancelar ditado",
   "f03e8cc5b9869a42": "Concluir ditado",
   "27462e1470f4846e": "Preparando a entrada de voz",
+  "af3f008d527296eb": "Parar a entrada de voz",
   "90a904efa41ed1d8": "Abrir configurações do microfone",
   "7b24d6356be51736": "Iniciar ditado",
   "28e0e9951a3121ab": [["status"], ", ditando em ", ["destination"]],

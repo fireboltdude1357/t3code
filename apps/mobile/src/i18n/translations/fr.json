@@ -1,4 +1,21 @@
 {
+  "1fa6ef3e8d285001": "Copier le lien de l’enregistrement de session",
+  "9ad3ba6b7211be13": "Copier l’ID de session",
+  "353879f27e142e45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " flag actif"],
+        "other": [["count"], " flags actifs"]
+      }
+    ]
+  ],
+  "2beba78445984239": "Échec du rechargement",
+  "f67c7b781fd4841e": "Enregistrement de session",
+  "5b17c7a69ad50e4d": "Aucune session active",
+  "428cc075625a0e50": "Recharger les feature flags",
+  "bab04c56684925d3": "Cette version enregistre les sessions pour l’équipe T3 Code, y compris l’écran, les touchers et les journaux de la console. Partagez le lien lorsque vous signalez un bug pour que l’équipe puisse voir ce qui s’est passé.",
   "20bcb51b72f81d18": "Charger quand même",
   "ff043b6f11a3c75e": "Ce fichier est trop volumineux pour être prévisualisé.",
   "1cddd78588e82fc5": "Discussions",
@@ -10116,6 +10133,7 @@
   "69643c4709fff61e": [["hours"], " h ", ["minutes"], " min ", ["seconds"], " s"],
   "49be54dbb30869ff": [["hours"], " h ", ["seconds"], " s"],
   "a0617ef433010e57": "PR",
+  "c58b93a7d1fc5b54": "Ticket",
   "bbb46141e6b2842e": "ID ou lien",
   "b6696b946a92478c": [["name"], " (configuration, à la clôture)"],
   "28876a1af0f91aaf": [["name"], " (configuration)"],
@@ -13336,6 +13354,7 @@
   "e530f384a0d19632": "Annuler la dictée",
   "f03e8cc5b9869a42": "Terminer la dictée",
   "27462e1470f4846e": "Préparation de la saisie vocale",
+  "af3f008d527296eb": "Arrêter la saisie vocale",
   "90a904efa41ed1d8": "Ouvrir les paramètres du microphone",
   "7b24d6356be51736": "Démarrer la dictée",
   "28e0e9951a3121ab": [["status"], ", dictée dans ", ["destination"]],

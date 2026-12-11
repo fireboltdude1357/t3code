@@ -1,4 +1,21 @@
 {
+  "1fa6ef3e8d285001": "Copiar enlace de la grabación de la sesión",
+  "9ad3ba6b7211be13": "Copiar ID de sesión",
+  "353879f27e142e45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " flag activo"],
+        "other": [["count"], " flags activos"]
+      }
+    ]
+  ],
+  "2beba78445984239": "No se pudo recargar",
+  "f67c7b781fd4841e": "Grabación de sesión",
+  "5b17c7a69ad50e4d": "No hay ninguna sesión activa",
+  "428cc075625a0e50": "Recargar feature flags",
+  "bab04c56684925d3": "Esta compilación graba las sesiones para el equipo de T3 Code, incluidas la pantalla, los toques y los registros de la consola. Comparte el enlace cuando informes de un error para que el equipo pueda ver qué pasó.",
   "20bcb51b72f81d18": "Cargar de todos modos",
   "ff043b6f11a3c75e": "Este archivo es demasiado grande para la vista previa.",
   "1cddd78588e82fc5": "Chats",
@@ -10069,6 +10086,7 @@
   "69643c4709fff61e": [["hours"], " h ", ["minutes"], " min ", ["seconds"], " s"],
   "49be54dbb30869ff": [["hours"], " h ", ["seconds"], " s"],
   "a0617ef433010e57": "PR",
+  "c58b93a7d1fc5b54": "Issue",
   "bbb46141e6b2842e": "ID o enlace",
   "b6696b946a92478c": [["name"], " (configuración, al resolver)"],
   "28876a1af0f91aaf": [["name"], " (configuración)"],
@@ -13295,6 +13313,7 @@
   "e530f384a0d19632": "Cancelar dictado",
   "f03e8cc5b9869a42": "Terminar dictado",
   "27462e1470f4846e": "Preparando la entrada de voz",
+  "af3f008d527296eb": "Detener la entrada de voz",
   "90a904efa41ed1d8": "Abrir ajustes del micrófono",
   "7b24d6356be51736": "Iniciar dictado",
   "28e0e9951a3121ab": [["status"], ", dictando en ", ["destination"]],
