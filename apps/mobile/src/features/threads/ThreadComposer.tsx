@@ -114,6 +114,7 @@ import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
   ComposerDictationButton,
   ComposerDictationError,
+  ComposerDictationLevelPill,
   ComposerVoiceModeAction,
   VoiceWaveform,
 } from "../voice-input/ComposerDictationControl";
@@ -473,8 +474,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.interactionLocked === true || queuedEdit?.saving === true || voiceInput.blocksSubmission;
   const voicePresentation = resolveVoiceComposerPresentation(voiceInput.state, 0, messages);
   const isRecordingDictation = voiceInput.state.phase === "recording";
-  // The bars cover the draft until the transcript lands, so stopping never flashes the placeholder.
+  // The bars stand in for an empty draft until the transcript lands, so stopping never flashes the
+  // placeholder. A draft that already had text stays readable, and its level floats above instead.
   const dictationCoversDraft =
+    !voiceInput.draftHadText &&
+    (isRecordingDictation ||
+      voiceInput.state.phase === "transcribing" ||
+      voiceInput.state.phase === "post-processing");
+  const dictationLevelFloats =
+    voiceInput.draftHadText && (isRecordingDictation || voiceInput.state.phase === "transcribing");
+  // Voice Mode stays hidden until a dictation finishes, whether or not the draft had text.
+  const dictationInProgress =
     isRecordingDictation ||
     voiceInput.state.phase === "transcribing" ||
     voiceInput.state.phase === "post-processing";
@@ -823,6 +833,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               onSelect={composerMenu.onSelect}
             />
           </ComposerPopoverAnchor>
+        ) : dictationLevelFloats ? (
+          <ComposerPopoverAnchor passthrough>
+            <ComposerDictationLevelPill audioLevels={voiceInput.audioLevels} />
+          </ComposerPopoverAnchor>
         ) : null}
 
         {selectedProviderStatus?.compatibilityAdvisory?.message &&
@@ -1137,7 +1151,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {compactControl}
                   {modelControl}
                 </Animated.View>
-                {props.onOpenVoiceMode && !dictationCoversDraft ? (
+                {props.onOpenVoiceMode && !dictationInProgress ? (
                   <ComposerVoiceModeAction
                     size={usesLargeControls ? "large" : "regular"}
                     onPress={props.onOpenVoiceMode}
