@@ -1,5 +1,5 @@
 import { part, plural, T, useGT } from "gt-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -7,7 +7,12 @@ import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActi
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { reloadMobileFeatureFlags } from "./featureFlags";
-import { getPostHogSessionId, getPostHogSessionReplayUrl, posthogConfig } from "./posthog";
+import {
+  getPostHogSessionId,
+  getPostHogSessionReplayUrl,
+  isPostHogSessionReplayActive,
+  posthogConfig,
+} from "./posthog";
 
 type FlagReloadState =
   | { readonly status: "idle" | "loading" | "failed" }
@@ -15,14 +20,34 @@ type FlagReloadState =
 
 export function SessionRecordingDiagnosticsSection() {
   const gt = useGT();
-  // Read on mount; the copy action reads the session again in case it rotated.
-  const [sessionId] = useState(getPostHogSessionId);
+  const [sessionId, setSessionId] = useState(getPostHogSessionId);
+  const [replayActive, setReplayActive] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
   const [flags, setFlags] = useState<FlagReloadState>({ status: "idle" });
-  const linksToReplay = posthogConfig?.projectId != null;
+  const linksToReplay = posthogConfig?.projectId != null && replayActive === true;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- queries the native PostHog session replay recorder state on mount
+  useEffect(() => {
+    let active = true;
+    void isPostHogSessionReplayActive()
+      .then((recording) => {
+        if (!active) return;
+        setReplayActive(recording);
+        setSessionId(getPostHogSessionId());
+      })
+      .catch(() => {
+        if (active) setReplayActive(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const copySession = async () => {
-    const value = getPostHogSessionReplayUrl() ?? getPostHogSessionId();
+    const currentSessionId = getPostHogSessionId();
+    if (currentSessionId !== sessionId) setSessionId(currentSessionId);
+    const value =
+      replayActive === true ? (getPostHogSessionReplayUrl() ?? currentSessionId) : currentSessionId;
     if (!value) return;
     const ok = await tryCopyTextWithHaptic(value, { target: "session recording" });
     if (ok) setCopied(true);

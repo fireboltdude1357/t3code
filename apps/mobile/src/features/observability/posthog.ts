@@ -1,6 +1,8 @@
 import Constants from "expo-constants";
 
+import { setAccountIdentityObserver } from "../../lib/accountIdentityObserver";
 import { setErrorReporter } from "../../lib/errorReporter";
+import { crashReportsUserEnabled } from "./diagnosticsSetting";
 import {
   buildPostHogSessionReplayUrl,
   extractNavigationScreenName,
@@ -31,7 +33,6 @@ export const posthogClient =
           captureLog: true,
           captureNetworkTelemetry: false,
           throttleDelayMs: 500,
-          sampleRate: 1,
         },
         captureAppLifecycleEvents: true,
         preloadFeatureFlags: true,
@@ -40,6 +41,7 @@ export const posthogClient =
         // Its rejection tracker would replace Observe's and LogBox's; observe.ts forwards instead.
         errorTracking: { autocapture: { uncaughtExceptions: true, unhandledRejections: false } },
         before_send: (event) => {
+          if (event.event === "$exception" && !crashReportsUserEnabled()) return null;
           // Opened links carry pairing and sign-in tokens.
           const { url: _url, ...properties } = event.properties ?? {};
           return {
@@ -57,6 +59,12 @@ export const posthogAvailable = posthogClient !== null;
 
 let lastScreenName: string | null = null;
 let identifiedAccountId: string | null = null;
+const resetListeners = new Set<() => void>();
+
+export function onPostHogReset(listener: () => void): () => void {
+  resetListeners.add(listener);
+  return () => resetListeners.delete(listener);
+}
 
 export function getPostHogSessionId(): string | null {
   return posthogClient?.getSessionId() || null;
@@ -83,6 +91,7 @@ export function capturePostHogException(
   error: unknown,
   additionalProperties?: Readonly<Record<string, string>>,
 ): void {
+  if (!crashReportsUserEnabled()) return;
   posthogClient?.captureException(error, additionalProperties);
 }
 
@@ -93,13 +102,22 @@ export function identifyPostHogAccount(accountId: string): void {
 }
 
 export function resetPostHogAccount(): void {
-  if (!posthogClient || identifiedAccountId === null) return;
+  if (!posthogClient) return;
+  const hasPersistedIdentity = posthogClient.getDistinctId() !== posthogClient.getAnonymousId();
+  if (identifiedAccountId === null && !hasPersistedIdentity) return;
   identifiedAccountId = null;
   posthogClient.reset();
+  for (const listener of resetListeners) listener();
 }
 
 export async function flushPostHog(): Promise<void> {
   await posthogClient?.flush();
 }
 
-if (posthogClient) setErrorReporter(capturePostHogException);
+if (posthogClient) {
+  setErrorReporter(capturePostHogException);
+  setAccountIdentityObserver({
+    onActivate: identifyPostHogAccount,
+    onDeactivate: resetPostHogAccount,
+  });
+}

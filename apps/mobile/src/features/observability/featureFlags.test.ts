@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 type Flags = Record<string, { readonly value: boolean | string; readonly payload?: unknown }>;
 
 const fake = vi.hoisted(() => {
-  const state: { flags: Flags; onLoad: (() => void) | null } = { flags: {}, onLoad: null };
+  const state: { flags: Flags; onLoad: (() => void) | null; onReset: (() => void) | null } = {
+    flags: {},
+    onLoad: null,
+    onReset: null,
+  };
   const client = {
     getFeatureFlag: (key: string) => state.flags[key]?.value,
     isFeatureEnabled: (key: string, options: { defaultValue: boolean }) =>
@@ -22,10 +26,18 @@ const fake = vi.hoisted(() => {
     state.flags = flags;
     state.onLoad?.();
   };
-  return { client, load };
+  const reset = () => {
+    state.flags = {};
+    state.onReset?.();
+  };
+  const onPostHogReset = (callback: () => void) => {
+    state.onReset = callback;
+    return () => {};
+  };
+  return { client, load, reset, onPostHogReset };
 });
 
-vi.mock("./posthog", () => ({ posthogClient: fake.client }));
+vi.mock("./posthog", () => ({ posthogClient: fake.client, onPostHogReset: fake.onPostHogReset }));
 
 const FeatureFlags = await import("./featureFlags");
 
@@ -51,13 +63,17 @@ describe("with PostHog configured", () => {
 
     fake.load({ on: { value: true, payload: { limit: 4 } } });
     expect(FeatureFlags.getMobileFeatureFlagPayload("on")).toEqual({ limit: 4 });
+
+    fake.reset();
+    expect(FeatureFlags.getMobileFeatureFlagPayload("on")).toBeUndefined();
+    expect(FeatureFlags.getActiveMobileFeatureFlags()).toEqual([]);
   });
 });
 
 describe("without PostHog", () => {
   it("returns defaults and skips reloads", async () => {
     vi.resetModules();
-    vi.doMock("./posthog", () => ({ posthogClient: null }));
+    vi.doMock("./posthog", () => ({ posthogClient: null, onPostHogReset: () => () => {} }));
     const Unconfigured = await import("./featureFlags");
     expect(Unconfigured.getMobileFeatureFlag("mobile_session_replay")).toBe(true);
     expect(Unconfigured.isMobileFeatureFlagEnabled("anything", true)).toBe(true);
