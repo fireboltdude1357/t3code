@@ -32,3 +32,4 @@ desktop-network-at-boot  patch/desktop-network-at-boot
 clear-graphite-dawn-cache  patch/clear-graphite-dawn-cache  pingdotgg/t3code#51629
 mobile-thread-voice-mode  patch/mobile-thread-voice-mode
 mobile-posthog  patch/mobile-posthog
+antigravity-user-skills-manifest  patch/antigravity-user-skills-manifest
