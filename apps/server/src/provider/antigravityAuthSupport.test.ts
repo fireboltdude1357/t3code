@@ -536,8 +536,39 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         yield* prepare;
         expect(yield* fs.readFileString(profileSkillsJson)).toBe("profile's own skills");
 
-        const otherSkillsJson = path.join(temporaryDirectory, "other-skills.json");
+        // A valid profile-owned JSON manifest keeps its own entries while registering global skills,
+        // and legacy config/skills is only removed once registration succeeds.
+        const userConfigSkills = path.join(userGemini, "config", "skills");
+        const legacyConfigSkillsLink = path.join(profileDirectory, "config", "skills");
+        yield* fs.makeDirectory(path.join(userConfigSkills, "review"), { recursive: true });
+        yield* fs.symlink(userConfigSkills, legacyConfigSkillsLink);
+        yield* prepare;
+        expect(yield* fs.readFileString(profileSkillsJson)).toBe("profile's own skills");
+        expect(yield* fs.readLink(legacyConfigSkillsLink)).toBe(userConfigSkills);
+
+        yield* fs.writeFileString(
+          profileSkillsJson,
+          JSON.stringify({ entries: [{ path: "/tmp/profile-only" }] }),
+        );
+        yield* prepare;
+        expect(yield* isLink(legacyConfigSkillsLink)).toBe(false);
+        expect(decodeJson(yield* fs.readFileString(profileSkillsJson))).toEqual({
+          entries: [{ path: "/tmp/profile-only" }, { path: userConfigSkills }],
+          inherits: [{ path: userSkillsJson }],
+        });
+
+        // A lost .t3-rule-copies.json record self-heals when skills.json still matches the generated manifest.
         yield* fs.remove(profileSkillsJson);
+        yield* prepare;
+        yield* fs.writeFileString(path.join(profileDirectory, ".t3-rule-copies.json"), "{}");
+        yield* prepare;
+        yield* fs.remove(userSkillsJson);
+        yield* fs.remove(userConfigSkills, { recursive: true });
+        yield* prepare;
+        expect(yield* fs.exists(profileSkillsJson)).toBe(false);
+
+        const otherSkillsJson = path.join(temporaryDirectory, "other-skills.json");
+        yield* fs.writeFileString(userSkillsJson, userSkills);
         yield* fs.symlink(otherSkillsJson, profileSkillsJson);
         yield* prepare;
         expect(yield* fs.readLink(profileSkillsJson)).toBe(otherSkillsJson);

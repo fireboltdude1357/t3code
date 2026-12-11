@@ -278,12 +278,14 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     path.join(input.userHome, ".gemini"),
   );
   const roots = [
-    { directory: configSkills, scope: "user" },
     { directory: path.resolve(input.cwd, ".gemini", "skills"), scope: "project" },
     { directory: cliSkills, scope: "user" },
     { directory: path.resolve(input.cwd, ".agents", "skills"), scope: "project", agentRoot: true },
     { directory: path.resolve(input.cwd, ".agent", "skills"), scope: "project", agentRoot: true },
   ];
+  const resolvedConfigSkills = path.resolve(configSkills);
+  const scannedDirectories = new Set<string>();
+  let configSkillsScannedByManifest = false;
   const budget: ScanBudget = {
     remainingBytes: MAX_SCAN_BYTES,
     remainingEntries: MAX_SCAN_ENTRIES,
@@ -317,6 +319,17 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     filter: SkillEntryFilter = EMPTY_SKILL_FILTER,
     pluginName?: string,
   ): Effect.fn.Return<void, AntigravitySkillsProbeError, FileSystem.FileSystem> {
+    const dedupeKey =
+      (mode === "directory" || mode === "manifest") &&
+      pluginName === undefined &&
+      filter.includeGroups.length === 0 &&
+      filter.excludeNames.length === 0
+        ? path.resolve(directory)
+        : undefined;
+    if (dedupeKey !== undefined) {
+      if (scannedDirectories.has(dedupeKey)) return;
+      scannedDirectories.add(dedupeKey);
+    }
     const info = yield* readIfPresent(fileSystem.stat(directory), directory);
     if (info?.type === "File" && mode === "manifest") {
       if (budget.remainingEntries === 0) {
@@ -417,6 +430,9 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     }
     for (const entry of parsed.value.entries ?? []) {
       const entryDirectory = resolveSkillsConfigPath(path, entry.path, baseDir);
+      if (scope === "user" && path.resolve(entryDirectory) === resolvedConfigSkills) {
+        configSkillsScannedByManifest = true;
+      }
       yield* scanDirectory(entryDirectory, scope, "manifest", narrowSkillFilter(filter, entry));
     }
   });
@@ -456,6 +472,11 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
       new Set(),
       0,
     );
+  }
+
+  // Fallback for profiles before their first launch writes config/skills.json.
+  if (!configSkillsScannedByManifest) {
+    yield* scanDirectory(configSkills, "user", "directory");
   }
 
   /** The skill paths a plugin's manifest adds to its skills/ folder, or undefined when agy skips the plugin. */

@@ -340,4 +340,58 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
         ]);
       }),
   );
+
+  it.effect(
+    "gives project skills priority over user config skills and scans config skills once when listed in profile skills.json",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const input = yield* makeWorkspace();
+        const userConfigSkills = path.join(input.userHome, ".gemini", "config", "skills");
+        const projectSkillPath = yield* writeSkill(
+          path.join(input.cwd, ".gemini", "skills", "review"),
+          "---\nname: review\ndescription: Project review.\n---\n",
+        );
+        yield* writeSkill(
+          path.join(userConfigSkills, "review"),
+          "---\nname: review\ndescription: User review.\n---\n",
+        );
+        const globalOnlyPath = yield* writeSkill(
+          path.join(userConfigSkills, "global-only"),
+          "---\nname: global-only\ndescription: User only.\n---\n",
+        );
+        // Oversized placeholder entries that fit once within MAX_SCAN_ENTRIES (10,000)
+        // but would exhaust the budget if userConfigSkills were scanned twice.
+        const fillerDir = path.join(userConfigSkills, "global-only");
+        yield* Effect.forEach(
+          Array.from({ length: 5_200 }, (_, index) => index),
+          (index) => fileSystem.writeFileString(path.join(fillerDir, `f-${index}`), ""),
+          { concurrency: 64 },
+        );
+        const profileConfigDir = path.join(input.profileDirectory, "config");
+        yield* fileSystem.makeDirectory(profileConfigDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(profileConfigDir, "skills.json"),
+          JSON.stringify({ entries: [{ path: userConfigSkills }] }),
+        );
+
+        assert.deepEqual(yield* discoverAntigravitySkills(input), [
+          {
+            name: "global-only",
+            description: "User only.",
+            path: globalOnlyPath,
+            scope: "user",
+            enabled: true,
+          },
+          {
+            name: "review",
+            description: "Project review.",
+            path: projectSkillPath,
+            scope: "project",
+            enabled: true,
+          },
+        ]);
+      }),
+  );
 });
