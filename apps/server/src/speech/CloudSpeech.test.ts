@@ -281,3 +281,71 @@ it.effect("uploads to OpenRouter only for a listed exact model, as zero-retentio
     expect(wav.readInt16LE(46)).toBe(16384);
   }),
 );
+
+it.effect.each(["xai", "elevenlabs"] as const)(
+  "reuses %s's voice catalog until it fails or the key changes",
+  (provider) =>
+    Effect.gen(function* () {
+      let available = false;
+      let vaultSecret: string | undefined = "vault-first";
+      let cachedVault: string | undefined;
+      const upstream = vi.fn<typeof fetch>(async (input) => {
+        if (!available) return new Response("busy", { status: 503 });
+        const path = new URL(String(input)).pathname;
+        if (path === "/v1/models")
+          return Response.json([{ model_id: "eleven_v4", name: "Eleven v4" }]);
+        return Response.json({ voices: [{ voice_id: "voice", name: "Voice" }] });
+      });
+      const service = yield* CloudSpeech.CloudSpeech.pipe(
+        Effect.provide(
+          CloudSpeech.layer.pipe(
+            Layer.provide(NodeServices.layer),
+            Layer.provide(FetchHttpClient.layer),
+            Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+            Layer.provide(
+              Layer.mock(SecretResolver.SecretResolver)({
+                read: () => Effect.sync(() => [(cachedVault ??= vaultSecret)]),
+                label: () => Effect.succeed("Work"),
+                invalidate: () =>
+                  Effect.sync(() => {
+                    cachedVault = undefined;
+                  }),
+              }),
+            ),
+          ),
+        ),
+      );
+      const catalog = service
+        .synthesisModels(provider)
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+      const keysSent = () => new Set(upstream.mock.calls.map(([, init]) => sentKey(init)));
+      yield* service.setKey(provider, Redacted.make("first"));
+
+      expect((yield* catalog).error).toBeDefined();
+      available = true;
+      expect((yield* catalog).models).not.toHaveLength(0);
+      const fetches = upstream.mock.calls.length;
+      yield* catalog;
+      expect(upstream).toHaveBeenCalledTimes(fetches);
+
+      yield* service.setKey(provider, Redacted.make("second"));
+      yield* catalog;
+      expect(upstream.mock.calls.length).toBeGreaterThan(fetches);
+      expect(keysSent()).toEqual(new Set(["first", "second"]));
+
+      // Rotating a vault-backed secret at the same reference must invalidate the cached catalog.
+      const reference = {
+        provider: SecretProviderId.make("work"),
+        reference: "op://Work/Voice/key",
+      };
+      yield* service.setKey(provider, reference);
+      yield* catalog;
+      const beforeRotate = upstream.mock.calls.length;
+      yield* catalog;
+      expect(upstream).toHaveBeenCalledTimes(beforeRotate);
+      vaultSecret = "vault-second";
+      yield* catalog;
+      expect(upstream.mock.calls.length).toBeGreaterThan(beforeRotate);
+      expect(keysSent()).toEqual(new Set(["first", "second", "vault-first", "vault-second"]));
+    }),
+);

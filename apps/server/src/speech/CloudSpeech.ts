@@ -384,16 +384,25 @@ export const layer = Layer.effect(
       (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
     );
     const loadSynthesisModels = Effect.fn("CloudSpeech.synthesisModels")(
-      function* (provider: CloudSpeechSynthesisProvider) {
+      function* (input: {
+        readonly provider: CloudSpeechSynthesisProvider;
+        readonly preResolvedKey?: string;
+      }) {
+        const { provider, preResolvedKey } = input;
         if (provider === "xai" || provider === "elevenlabs") {
-          const source = (yield* credentials)[provider];
-          const key = yield* resolveKey(
-            source,
-            (reason, cause) => new SpeechSynthesisError({ provider, reason, cause }),
-          );
-          const current = (yield* credentials)[provider];
-          if (!source || !current || !sameCredential(source, current))
-            return yield* new SpeechSynthesisError({ provider, reason: "key-changed" });
+          let key: string;
+          if (preResolvedKey !== undefined) {
+            key = preResolvedKey;
+          } else {
+            const source = (yield* credentials)[provider];
+            key = yield* resolveKey(
+              source,
+              (reason, cause) => new SpeechSynthesisError({ provider, reason, cause }),
+            );
+            const current = (yield* credentials)[provider];
+            if (!source || !current || !sameCredential(source, current))
+              return yield* new SpeechSynthesisError({ provider, reason: "key-changed" });
+          }
           const unavailable = (cause?: unknown) =>
             isSynthesisError(cause)
               ? cause
@@ -475,20 +484,54 @@ export const layer = Layer.effect(
           })),
         };
       },
-      (effect, provider) =>
+      (effect, input) =>
         effect.pipe(
           Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(1024 * 1024)),
           Effect.timeoutOrElse({
             duration: "10 seconds",
             orElse: () =>
-              Effect.fail(new SpeechSynthesisError({ provider, reason: "unavailable" })),
+              Effect.fail(
+                new SpeechSynthesisError({ provider: input.provider, reason: "unavailable" }),
+              ),
           }),
         ),
     );
     const openRouterSpeechModels = yield* Effect.cachedWithTTL(
-      loadSynthesisModels("openrouter"),
+      loadSynthesisModels({ provider: "openrouter" }),
       (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
     );
+    // Voices belong to the account, so a catalog made with another key (including a rotated vault
+    // secret at the same reference) is fetched again.
+    const accountSpeechModels = Effect.fn("CloudSpeech.accountSpeechModels")(function* (
+      provider: "xai" | "elevenlabs",
+    ) {
+      const resolveCurrentKey = () =>
+        credentials.pipe(
+          Effect.flatMap((all) =>
+            resolveKey(
+              all[provider],
+              (reason, cause) => new SpeechSynthesisError({ provider, reason, cause }),
+            ),
+          ),
+        );
+      const [cached, invalidate] = yield* Effect.cachedInvalidateWithTTL(
+        Effect.gen(function* () {
+          const key = yield* resolveCurrentKey();
+          const catalog = yield* loadSynthesisModels({ provider, preResolvedKey: key });
+          return [key, catalog] as const;
+        }),
+        (exit) => (Exit.isSuccess(exit) ? "10 minutes" : 0),
+      );
+      return Effect.gen(function* () {
+        const currentKey = yield* resolveCurrentKey().pipe(Effect.tapError(() => invalidate));
+        const [cachedKey, catalog] = yield* cached;
+        if (cachedKey === currentKey) return catalog;
+        yield* invalidate;
+        return (yield* cached)[1];
+      });
+    });
+    const xaiSpeechModels = yield* accountSpeechModels("xai");
+    const elevenLabsSpeechModels = yield* accountSpeechModels("elevenlabs");
     const synthesisBackends = {
       xai: {
         catalog: {
@@ -498,7 +541,7 @@ export const layer = Layer.effect(
           supportsVoiceSelection: true,
           speedAppliedByProvider: true,
         },
-        models: loadSynthesisModels("xai"),
+        models: xaiSpeechModels,
         request: (input) =>
           Effect.succeed(
             HttpClientRequest.post("https://api.x.ai/v1/tts").pipe(
@@ -567,7 +610,7 @@ export const layer = Layer.effect(
           speedAppliedByProvider: false,
           wordTimings: "provider",
         },
-        models: loadSynthesisModels("elevenlabs"),
+        models: elevenLabsSpeechModels,
         request: (input) =>
           Effect.succeed(
             HttpClientRequest.post(
