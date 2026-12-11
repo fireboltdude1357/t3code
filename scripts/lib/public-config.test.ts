@@ -51,6 +51,30 @@ describe("loadRepoEnv", () => {
       VITE_T3CODE_RELAY_URL: "https://ci.example.test",
     });
   });
+
+  it("mirrors the mobile PostHog settings to the Expo public names", () => {
+    const repoRoot = makeTemporaryDirectory();
+    NodeFS.writeFileSync(
+      NodePath.join(repoRoot, ".env.local"),
+      "T3CODE_MOBILE_POSTHOG_KEY=phc_local\nEXPO_PUBLIC_POSTHOG_PROJECT_ID=12345\n",
+    );
+
+    const env = loadRepoEnv({
+      baseEnv: { T3CODE_MOBILE_POSTHOG_HOST: "https://eu.i.posthog.com" },
+      repoRoot,
+    });
+    expect(env).toMatchObject({
+      T3CODE_MOBILE_POSTHOG_KEY: "phc_local",
+      EXPO_PUBLIC_POSTHOG_KEY: "phc_local",
+      T3CODE_MOBILE_POSTHOG_HOST: "https://eu.i.posthog.com",
+      EXPO_PUBLIC_POSTHOG_HOST: "https://eu.i.posthog.com",
+      T3CODE_MOBILE_POSTHOG_PROJECT_ID: "12345",
+      EXPO_PUBLIC_POSTHOG_PROJECT_ID: "12345",
+    });
+    expect(loadRepoEnv({ baseEnv: {}, repoRoot: makeTemporaryDirectory() })).not.toHaveProperty(
+      "EXPO_PUBLIC_POSTHOG_KEY",
+    );
+  });
 });
 
 function makeTemporaryDirectory() {
