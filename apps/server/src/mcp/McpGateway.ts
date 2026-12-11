@@ -203,6 +203,7 @@ const make = Effect.gen(function* () {
     return agentTools(
       servers,
       input.tools.disabledSkills,
+      input.tools.disabledAgentMcpServers,
       input.tools.disableExternalMcpServers === true
         ? { disableExternalMcpServers: true }
         : undefined,

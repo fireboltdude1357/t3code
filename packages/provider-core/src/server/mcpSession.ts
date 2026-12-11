@@ -39,11 +39,12 @@ export interface McpProviderSessionTools {
   readonly servers: ReadonlyArray<ResolvedMcpServer>;
   /** Skill names hidden from the agent, sorted. */
   readonly disabledSkills: ReadonlyArray<string>;
-  /** True when the provider should also disable MCP servers from its own user/project config. */
+  /** Servers of the agent's own config the session skips, sorted; absent means none. */
+  readonly disabledAgentMcpServers?: ReadonlyArray<string>;
+  /** True when the provider should disable every server from its own user/project config. */
   readonly disableExternalMcpServers?: boolean;
   /**
-   * Changes whenever `servers`, `disabledSkills`, or `disableExternalMcpServers` do, without
-   * exposing a secret. Adapters compare it to decide when a live process is stale.
+   * Changes whenever any field above does, without exposing a secret. Adapters compare it to decide when a live process is stale.
    */
   readonly fingerprint: string;
 }
