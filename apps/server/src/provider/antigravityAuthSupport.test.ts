@@ -541,8 +541,7 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         yield* prepare;
         expect(yield* fs.readFileString(profileSkillsJson)).toBe("profile's own skills");
 
-        // A valid profile-owned JSON manifest keeps its own entries while registering global skills,
-        // and legacy config/skills is only removed once registration succeeds.
+        // Malformed JSON and non-array entries leave the file and legacy link untouched.
         const userConfigSkills = path.join(userGemini, "config", "skills");
         const legacyConfigSkillsLink = path.join(profileDirectory, "config", "skills");
         yield* fs.makeDirectory(path.join(userConfigSkills, "review"), { recursive: true });
@@ -551,6 +550,29 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         expect(yield* fs.readFileString(profileSkillsJson)).toBe("profile's own skills");
         expect(yield* fs.readLink(legacyConfigSkillsLink)).toBe(userConfigSkills);
 
+        yield* fs.writeFileString(profileSkillsJson, '{"entries":"oops"}');
+        yield* prepare;
+        expect(yield* fs.readFileString(profileSkillsJson)).toBe('{"entries":"oops"}');
+        expect(yield* fs.readLink(legacyConfigSkillsLink)).toBe(userConfigSkills);
+
+        // An unreadable profile-owned skills.json is never overwritten as missing.
+        if (
+          (yield* HostProcess.Platform) !== "win32" &&
+          (process.getuid === undefined || process.getuid() !== 0)
+        ) {
+          yield* fs.writeFileString(profileSkillsJson, '{"entries":[{"path":"/tmp/locked"}]}');
+          yield* fs.chmod(profileSkillsJson, 0o000);
+          yield* prepare.pipe(
+            Effect.ensuring(fs.chmod(profileSkillsJson, 0o600).pipe(Effect.ignore)),
+          );
+          expect(yield* fs.readFileString(profileSkillsJson)).toBe(
+            '{"entries":[{"path":"/tmp/locked"}]}',
+          );
+          expect(yield* fs.readLink(legacyConfigSkillsLink)).toBe(userConfigSkills);
+        }
+
+        // A valid profile-owned JSON manifest keeps its own entries while registering global skills,
+        // and legacy config/skills is only removed once registration succeeds.
         yield* fs.writeFileString(
           profileSkillsJson,
           JSON.stringify({ entries: [{ path: "/tmp/profile-only" }] }),
@@ -634,6 +656,29 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       yield* fs.makeDirectory(userConfigSkills);
       yield* prepare;
       expect(yield* fs.readFileString(profileSkillsJson)).toBe("profile's own skills");
+
+      // Upgrading from an earlier Windows copy recorded in .t3-rule-copies.json generates the manifest.
+      const legacyCopy = '{"entries":[]}';
+      yield* fs.writeFileString(userSkillsJson, legacyCopy);
+      yield* fs.writeFileString(profileSkillsJson, legacyCopy);
+      yield* fs.writeFileString(
+        path.join(profileDirectory, ".t3-rule-copies.json"),
+        JSON.stringify({ "config/skills.json": legacyCopy }),
+      );
+      yield* prepare;
+      expect(decodeJson(yield* fs.readFileString(profileSkillsJson))).toEqual({
+        inherits: [{ path: userSkillsJson }],
+        entries: [{ path: userConfigSkills }],
+      });
+
+      // On Windows, a profile-owned entry matching userConfigSkills in different case is recognized.
+      const lowercasedFiltered = JSON.stringify({
+        entries: [{ path: userConfigSkills.toLowerCase(), exclude: ["draft"] }],
+        inherits: [{ path: userSkillsJson.toUpperCase() }],
+      });
+      yield* fs.writeFileString(profileSkillsJson, lowercasedFiltered);
+      yield* prepare;
+      expect(yield* fs.readFileString(profileSkillsJson)).toBe(lowercasedFiltered);
     }),
   );
 

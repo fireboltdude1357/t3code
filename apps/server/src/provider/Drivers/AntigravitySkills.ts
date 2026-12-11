@@ -1,4 +1,5 @@
 import type { ServerProviderSkill } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -273,9 +274,14 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
 > {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const pathKey = (filePath: string) => {
+    const resolved = path.resolve(filePath);
+    return platform === "win32" ? resolved.toLowerCase() : resolved;
+  };
   const [configSkills, cliSkills] = antigravityUserSkillDirectories(
     path,
-    path.join(input.userHome, ".gemini"),
+    path.resolve(input.userHome, ".gemini"),
   );
   const roots = [
     { directory: path.resolve(input.cwd, ".gemini", "skills"), scope: "project" },
@@ -283,13 +289,15 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     { directory: path.resolve(input.cwd, ".agents", "skills"), scope: "project", agentRoot: true },
     { directory: path.resolve(input.cwd, ".agent", "skills"), scope: "project", agentRoot: true },
   ];
-  const resolvedConfigSkills = path.resolve(configSkills);
-  const profileSkillsConfigPath = path.resolve(input.profileDirectory, "config", "skills.json");
+  const configSkillsKey = pathKey(configSkills);
+  const profileSkillsConfigKey = pathKey(
+    path.join(input.profileDirectory, "config", "skills.json"),
+  );
   const walkedDirectories = new Set<string>();
   const walkedChildren = new Set<string>();
   const listedDirectories = new Map<string, ReadonlyArray<string> | null>();
   const parsedSkillFiles = new Map<string, ReturnType<typeof parseSkillFrontmatter>>();
-  const visitedUnfilteredConfigs = new Set<string>();
+  const visitedUnfilteredConfigs = new Map<string, number>();
   let profileRegisteredConfigSkills = false;
   const budget: ScanBudget = {
     remainingBytes: MAX_SCAN_BYTES,
@@ -304,14 +312,14 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
   ) {
     const fileName = path.basename(skillPath);
     if (fileName.toLowerCase() !== "skill.md" || !fileName.endsWith(".md")) return;
-    const resolvedSkillPath = path.resolve(skillPath);
+    const resolvedSkillKey = pathKey(skillPath);
     let skill: ReturnType<typeof parseSkillFrontmatter>;
-    if (parsedSkillFiles.has(resolvedSkillPath)) {
-      skill = parsedSkillFiles.get(resolvedSkillPath);
+    if (parsedSkillFiles.has(resolvedSkillKey)) {
+      skill = parsedSkillFiles.get(resolvedSkillKey);
     } else {
       const contents = yield* readSkillFrontmatter(skillPath, budget);
       skill = contents === undefined ? undefined : parseSkillFrontmatter(contents, fileName);
-      parsedSkillFiles.set(resolvedSkillPath, skill);
+      parsedSkillFiles.set(resolvedSkillKey, skill);
     }
     if (!skill || skillsByName.has(skill.name)) return;
     skillsByName.set(skill.name, {
@@ -330,19 +338,19 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     filter: SkillEntryFilter = EMPTY_SKILL_FILTER,
     pluginName?: string,
   ): Effect.fn.Return<void, AntigravitySkillsProbeError, FileSystem.FileSystem> {
-    const resolvedDirectory = path.resolve(directory);
+    const resolvedDirectoryKey = pathKey(directory);
     const isUnfiltered = filter.includeGroups.length === 0 && filter.excludeNames.length === 0;
     if (mode === "child") {
-      const childKey = `${pluginName ?? ""}\0${resolvedDirectory}`;
+      const childKey = `${pluginName ?? ""}\0${resolvedDirectoryKey}`;
       if (walkedChildren.has(childKey)) return;
       walkedChildren.add(childKey);
     } else {
       const modeGroup = mode === "agent-root" ? "agent-root" : "dir";
-      const unfilteredKey = `${modeGroup}\0${pluginName ?? ""}\0\0${resolvedDirectory}`;
+      const unfilteredKey = `${modeGroup}\0${pluginName ?? ""}\0\0${resolvedDirectoryKey}`;
       const filterKey = isUnfiltered
         ? ""
         : `${filter.includeGroups.map((group) => group.join("\u001f")).join("\u001e")}\u001d${filter.excludeNames.join("\u001f")}`;
-      const walkKey = `${modeGroup}\0${pluginName ?? ""}\0${filterKey}\0${resolvedDirectory}`;
+      const walkKey = `${modeGroup}\0${pluginName ?? ""}\0${filterKey}\0${resolvedDirectoryKey}`;
       if (walkedDirectories.has(unfilteredKey) || walkedDirectories.has(walkKey)) return;
       walkedDirectories.add(walkKey);
     }
@@ -361,11 +369,11 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
       return;
     }
     if (info?.type !== "Directory") return;
-    let entries = listedDirectories.get(resolvedDirectory);
+    let entries = listedDirectories.get(resolvedDirectoryKey);
     if (entries === undefined) {
       const readEntries = yield* readIfPresent(fileSystem.readDirectory(directory), directory);
       if (readEntries === undefined) {
-        listedDirectories.set(resolvedDirectory, null);
+        listedDirectories.set(resolvedDirectoryKey, null);
         return;
       }
       if (readEntries.length > budget.remainingEntries) {
@@ -376,8 +384,8 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
       }
       budget.remainingEntries -= readEntries.length;
       entries = readEntries;
-      listedDirectories.set(resolvedDirectory, entries);
-    } else if (entries !== null && mode !== "child" && !isUnfiltered) {
+      listedDirectories.set(resolvedDirectoryKey, entries);
+    } else if (entries !== null && mode !== "child") {
       if (entries.length > budget.remainingEntries) {
         return yield* new AntigravitySkillsProbeError({
           reason: "scan-budget-exhausted",
@@ -426,11 +434,13 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
   ): Effect.fn.Return<void, AntigravitySkillsProbeError, FileSystem.FileSystem> {
     if (depth > MAX_INHERIT_DEPTH) return;
     const resolvedConfigPath = path.resolve(configPath);
+    const resolvedConfigKey = pathKey(resolvedConfigPath);
     const isUnfiltered = filter.includeGroups.length === 0 && filter.excludeNames.length === 0;
-    const visitKey = `${resolvedConfigPath}\0${path.resolve(baseDir)}`;
+    const visitKey = `${resolvedConfigKey}\0${pathKey(baseDir)}`;
+    const previousDepth = isUnfiltered ? visitedUnfilteredConfigs.get(visitKey) : undefined;
     if (
-      visitedConfigs.has(resolvedConfigPath) ||
-      (isUnfiltered && visitedUnfilteredConfigs.has(visitKey))
+      visitedConfigs.has(resolvedConfigKey) ||
+      (previousDepth !== undefined && previousDepth <= depth)
     ) {
       return;
     }
@@ -452,12 +462,12 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     );
     if (raw === undefined) return;
     budget.remainingBytes -= Buffer.byteLength(raw, "utf8");
-    if (isUnfiltered) visitedUnfilteredConfigs.add(visitKey);
+    if (isUnfiltered) visitedUnfilteredConfigs.set(visitKey, depth);
     const parsed = decodeSkillsConfig(raw);
     if (parsed._tag === "None") return;
 
     const nextVisited = new Set(visitedConfigs);
-    nextVisited.add(resolvedConfigPath);
+    nextVisited.add(resolvedConfigKey);
     for (const inherited of parsed.value.inherits ?? []) {
       const inheritedPath = resolveSkillsConfigPath(path, inherited.path, baseDir);
       yield* scanSkillsConfig(
@@ -472,8 +482,8 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     for (const entry of parsed.value.entries ?? []) {
       const entryDirectory = resolveSkillsConfigPath(path, entry.path, baseDir);
       if (
-        resolvedConfigPath === profileSkillsConfigPath &&
-        path.resolve(entryDirectory) === resolvedConfigSkills
+        resolvedConfigKey === profileSkillsConfigKey &&
+        pathKey(entryDirectory) === configSkillsKey
       ) {
         profileRegisteredConfigSkills = true;
       }

@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -311,12 +312,85 @@ const antigravityUserConfigFiles = [
   ["config", "mcp_config.json"],
 ] as const;
 
+function normalizePathKey(path: Path.Path, filePath: string, platform: NodeJS.Platform): string {
+  const resolved = path.resolve(filePath);
+  return platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function samePath(
+  path: Path.Path,
+  left: string,
+  right: string,
+  platform: NodeJS.Platform,
+): boolean {
+  return normalizePathKey(path, left, platform) === normalizePathKey(path, right, platform);
+}
+
+const profileConfigLocks = new Map<
+  string,
+  { readonly semaphore: Semaphore.Semaphore; waiters: number }
+>();
+
+const withProfileConfigLock = <A, E, R>(
+  profileKey: string,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => {
+    let entry = profileConfigLocks.get(profileKey);
+    if (entry === undefined) {
+      entry = { semaphore: Semaphore.makeUnsafe(1), waiters: 0 };
+      profileConfigLocks.set(profileKey, entry);
+    }
+    entry.waiters += 1;
+    const active = entry;
+    return active.semaphore.withPermit(effect).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          active.waiters -= 1;
+          if (active.waiters === 0 && profileConfigLocks.get(profileKey) === active) {
+            profileConfigLocks.delete(profileKey);
+          }
+        }),
+      ),
+    );
+  });
+
 const readLinkTarget = Effect.fn("readAntigravityLinkTarget")(function* (link: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   return yield* fs.readLink(link).pipe(
     Effect.map((value): string | undefined => path.resolve(path.dirname(link), value)),
     Effect.orElseSucceed(() => undefined),
+  );
+});
+
+/** Replaces a symlink entry itself atomically without following it to its target. */
+const replaceSymlinkAtomically = Effect.fn("replaceAntigravitySymlinkAtomically")(function* (
+  filePath: string,
+  contents: string,
+  platform: NodeJS.Platform,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = path.dirname(filePath);
+  yield* fs.makeDirectory(directory, { recursive: true });
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const tempDirectory = yield* Effect.acquireRelease(
+        fs.makeTempDirectory({ directory, prefix: "t3-write-" }),
+        (dir) => fs.remove(dir, { recursive: true }).pipe(Effect.ignore({ log: true })),
+      );
+      const tempPath = path.join(tempDirectory, "contents.tmp");
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const file = yield* fs.open(tempPath, { flag: "w" });
+          yield* file.writeAll(new TextEncoder().encode(contents));
+          if (platform !== "win32") yield* fs.chmod(tempPath, 0o600);
+          yield* file.sync;
+        }),
+      );
+      yield* fs.rename(tempPath, filePath);
+    }),
   );
 });
 
@@ -328,7 +402,7 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
 }): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const userGemini = path.join(input.userHome, ".gemini");
+  const userGemini = path.resolve(input.userHome, ".gemini");
   const links = antigravityUserSkillDirectories(path, input.profileDirectory);
   const targets = antigravityUserSkillDirectories(path, userGemini);
   const directoryType = input.platform === "win32" ? "junction" : "dir";
@@ -374,7 +448,7 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
           ),
         ),
       );
-      if (existing === target) return;
+      if (existing !== undefined && samePath(path, existing, target, input.platform)) return;
       if (existing !== undefined) {
         yield* fs.remove(link);
       }
@@ -418,25 +492,24 @@ function mergeProfileSkillsManifest(
   path: Path.Path,
   current: string,
   profileConfigDir: string,
+  platform: NodeJS.Platform,
   required: {
     readonly inheritsPath: string | undefined;
     readonly entriesPath: string | undefined;
   },
-): { readonly ok: true; readonly next: string } | { readonly ok: false } {
+): Option.Option<string> {
   const parsed = decodeUnknownJsonObject(current);
-  if (parsed._tag === "None") return { ok: false };
+  if (Option.isNone(parsed)) return Option.none();
   const record: Record<string, unknown> = { ...parsed.value };
-  const hasEntryPath = (items: ReadonlyArray<unknown>, target: string) => {
-    const resolvedTarget = path.resolve(target);
-    return items.some(
+  const hasEntryPath = (items: ReadonlyArray<unknown>, target: string) =>
+    items.some(
       (item) =>
         typeof item === "object" &&
         item !== null &&
         "path" in item &&
         typeof item.path === "string" &&
-        path.resolve(profileConfigDir, item.path) === resolvedTarget,
+        samePath(path, path.resolve(profileConfigDir, item.path), target, platform),
     );
-  };
   let changed = false;
   for (const [field, requiredPath] of [
     ["inherits", required.inheritsPath],
@@ -445,7 +518,7 @@ function mergeProfileSkillsManifest(
     if (requiredPath === undefined) continue;
     const raw = record[field];
     if (raw !== undefined && raw !== null && !Array.isArray(raw)) {
-      return { ok: false };
+      return Option.none();
     }
     const items: Array<unknown> = Array.isArray(raw) ? [...raw] : [];
     if (!hasEntryPath(items, requiredPath)) {
@@ -454,16 +527,14 @@ function mergeProfileSkillsManifest(
       changed = true;
     }
   }
-  return {
-    ok: true,
-    next: changed ? `${encodeUnknownJsonObject(record)}\n` : current,
-  };
+  return Option.some(changed ? `${encodeUnknownJsonObject(record)}\n` : current);
 }
 
 /**
  * Written files refresh each launch; the recorded copy keeps a file the profile owns or edited
  * untouched. config/skills.json lists ~/.gemini's skills by path because agy will not read skills
- * through a link inside the profile's config folder.
+ * through a link inside the profile's config folder. Valid profile-owned JSON manifests keep their
+ * custom entries while ensuring global paths stay registered; use exclude/include_only to filter.
  */
 const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFiles")(
   function* (input: {
@@ -477,29 +548,30 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
       writeFileStringAtomically({ filePath, contents }).pipe(
         Effect.provideService(HostProcess.Platform, input.platform),
       );
-    const userGemini = path.join(input.userHome, ".gemini");
+    const userGemini = path.resolve(input.userHome, ".gemini");
     const manifestPath = path.join(input.profileDirectory, ".t3-rule-copies.json");
     const readOptional = (file: string) =>
-      fs.readFileString(file).pipe(Effect.orElseSucceed((): string | undefined => undefined));
+      fs
+        .readFileString(file)
+        .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined));
     const hasType = (file: string, type: FileSystem.File.Type) =>
       fs.stat(file).pipe(
         Effect.map((info) => info.type === type),
-        Effect.orElseSucceed(() => false),
+        Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
       );
     const userSkillsJson = path.join(userGemini, "config", "skills.json");
     const userConfigSkills = path.join(userGemini, "config", "skills");
-    const hasUserSkillsJson = yield* hasType(userSkillsJson, "File");
-    const hasUserConfigSkills = yield* hasType(userConfigSkills, "Directory");
-    const generatedSkillsManifest =
-      hasUserSkillsJson || hasUserConfigSkills
-        ? `${encodeSkillsManifest({
-            ...(hasUserSkillsJson ? { inherits: [{ path: userSkillsJson }] } : {}),
-            ...(hasUserConfigSkills ? { entries: [{ path: userConfigSkills }] } : {}),
-          })}\n`
-        : undefined;
-    const manifestText = yield* readOptional(manifestPath);
+    const manifestRead = yield* readOptional(manifestPath).pipe(
+      Effect.map((text) => ({ readable: true as const, text })),
+      Effect.catch((error) =>
+        Effect.logWarning("Antigravity rule copy record could not be read.", {
+          manifestPath,
+          error,
+        }).pipe(Effect.as({ readable: false as const, text: undefined })),
+      ),
+    );
     const copies: Record<string, string> = {
-      ...Option.getOrElse(decodeRuleCopies(manifestText), () => ({})),
+      ...Option.getOrElse(decodeRuleCopies(manifestRead.text), () => ({})),
     };
     // File symlinks need elevation or Developer Mode on Windows, so config files are copied there.
     if (input.platform === "win32") {
@@ -509,11 +581,10 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
         const target = path.join(userGemini, ...segments);
         yield* Effect.gen(function* () {
           const linkTarget = yield* readLinkTarget(link);
-          if (linkTarget !== undefined && linkTarget !== target) {
+          if (linkTarget !== undefined && !samePath(path, linkTarget, target, input.platform)) {
             delete copies[key];
             return;
           }
-          if (linkTarget !== undefined) yield* fs.remove(link);
           const current = linkTarget === undefined ? yield* readOptional(link) : undefined;
           const source = yield* readOptional(target);
           if (
@@ -526,11 +597,13 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
             return;
           }
           if (source === undefined) {
-            if (current !== undefined) yield* fs.remove(link);
+            if (linkTarget !== undefined || current !== undefined) yield* fs.remove(link);
             delete copies[key];
             return;
           }
-          if (current !== source) {
+          if (linkTarget !== undefined) {
+            yield* replaceSymlinkAtomically(link, source, input.platform);
+          } else if (current !== source) {
             yield* writeAtomically(link, source);
           }
           copies[key] = source;
@@ -548,59 +621,88 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
 
     const skillsKey = "config/skills.json";
     const profileSkillsJson = path.join(input.profileDirectory, "config", "skills.json");
-    let globalSkillsRegistered = !hasUserConfigSkills;
-    yield* Effect.gen(function* () {
+    const globalSkillsRegistered = yield* Effect.gen(function* () {
+      const hasUserSkillsJson = yield* hasType(userSkillsJson, "File");
+      const hasUserConfigSkills = yield* hasType(userConfigSkills, "Directory");
+      const generatedSkillsManifest =
+        hasUserSkillsJson || hasUserConfigSkills
+          ? `${encodeSkillsManifest({
+              ...(hasUserSkillsJson ? { inherits: [{ path: userSkillsJson }] } : {}),
+              ...(hasUserConfigSkills ? { entries: [{ path: userConfigSkills }] } : {}),
+            })}\n`
+          : undefined;
       const linkTarget = yield* readLinkTarget(profileSkillsJson);
-      if (linkTarget !== undefined && linkTarget !== userSkillsJson) {
+      if (linkTarget !== undefined && !samePath(path, linkTarget, userSkillsJson, input.platform)) {
         delete copies[skillsKey];
-        return;
+        return !hasUserConfigSkills;
       }
-      if (linkTarget !== undefined) yield* fs.remove(profileSkillsJson);
       const current = linkTarget === undefined ? yield* readOptional(profileSkillsJson) : undefined;
       const isManaged =
+        linkTarget !== undefined ||
         current === undefined ||
         current === "" ||
         current === copies[skillsKey] ||
         (generatedSkillsManifest !== undefined && current === generatedSkillsManifest);
       if (isManaged) {
         if (generatedSkillsManifest === undefined) {
-          if (current !== undefined) yield* fs.remove(profileSkillsJson);
+          if (linkTarget !== undefined || current !== undefined) {
+            yield* fs.remove(profileSkillsJson);
+          }
           delete copies[skillsKey];
         } else {
-          if (current !== generatedSkillsManifest) {
+          if (linkTarget !== undefined) {
+            yield* replaceSymlinkAtomically(
+              profileSkillsJson,
+              generatedSkillsManifest,
+              input.platform,
+            );
+          } else if (current !== generatedSkillsManifest) {
             yield* writeAtomically(profileSkillsJson, generatedSkillsManifest);
           }
           copies[skillsKey] = generatedSkillsManifest;
         }
-        globalSkillsRegistered = true;
-        return;
+        return true;
       }
       delete copies[skillsKey];
-      const merged = mergeProfileSkillsManifest(path, current, path.dirname(profileSkillsJson), {
-        inheritsPath: hasUserSkillsJson ? userSkillsJson : undefined,
-        entriesPath: hasUserConfigSkills ? userConfigSkills : undefined,
-      });
-      if (!merged.ok) return;
-      if (merged.next !== current) {
-        yield* writeAtomically(profileSkillsJson, merged.next);
+      const merged = mergeProfileSkillsManifest(
+        path,
+        current,
+        path.dirname(profileSkillsJson),
+        input.platform,
+        {
+          inheritsPath: hasUserSkillsJson ? userSkillsJson : undefined,
+          entriesPath: hasUserConfigSkills ? userConfigSkills : undefined,
+        },
+      );
+      if (Option.isNone(merged)) {
+        yield* Effect.logWarning(
+          "Antigravity profile skills.json is not a valid manifest object; keeping it untouched.",
+          { path: profileSkillsJson },
+        );
+        return !hasUserConfigSkills;
       }
-      globalSkillsRegistered = true;
+      if (merged.value !== current) {
+        yield* writeAtomically(profileSkillsJson, merged.value);
+      }
+      return true;
     }).pipe(
       Effect.catch((error) =>
-        Effect.logWarning("Antigravity user configuration is not copied into the profile.", {
+        Effect.logWarning("Antigravity user skills configuration could not be updated.", {
           link: profileSkillsJson,
           target: userSkillsJson,
           error,
-        }),
+        }).pipe(Effect.as(false)),
       ),
     );
 
     const legacyConfigSkillsLink = path.join(input.profileDirectory, "config", "skills");
     // agy refuses to read skills through a config/skills link, which earlier releases created.
     // Only remove it once config/skills.json carries the replacement registration (or the target is absent).
+    const legacyLinkTarget = yield* readLinkTarget(legacyConfigSkillsLink);
     if (
       globalSkillsRegistered &&
-      (yield* readLinkTarget(legacyConfigSkillsLink)) === path.resolve(userConfigSkills)
+      legacyLinkTarget !== undefined &&
+      samePath(path, legacyLinkTarget, userConfigSkills, input.platform)
     ) {
       yield* fs.remove(legacyConfigSkillsLink).pipe(
         Effect.catch((error) =>
@@ -612,13 +714,15 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
       );
     }
 
-    const encodedCopies = encodeRuleCopies(copies);
-    if (encodedCopies !== manifestText) {
-      yield* writeAtomically(manifestPath, encodedCopies).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
-        ),
-      );
+    if (manifestRead.readable) {
+      const encodedCopies = encodeRuleCopies(copies);
+      if (encodedCopies !== manifestRead.text) {
+        yield* writeAtomically(manifestPath, encodedCopies).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
+          ),
+        );
+      }
     }
   },
 );
@@ -746,8 +850,13 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
         authSupportError("The Antigravity profile settings could not be written."),
       ),
     );
-  yield* linkAntigravityUserConfig({ profileDirectory: geminiHome, userHome, platform });
-  yield* writeAntigravityUserConfigFiles({ profileDirectory: geminiHome, userHome, platform });
+  yield* withProfileConfigLock(
+    normalizePathKey(path, geminiHome, platform),
+    Effect.gen(function* () {
+      yield* linkAntigravityUserConfig({ profileDirectory: geminiHome, userHome, platform });
+      yield* writeAntigravityUserConfigFiles({ profileDirectory: geminiHome, userHome, platform });
+    }),
+  );
   return profile;
 });
 
