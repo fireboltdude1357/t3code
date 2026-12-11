@@ -459,6 +459,21 @@ function mergeProfileSkillsManifest(
   };
 }
 
+const writeFileAtomic = Effect.fn("writeAntigravityFileAtomic")(function* (
+  filePath: string,
+  contents: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = path.dirname(filePath);
+  yield* fs.makeDirectory(directory, { recursive: true });
+  const tempPath = yield* fs.makeTempFile({ directory, prefix: `.${path.basename(filePath)}.` });
+  yield* fs.writeFileString(tempPath, contents).pipe(
+    Effect.andThen(fs.rename(tempPath, filePath)),
+    Effect.onError(() => fs.remove(tempPath).pipe(Effect.ignore)),
+  );
+});
+
 /**
  * Written files refresh each launch; the recorded copy keeps a file the profile owns or edited
  * untouched. config/skills.json lists ~/.gemini's skills by path because agy will not read skills
@@ -526,8 +541,7 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
             return;
           }
           if (current !== source) {
-            yield* fs.makeDirectory(path.dirname(link), { recursive: true });
-            yield* fs.writeFileString(link, source);
+            yield* writeFileAtomic(link, source);
           }
           copies[key] = source;
         }).pipe(
@@ -564,8 +578,7 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
           delete copies[skillsKey];
         } else {
           if (current !== generatedSkillsManifest) {
-            yield* fs.makeDirectory(path.dirname(profileSkillsJson), { recursive: true });
-            yield* fs.writeFileString(profileSkillsJson, generatedSkillsManifest);
+            yield* writeFileAtomic(profileSkillsJson, generatedSkillsManifest);
           }
           copies[skillsKey] = generatedSkillsManifest;
         }
@@ -579,7 +592,7 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
       });
       if (!merged.ok) return;
       if (merged.next !== current) {
-        yield* fs.writeFileString(profileSkillsJson, merged.next);
+        yield* writeFileAtomic(profileSkillsJson, merged.next);
       }
       globalSkillsRegistered = true;
     }).pipe(
@@ -611,13 +624,11 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
 
     const encodedCopies = encodeRuleCopies(copies);
     if (encodedCopies !== manifestText) {
-      yield* fs
-        .writeFileString(manifestPath, encodedCopies)
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
-          ),
-        );
+      yield* writeFileAtomic(manifestPath, encodedCopies).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
+        ),
+      );
     }
   },
 );

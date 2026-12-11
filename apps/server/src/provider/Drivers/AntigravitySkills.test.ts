@@ -369,14 +369,27 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
           (index) => fileSystem.writeFileString(path.join(fillerDir, `f-${index}`), ""),
           { concurrency: 64 },
         );
-        const profileConfigDir = path.join(input.profileDirectory, "config");
-        yield* fileSystem.makeDirectory(profileConfigDir, { recursive: true });
+        // Before first launch, a filtered global skills.json must not suppress the unfiltered
+        // config/skills fallback or double-charge the 5,200-entry folder.
+        const userSkillsJson = path.join(input.userHome, ".gemini", "config", "skills.json");
         yield* fileSystem.writeFileString(
-          path.join(profileConfigDir, "skills.json"),
-          JSON.stringify({ entries: [{ path: userConfigSkills }] }),
+          userSkillsJson,
+          JSON.stringify({
+            entries: [{ path: userConfigSkills, include_only: ["global-only"] }],
+          }),
         );
-
-        assert.deepEqual(yield* discoverAntigravitySkills(input), [
+        const draftPath = yield* writeSkill(
+          path.join(userConfigSkills, "draft"),
+          "---\nname: draft\ndescription: Draft skill.\n---\n",
+        );
+        const expected = [
+          {
+            name: "draft",
+            description: "Draft skill.",
+            path: draftPath,
+            scope: "user",
+            enabled: true,
+          },
           {
             name: "global-only",
             description: "User only.",
@@ -391,7 +404,22 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
             scope: "project",
             enabled: true,
           },
-        ]);
+        ];
+        assert.deepEqual(yield* discoverAntigravitySkills(input), expected);
+
+        // After launch, profile skills.json inherits the filtered global manifest and lists
+        // userConfigSkills unfiltered; the 5,200-entry folder must still be charged once.
+        const profileConfigDir = path.join(input.profileDirectory, "config");
+        yield* fileSystem.makeDirectory(profileConfigDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(profileConfigDir, "skills.json"),
+          JSON.stringify({
+            inherits: [{ path: userSkillsJson }],
+            entries: [{ path: userConfigSkills }],
+          }),
+        );
+
+        assert.deepEqual(yield* discoverAntigravitySkills(input), expected);
       }),
   );
 });
