@@ -127,6 +127,40 @@ describe("Spec: Thread Fork, Side Chats & Merge Back", () => {
   );
 
   it.effect(
+    "starts a voice companion side chat from the parent's digest, not a native fork",
+    () => {
+      const parent = Thread.ref("voice-companion-parent");
+      const plain = Thread.ref("voice-companion-plain-side-chat");
+      const voice = Thread.ref("voice-companion-child");
+      return story(
+        Story.runningTurn(parent, "parent work"),
+        Story.emit(Provider.assistantMessage(parent, "VOICE_PARENT_MARKER")),
+        Story.emit(Provider.turnCompleted(parent)),
+
+        Story.when(Thread.fork(parent, plain, { sideChat: true })),
+        Story.projection(plain, (p) => {
+          assert.isUndefined(p.thread.lineage.voiceCompanion);
+          assert.isNotNull(p.thread.forkedFrom);
+        }),
+
+        Story.when(Thread.fork(parent, voice, { sideChat: true, voiceCompanion: true })),
+        Story.projection(voice, (p) => {
+          assert.isTrue(p.thread.lineage.sideChat);
+          assert.isTrue(p.thread.lineage.voiceCompanion);
+          assert.isNull(p.thread.forkedFrom);
+        }),
+
+        // No Provider.forkThread call; the first turn carries the parent's digest inline.
+        Story.when(Thread.send(voice, "what did the parent find")),
+        Story.turnStarts(voice, /VOICE_PARENT_MARKER[\s\S]*what did the parent find/),
+        Story.projection(voice, (p) => {
+          assert.equal(p.contextTransfers[0]?.resolution?.strategy, "portable_context");
+        }),
+      );
+    },
+  );
+
+  it.effect(
     "archives and stops side chats when the parent archives, and restores only those on unarchive",
     () => {
       const parent = Thread.ref("archive-parent");
