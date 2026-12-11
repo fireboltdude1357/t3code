@@ -444,6 +444,11 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         expect(decodeJson(yield* fs.readFileString(profileSkillsJson))).toEqual({
           entries: [{ path: configSkills }],
         });
+        expect(
+          (yield* fs.readDirectory(path.join(profileDirectory, "config"))).filter((entry) =>
+            entry.startsWith("t3-write-"),
+          ),
+        ).toEqual([]);
         expect(yield* isLink(cliLink)).toBe(false);
         expect(yield* fs.exists(path.join(profileDirectory, "config", "mcp_config.json"))).toBe(
           false,

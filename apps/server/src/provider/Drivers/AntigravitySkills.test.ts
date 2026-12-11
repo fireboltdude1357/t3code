@@ -420,6 +420,47 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
         );
 
         assert.deepEqual(yield* discoverAntigravitySkills(input), expected);
+
+        // A profile-owned filtered registration of userConfigSkills keeps excluded skills out,
+        // and inheriting .agent/skills.json from .agents/skills.json still resolves cwd-relative
+        // entries when .agent/skills.json runs at top level.
+        yield* fileSystem.writeFileString(
+          path.join(profileConfigDir, "skills.json"),
+          JSON.stringify({
+            entries: [{ path: userConfigSkills, exclude: ["draft"] }],
+          }),
+        );
+        const agentRelPath = yield* writeSkill(
+          path.join(input.cwd, "tools", "demo"),
+          "---\nname: demo\n---\n",
+        );
+        yield* fileSystem.makeDirectory(path.join(input.cwd, ".agents"), { recursive: true });
+        yield* fileSystem.makeDirectory(path.join(input.cwd, ".agent"), { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(input.cwd, ".agents", "skills.json"),
+          JSON.stringify({ inherits: [{ path: ".agent/skills.json" }] }),
+        );
+        yield* fileSystem.writeFileString(
+          path.join(input.cwd, ".agent", "skills.json"),
+          JSON.stringify({ entries: [{ path: "tools/demo" }] }),
+        );
+        assert.deepEqual(yield* discoverAntigravitySkills(input), [
+          { name: "demo", path: agentRelPath, scope: "project", enabled: true },
+          {
+            name: "global-only",
+            description: "User only.",
+            path: globalOnlyPath,
+            scope: "user",
+            enabled: true,
+          },
+          {
+            name: "review",
+            description: "Project review.",
+            path: projectSkillPath,
+            scope: "project",
+            enabled: true,
+          },
+        ]);
       }),
   );
 });

@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 
 import type { AntigravityAuthMethod, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@t3tools/shared/nodeRuntime";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -459,21 +460,6 @@ function mergeProfileSkillsManifest(
   };
 }
 
-const writeFileAtomic = Effect.fn("writeAntigravityFileAtomic")(function* (
-  filePath: string,
-  contents: string,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const directory = path.dirname(filePath);
-  yield* fs.makeDirectory(directory, { recursive: true });
-  const tempPath = yield* fs.makeTempFile({ directory, prefix: `.${path.basename(filePath)}.` });
-  yield* fs.writeFileString(tempPath, contents).pipe(
-    Effect.andThen(fs.rename(tempPath, filePath)),
-    Effect.onError(() => fs.remove(tempPath).pipe(Effect.ignore)),
-  );
-});
-
 /**
  * Written files refresh each launch; the recorded copy keeps a file the profile owns or edited
  * untouched. config/skills.json lists ~/.gemini's skills by path because agy will not read skills
@@ -487,6 +473,10 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
   }): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const writeAtomically = (filePath: string, contents: string) =>
+      writeFileStringAtomically({ filePath, contents }).pipe(
+        Effect.provideService(HostProcess.Platform, input.platform),
+      );
     const userGemini = path.join(input.userHome, ".gemini");
     const manifestPath = path.join(input.profileDirectory, ".t3-rule-copies.json");
     const readOptional = (file: string) =>
@@ -541,7 +531,7 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
             return;
           }
           if (current !== source) {
-            yield* writeFileAtomic(link, source);
+            yield* writeAtomically(link, source);
           }
           copies[key] = source;
         }).pipe(
@@ -578,7 +568,7 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
           delete copies[skillsKey];
         } else {
           if (current !== generatedSkillsManifest) {
-            yield* writeFileAtomic(profileSkillsJson, generatedSkillsManifest);
+            yield* writeAtomically(profileSkillsJson, generatedSkillsManifest);
           }
           copies[skillsKey] = generatedSkillsManifest;
         }
@@ -592,7 +582,7 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
       });
       if (!merged.ok) return;
       if (merged.next !== current) {
-        yield* writeFileAtomic(profileSkillsJson, merged.next);
+        yield* writeAtomically(profileSkillsJson, merged.next);
       }
       globalSkillsRegistered = true;
     }).pipe(
@@ -624,7 +614,7 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
 
     const encodedCopies = encodeRuleCopies(copies);
     if (encodedCopies !== manifestText) {
-      yield* writeFileAtomic(manifestPath, encodedCopies).pipe(
+      yield* writeAtomically(manifestPath, encodedCopies).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
         ),
