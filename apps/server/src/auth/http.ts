@@ -25,6 +25,7 @@ import {
 import type { AuthEnvironmentScope, DpopFailureReason } from "@t3tools/contracts";
 import { parseOAuthScope } from "@t3tools/shared/oauthScope";
 import { causeErrorTag } from "@t3tools/shared/observability";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -81,8 +82,9 @@ export const annotateEnvironmentRequest =
     const url = requestUrl(request);
     const traceId = yield* currentEnvironmentTraceId;
 
+    // A client that drops the connection interrupts the request; that is not a failure.
     yield* Effect.addFinalizer((exit) =>
-      exit._tag === "Failure"
+      exit._tag === "Failure" && !Cause.hasInterruptsOnly(exit.cause)
         ? Effect.logWarning("environment api request failed", {
             endpoint,
             traceId,
@@ -396,24 +398,25 @@ export const layer = HttpApiBuilder.group(
             if (requestedScopes === null || requestedScopes?.length === 0) {
               return yield* failEnvironmentInvalidRequest("invalid_scope");
             }
-            // Bootstrap exchanges leave the proof unrecorded because its key is not always trusted.
-            const proof = args.headers.dpop
-              ? yield* checkRequestDpopProof({ request }).pipe(
-                  Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
-                    appendDpopChallengeHeader.pipe(
-                      Effect.andThen(
-                        failEnvironmentAuthInvalid(
-                          "invalid_credential",
-                          EnvironmentAuth.serverAuthDpopFailureReason(error),
+            // Only renewable pairing-link exchanges record the proof; other bootstrap keys are not always trusted.
+            const proof =
+              args.headers.dpop !== undefined
+                ? yield* checkRequestDpopProof({ request }).pipe(
+                    Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
+                      appendDpopChallengeHeader.pipe(
+                        Effect.andThen(
+                          failEnvironmentAuthInvalid(
+                            "invalid_credential",
+                            EnvironmentAuth.serverAuthDpopFailureReason(error),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
-                    failEnvironmentInternal("access_token_issuance_failed", error),
-                  ),
-                )
-              : undefined;
+                    Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+                      failEnvironmentInternal("access_token_issuance_failed", error),
+                    ),
+                  )
+                : undefined;
             yield* appendCredentialResponseHeaders;
             if (args.payload.subject_token_type === AuthAccessTokenType) {
               if (requestedScopes !== undefined) {
@@ -442,7 +445,9 @@ export const layer = HttpApiBuilder.group(
                   ...(args.payload.client_os ? { os: args.payload.client_os } : {}),
                 },
               }),
-              proof ? { proofKeyThumbprint: proof.thumbprint } : undefined,
+              proof
+                ? { proofKeyThumbprint: proof.thumbprint, consumeProof: proof.consume }
+                : undefined,
             );
           },
           traceRelayRequest,
