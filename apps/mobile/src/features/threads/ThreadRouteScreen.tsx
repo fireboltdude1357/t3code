@@ -150,6 +150,9 @@ import {
 import { ThreadInspectorHeader, type ThreadInspectorPresentation } from "./thread-inspector-header";
 import { InspectorContentScope, ThreadInspectorPreview } from "./thread-inspector-preview";
 import { useStartSideChat } from "./useStartSideChat";
+import { openThreadVoiceMode } from "../thread-voice/threadVoiceRuntime";
+import { resolveVoiceCompanionModelSelection } from "../thread-voice/threadVoiceModelSelection";
+import { resolveThreadModelSelection } from "../../lib/modelOptions";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -1335,6 +1338,22 @@ function ThreadRouteContent(
       composer.interruptibleRunId,
     );
   });
+  const handleOpenVoiceMode = () => {
+    if (!selectedThread) return;
+    const parent = { environmentId: selectedThread.environmentId, threadId: selectedThread.id };
+    const settings = selectedThreadWithDraftSettings ?? selectedThread;
+    const serverConfig = routeEnvironmentRuntime?.serverConfig;
+    openThreadVoiceMode(parent, {
+      runtimeMode: settings.runtimeMode,
+      modelSelection: resolveVoiceCompanionModelSelection({
+        serverConfig,
+        parentSelection: resolveThreadModelSelection(serverConfig, settings),
+        projectId: settings.projectId,
+      }),
+      voiceCompanion: serverConfig?.environment.capabilities.voiceCompanionSideChats === true,
+    });
+    navigation.navigate("ThreadVoice", parent);
+  };
   const handleRequestStopThread = () => {
     if (!selectedThread || stopTarget === null) return;
     if (confirmedStopTargetsRef.current.has(stopTarget)) {
@@ -1619,6 +1638,9 @@ function ThreadRouteContent(
         onResumeQueue={composer.canResume && missingWorkspace === null ? handleResumeQueue : null}
         onSendMessage={composer.onSendMessage}
         offersSideChat={composer.sideChatUnavailableReason === null}
+        {...(composer.sideChatUnavailableReason === null && canOperateThread
+          ? { onOpenVoiceMode: handleOpenVoiceMode }
+          : {})}
         onSendCommand={composer.onSendCommand}
         onReconnectEnvironment={handleReconnectEnvironment}
         canSwitchThreadProvider={composer.canSwitchThreadProvider}
