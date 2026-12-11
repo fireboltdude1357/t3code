@@ -35,6 +35,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
   - **Before the cache expires (beta)**: Automatically sends `/compact` shortly before the cache expires while history is still cached (falls back to **When you return** if missed).
   - **Never**: Disables idle compaction prompts.
   - **Scheduled tasks**: A task that continues the same thread sends `/compact` right after its run when its next run comes after the cache expires. **Never** turns this off.
+- **Compact before cache expires**: A separate setting in **Settings → Threads** that also covers Codex threads. It sends `/compact` to idle threads at or above the chosen context size (150k tokens by default) shortly before their cache runs out, keeps working across server restarts, and skips snoozed, settled, and archived threads.
 
 ## Steering, usage limits, and tasks
 
