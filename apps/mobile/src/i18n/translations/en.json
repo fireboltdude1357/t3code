@@ -1,4 +1,21 @@
 {
+  "1fa6ef3e8d285001": "Copy session replay link",
+  "9ad3ba6b7211be13": "Copy session ID",
+  "353879f27e142e45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " active flag"],
+        "other": [["count"], " active flags"]
+      }
+    ]
+  ],
+  "2beba78445984239": "Couldn't reload",
+  "f67c7b781fd4841e": "Session recording",
+  "5b17c7a69ad50e4d": "No active session",
+  "428cc075625a0e50": "Reload feature flags",
+  "bab04c56684925d3": "This build records sessions for the T3 Code team, including the screen, taps, and console logs. Share the link when you report a bug so the team can watch what happened.",
   "20bcb51b72f81d18": "Load anyway",
   "ff043b6f11a3c75e": "This file is too large to preview.",
   "1cddd78588e82fc5": "Chats",
