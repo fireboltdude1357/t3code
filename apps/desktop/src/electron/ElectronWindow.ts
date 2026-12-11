@@ -120,6 +120,10 @@ export class ElectronWindow extends Context.Service<
     readonly focusedMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly setMain: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly clearMain: (window: Option.Option<Electron.BrowserWindow>) => Effect.Effect<void>;
+    /** The popped-out thread sidebar, which shares the main renderer and its IPC sender. */
+    readonly sidebarPopout: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
+    readonly setSidebarPopout: (window: Electron.BrowserWindow) => Effect.Effect<void>;
+    readonly clearSidebarPopout: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly prepareReveal: (window: Electron.BrowserWindow) => Effect.Effect<boolean>;
     readonly reveal: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly sendAll: (channel: string, ...args: readonly unknown[]) => Effect.Effect<void>;
@@ -147,6 +151,7 @@ export const make = Effect.gen(function* () {
   const captureRevealWindows = new Set<number>();
   yield* Effect.addFinalizer(() => Effect.sync(() => windowsForegroundFocus?.close()));
   const mainWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+  const sidebarPopoutRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
   const auxiliaryWindows = new WeakSet<Electron.BrowserWindow>();
   const titleBarOverlayWindows = new WeakSet<Electron.BrowserWindow>();
 
@@ -254,6 +259,22 @@ export const make = Effect.gen(function* () {
       });
     }),
     main: liveMain,
+    sidebarPopout: Effect.gen(function* () {
+      const popout = yield* Ref.get(sidebarPopoutRef);
+      if (Option.isNone(popout) || (yield* isWindowDestroyed(popout.value))) {
+        return Option.none<Electron.BrowserWindow>();
+      }
+      return popout;
+    }),
+    setSidebarPopout: Effect.fn("ElectronWindow.setSidebarPopout")(function (window) {
+      auxiliaryWindows.add(window);
+      return Ref.set(sidebarPopoutRef, Option.some(window));
+    }),
+    clearSidebarPopout: Effect.fn("ElectronWindow.clearSidebarPopout")(function (window) {
+      return Ref.update(sidebarPopoutRef, (current) =>
+        Option.isSome(current) && current.value === window ? Option.none() : current,
+      );
+    }),
     currentMainOrFirst,
     focusedMainOrFirst,
     setMain: Effect.fn("ElectronWindow.setMain")(function (window) {
@@ -367,7 +388,13 @@ export const make = Effect.gen(function* () {
       }),
     destroyAll: Effect.gen(function* () {
       let firstFailure: Cause.Cause<never> | undefined;
-      for (const window of yield* listWindows) {
+      // Main first: the popout's unload handlers live in main's renderer, and a detached main
+      // can no longer run them to record the sidebar as docked.
+      const main = Option.getOrNull(yield* liveMain);
+      const windows = yield* listWindows;
+      const ordered =
+        main === null ? windows : [main, ...windows.filter((window) => window !== main)];
+      for (const window of ordered) {
         const exit = yield* Effect.exit(
           Effect.try({
             try: () => window.destroy(),

@@ -16,6 +16,13 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 | Turn           | One user-to-agent cycle (a run). Provider work can end before checkpoint and diff work settles.   |
 | T3 home        | The base data directory. Runtime state normally lives under its `userdata` directory.             |
 
+## Windows
+
+| Term          | Meaning                                                                                                                                                                                         |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main window   | The window that holds the routed views, the composer and the app-level buttons. It owns the router, stores and connection, and it is where keyboard focus returns by default.                   |
+| Popout window | The window **Pop out sidebar** opens, holding only the thread sidebar. The main window renders into it, so the two share all state, and closing it docks the sidebar back into the main window. |
+
 ## Orchestration
 
 | Term                    | Meaning                                                                                                   |
