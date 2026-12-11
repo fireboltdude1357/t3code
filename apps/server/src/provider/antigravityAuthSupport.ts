@@ -335,25 +335,25 @@ const withProfileConfigLock = <A, E, R>(
   profileKey: string,
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> =>
-  Effect.suspend(() => {
-    let entry = profileConfigLocks.get(profileKey);
-    if (entry === undefined) {
-      entry = { semaphore: Semaphore.makeUnsafe(1), waiters: 0 };
-      profileConfigLocks.set(profileKey, entry);
-    }
-    entry.waiters += 1;
-    const active = entry;
-    return active.semaphore.withPermit(effect).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          active.waiters -= 1;
-          if (active.waiters === 0 && profileConfigLocks.get(profileKey) === active) {
-            profileConfigLocks.delete(profileKey);
-          }
-        }),
-      ),
-    );
-  });
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      let entry = profileConfigLocks.get(profileKey);
+      if (entry === undefined) {
+        entry = { semaphore: Semaphore.makeUnsafe(1), waiters: 0 };
+        profileConfigLocks.set(profileKey, entry);
+      }
+      entry.waiters += 1;
+      return entry;
+    }),
+    (active) => active.semaphore.withPermit(effect),
+    (active) =>
+      Effect.sync(() => {
+        active.waiters -= 1;
+        if (active.waiters === 0 && profileConfigLocks.get(profileKey) === active) {
+          profileConfigLocks.delete(profileKey);
+        }
+      }),
+  );
 
 const readLinkTarget = Effect.fn("readAntigravityLinkTarget")(function* (link: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -570,6 +570,7 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
         }).pipe(Effect.as({ readable: false as const, text: undefined })),
       ),
     );
+    if (!manifestRead.readable) return;
     const copies: Record<string, string> = {
       ...Option.getOrElse(decodeRuleCopies(manifestRead.text), () => ({})),
     };
@@ -714,15 +715,13 @@ const writeAntigravityUserConfigFiles = Effect.fn("writeAntigravityUserConfigFil
       );
     }
 
-    if (manifestRead.readable) {
-      const encodedCopies = encodeRuleCopies(copies);
-      if (encodedCopies !== manifestRead.text) {
-        yield* writeAtomically(manifestPath, encodedCopies).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
-          ),
-        );
-      }
+    const encodedCopies = encodeRuleCopies(copies);
+    if (encodedCopies !== manifestRead.text) {
+      yield* writeAtomically(manifestPath, encodedCopies).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
+        ),
+      );
     }
   },
 );

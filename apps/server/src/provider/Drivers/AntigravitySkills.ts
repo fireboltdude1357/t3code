@@ -385,7 +385,7 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
       budget.remainingEntries -= readEntries.length;
       entries = readEntries;
       listedDirectories.set(resolvedDirectoryKey, entries);
-    } else if (entries !== null && mode !== "child") {
+    } else if (entries !== null) {
       if (entries.length > budget.remainingEntries) {
         return yield* new AntigravitySkillsProbeError({
           reason: "scan-budget-exhausted",
@@ -513,8 +513,8 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
       scope: "user",
     },
     {
-      configPath: path.join(input.userHome, ".gemini", "config", "skills.json"),
-      baseDir: path.join(input.userHome, ".gemini", "config"),
+      configPath: path.resolve(input.userHome, ".gemini", "config", "skills.json"),
+      baseDir: path.resolve(input.userHome, ".gemini", "config"),
       scope: "user",
     },
   ]) {

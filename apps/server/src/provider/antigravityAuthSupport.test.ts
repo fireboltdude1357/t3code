@@ -555,7 +555,7 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         expect(yield* fs.readFileString(profileSkillsJson)).toBe('{"entries":"oops"}');
         expect(yield* fs.readLink(legacyConfigSkillsLink)).toBe(userConfigSkills);
 
-        // An unreadable profile-owned skills.json is never overwritten as missing.
+        // An unreadable profile-owned skills.json or .t3-rule-copies.json leaves profile files untouched.
         if (
           (yield* HostProcess.Platform) !== "win32" &&
           (process.getuid === undefined || process.getuid() !== 0)
@@ -569,6 +569,16 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
             '{"entries":[{"path":"/tmp/locked"}]}',
           );
           expect(yield* fs.readLink(legacyConfigSkillsLink)).toBe(userConfigSkills);
+
+          const ruleCopiesPath = path.join(profileDirectory, ".t3-rule-copies.json");
+          const beforeRecord = yield* fs.readFileString(ruleCopiesPath);
+          yield* fs.chmod(ruleCopiesPath, 0o000);
+          yield* prepare.pipe(Effect.ensuring(fs.chmod(ruleCopiesPath, 0o600).pipe(Effect.ignore)));
+          expect(yield* fs.readFileString(profileSkillsJson)).toBe(
+            '{"entries":[{"path":"/tmp/locked"}]}',
+          );
+          expect(yield* fs.readLink(legacyConfigSkillsLink)).toBe(userConfigSkills);
+          expect(yield* fs.readFileString(ruleCopiesPath)).toBe(beforeRecord);
         }
 
         // A valid profile-owned JSON manifest keeps its own entries while registering global skills,

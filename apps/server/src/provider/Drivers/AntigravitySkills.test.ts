@@ -513,7 +513,8 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
 
         // Repeated identical filters deduplicate, while distinct filters and repeated plugin walks
         // over a large folder still charge MAX_SCAN_ENTRIES (10,000).
-        const bigCollection = path.join(input.cwd, "big-collection");
+        const sharedParent = path.join(input.cwd, "shared-parent");
+        const bigCollection = path.join(sharedParent, "big-child");
         const keptPath = yield* writeSkill(
           path.join(bigCollection, "kept"),
           "---\nname: kept\n---\n",
@@ -568,6 +569,20 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
         assert.equal(pluginBudgetResult._tag, "Failure");
         if (pluginBudgetResult._tag === "Failure") {
           assert.equal(pluginBudgetResult.failure.reason, "scan-budget-exhausted");
+        }
+
+        // Multiple plugins sharing a parent whose child folder holds 3,500 entries also charge
+        // the child listing per plugin walk instead of bypassing MAX_SCAN_ENTRIES.
+        for (const plugin of ["p1", "p2", "p3"]) {
+          yield* fileSystem.writeFileString(
+            path.join(pluginsDir, plugin, "plugin.json"),
+            JSON.stringify({ name: plugin, skills: sharedParent }),
+          );
+        }
+        const pluginChildBudgetResult = yield* discoverAntigravitySkills(input).pipe(Effect.result);
+        assert.equal(pluginChildBudgetResult._tag, "Failure");
+        if (pluginChildBudgetResult._tag === "Failure") {
+          assert.equal(pluginChildBudgetResult.failure.reason, "scan-budget-exhausted");
         }
       }),
   );
