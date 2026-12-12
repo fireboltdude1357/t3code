@@ -110,7 +110,7 @@ function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2Thr
 const planFork = (
   sourceRun: OrchestrationV2Run,
   sourceProjection = makeSourceProjection(sourceRun),
-  options: { readonly sideChat?: boolean } = {},
+  options: { readonly sideChat?: boolean; readonly voiceCompanion?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const service = yield* ThreadForkService.ThreadForkServiceV2;
@@ -217,7 +217,17 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
       sideChat: true,
     });
     assert.isTrue(sideChat.targetThread.lineage.sideChat);
+    assert.isUndefined(sideChat.targetThread.lineage.voiceCompanion);
     assert.equal(sideChat.targetThread.runtimeMode, "full-access");
+    const voice = yield* planFork(sourceRun, makeSourceProjection(sourceRun), {
+      sideChat: true,
+      voiceCompanion: true,
+    });
+    assert.isTrue(voice.targetThread.lineage.voiceCompanion);
+    const voiceWithoutSideChat = yield* planFork(sourceRun, makeSourceProjection(sourceRun), {
+      voiceCompanion: true,
+    });
+    assert.isUndefined(voiceWithoutSideChat.targetThread.lineage.voiceCompanion);
     for (const runtimeMode of [
       "approval-required",
       "auto-accept-edits",
