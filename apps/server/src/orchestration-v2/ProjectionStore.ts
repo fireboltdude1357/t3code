@@ -4,6 +4,7 @@ import {
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
+  threadOwnerBotName,
 } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
@@ -11962,6 +11963,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ? {}
                 : { delegatedFrom: state.thread.delegatedFrom }),
               modelSelection: state.thread.modelSelection,
+              interactionMode: state.thread.interactionMode,
               settledOverride: state.thread.settledOverride,
               updatedAt: state.updatedAt,
               status: state.latestRunStatus,
@@ -12222,6 +12224,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const older = sql`
         SELECT t.thread_id, t.project_id,
           ${field("$.settledAt")} AS settled_at,
+          ${field("$.lineage.rootThreadId")} AS root_thread_id,
           json_type(t.payload_json, '$.delegatedFrom') AS delegated_from_type
         FROM orchestration_v2_projection_threads t ${index}
         WHERE t.deleted_at IS NULL
@@ -12247,20 +12250,46 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ORDER BY older.settled_at DESC, older.thread_id ASC
               LIMIT ${limit}
             `;
+      // One statement, so totals and bot rows share a snapshot. The prefix only narrows the bot
+      // rows; threadOwnerBotName decides, as snapshots do.
       const countRows =
         limit !== 0
           ? []
-          : yield* sql<{ readonly project_id: string; readonly count: number }>`
-              WITH older AS (${older})
-              SELECT older.project_id, COUNT(*) AS count FROM older
-              WHERE ${listed}
-              GROUP BY older.project_id
+          : yield* sql<{
+              readonly project_id: string;
+              readonly count: number | null;
+              readonly thread_id: string | null;
+              readonly root_thread_id: string | null;
+            }>`
+              WITH older AS (${older}), below AS (SELECT * FROM older WHERE ${listed})
+              SELECT project_id, COUNT(*) AS count, NULL AS thread_id, NULL AS root_thread_id
+              FROM below GROUP BY project_id
+              UNION ALL
+              SELECT project_id, NULL, thread_id, root_thread_id FROM below
+              WHERE substr(thread_id, 1, 4) = 'bot:' OR substr(root_thread_id, 1, 4) = 'bot:'
             `;
+      const totals = new Map<string, number>();
+      const botCounts = new Map<string, number>();
+      for (const row of countRows) {
+        if (row.count !== null) {
+          totals.set(row.project_id, row.count);
+        } else if (
+          row.thread_id !== null &&
+          row.root_thread_id !== null &&
+          threadOwnerBotName({
+            id: row.thread_id,
+            lineage: { rootThreadId: row.root_thread_id },
+          }) !== null
+        ) {
+          botCounts.set(row.project_id, (botCounts.get(row.project_id) ?? 0) + 1);
+        }
+      }
       return {
         threadIds: pageRows.map((row) => ThreadId.make(row.thread_id)),
-        counts: countRows.map((row) => ({
-          projectId: ProjectId.make(row.project_id),
-          count: row.count,
+        counts: Array.from(totals, ([projectId, count]) => ({
+          projectId: ProjectId.make(projectId),
+          count,
+          botCount: botCounts.get(projectId) ?? 0,
         })),
       };
     }, Effect.mapError(shellSnapshotReadError));
