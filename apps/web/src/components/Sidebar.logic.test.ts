@@ -34,6 +34,7 @@ import {
   groupSidebarThreadsByProject,
   threadGroupDestinations,
   withoutRemovedCheckout,
+  setFileDragActive,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -1118,5 +1119,18 @@ describe("resolveScopedNewThreadProjectRef", () => {
         viewed: { environmentId: "env-remote", projectId: "api-remote" },
       }),
     ).toBe(remote);
+  });
+});
+
+describe("setFileDragActive", () => {
+  it("clears a file-drag highlight when the drag ends in the row's own window", () => {
+    const popoutView = new EventTarget() as Window;
+    const highlights: boolean[] = [];
+    setFileDragActive((active) => highlights.push(active), true, popoutView);
+
+    popoutView.dispatchEvent(new Event("dragend"));
+    popoutView.dispatchEvent(new Event("dragend"));
+
+    expect(highlights).toEqual([true, false]);
   });
 });
