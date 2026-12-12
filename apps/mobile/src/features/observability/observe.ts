@@ -1,6 +1,9 @@
 import Constants from "expo-constants";
 import { Observe } from "expo-observe";
 
+import { reportError } from "../../lib/errorReporter";
+import { setCrashReportsUserEnabled } from "./diagnosticsSetting";
+
 // Importing expo-observe installs its global JS error handler; reports leave only through the relay.
 const relayUrl: unknown = Constants.expoConfig?.extra?.relay?.url;
 const appVariant: unknown = Constants.expoConfig?.extra?.appVariant;
@@ -15,11 +18,15 @@ interface PromiseRejectionTracker {
 }
 
 // React Native tracks unhandled rejections only in development, for LogBox; Observe has no hook.
+// Hermes keeps one tracker, so this one also forwards to PostHog, which leaves its own off.
 if (!__DEV__) {
   const hermes: PromiseRejectionTracker | undefined = Reflect.get(globalThis, "HermesInternal");
   hermes?.enablePromiseRejectionTracker?.({
     allRejections: true,
-    onUnhandled: (_id, rejection) => Observe.reportError(rejection),
+    onUnhandled: (_id, rejection) => {
+      Observe.reportError(rejection);
+      reportError(rejection, { source: "unhandled-rejection" });
+    },
   });
 }
 
@@ -29,6 +36,9 @@ let latestConfiguration = 0;
 // Best effort: Observe skips the pass while it is backing off from a failed send.
 export async function setCrashReportsEnabled(enabled: boolean) {
   const configuration = ++latestConfiguration;
+  if (crashReportingAvailable) {
+    setCrashReportsUserEnabled(enabled);
+  }
   const dispatchingEnabled = crashReportingAvailable && enabled;
   if (dispatchingEnabled) {
     await Observe.dispatchEvents();
