@@ -1,4 +1,21 @@
 {
+  "1fa6ef3e8d285001": "Link zur Sitzungsaufzeichnung kopieren",
+  "9ad3ba6b7211be13": "Sitzungs-ID kopieren",
+  "353879f27e142e45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktives Flag"],
+        "other": [["count"], " aktive Flags"]
+      }
+    ]
+  ],
+  "2beba78445984239": "Neu laden fehlgeschlagen",
+  "f67c7b781fd4841e": "Sitzungsaufzeichnung",
+  "5b17c7a69ad50e4d": "Keine aktive Sitzung",
+  "428cc075625a0e50": "Feature-Flags neu laden",
+  "bab04c56684925d3": "Dieser Build zeichnet Sitzungen für das T3 Code-Team auf, einschließlich Bildschirm, Tippen und Konsolenprotokollen. Teile den Link, wenn du einen Fehler meldest, damit das Team sehen kann, was passiert ist.",
   "20bcb51b72f81d18": "Trotzdem laden",
   "ff043b6f11a3c75e": "Diese Datei ist zu groß für die Vorschau.",
   "1cddd78588e82fc5": "Chats",
