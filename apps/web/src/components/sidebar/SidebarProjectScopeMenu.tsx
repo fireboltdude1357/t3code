@@ -17,6 +17,7 @@ import {
 } from "react";
 
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
+import { isMouseEvent } from "~/lib/domRealm";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { shortcutLabelForCommand } from "~/keybindings";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
@@ -227,7 +228,7 @@ export function SidebarProjectScopeMenu({
         if (
           key !== ADD_PROJECT_SCOPE_ITEM_VALUE &&
           key !== ALL_PROJECTS_SCOPE_VALUE &&
-          eventDetails.event instanceof MouseEvent &&
+          isMouseEvent(eventDetails.event) &&
           eventDetails.event.shiftKey
         ) {
           // Canceling skips Base UI's commit, which would freeze the search query, and its close.
