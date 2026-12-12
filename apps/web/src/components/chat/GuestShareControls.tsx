@@ -16,7 +16,6 @@ import { useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
-import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useQuietThreadProjection } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
@@ -24,6 +23,7 @@ import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { DialogWindow } from "../DialogWindow";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -42,25 +42,26 @@ import { type ChatFileAttachment, isImageAttachment } from "../../types";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
 import { GuestMessageAttachments } from "./GuestMessageAttachments";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
-import { guestShareDialogThreadAtom } from "./guestShareDialogState";
+import { guestShareDialog } from "./guestShareDialogState";
 
 function useThreadGuestShare(threadRef: ScopedThreadRef | null): ThreadGuestShare | null {
   return useQuietThreadProjection(threadRef)?.projection.thread.guestShare ?? null;
 }
 
 export function GuestShareDialogHost() {
-  const request = useAtomValue(guestShareDialogThreadAtom);
+  const request = useAtomValue(guestShareDialog.atom);
   const container = useOpenSidebarPopoutRoot(request?.container ?? null);
   if (request === null) return null;
-  const { threadRef } = request;
+  const close = () => guestShareDialog.close(request);
+  const dialog = <GuestShareDialog threadRef={request.threadRef} onClose={close} />;
   return (
-    <PortalContainerContext value={container ?? undefined}>
-      <GuestShareDialog
-        key={`${threadRef.environmentId}:${threadRef.threadId}`}
-        threadRef={threadRef}
-        onClose={() => appAtomRegistry.set(guestShareDialogThreadAtom, null)}
-      />
-    </PortalContainerContext>
+    <DialogWindow key={request.id} onWindowClosed={close}>
+      {container ? (
+        <PortalContainerContext value={container}>{dialog}</PortalContainerContext>
+      ) : (
+        dialog
+      )}
+    </DialogWindow>
   );
 }
 

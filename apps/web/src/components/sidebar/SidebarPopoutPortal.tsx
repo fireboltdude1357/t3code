@@ -3,6 +3,8 @@ import { useEffect, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
 import { isElectron } from "../../env";
+import { OwnerWindowContext } from "../../lib/ownerWindow";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import ThreadSidebar from "../Sidebar";
 import { PortalContainerContext } from "../ui/portal-container";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
@@ -57,6 +59,10 @@ export function SidebarPopoutPortal({
               <ThreadSidebar routeReveal={routeReveal} />
             </Sidebar>
           </div>
+          {/* Confirmations asked from here; docking cancels any still open. */}
+          <OwnerWindowContext value={popout.window}>
+            <ConfirmDialogHost />
+          </OwnerWindowContext>
         </SharedTooltipProvider>
       </PortalContainerContext>
     </SidebarPopoutContext>,
