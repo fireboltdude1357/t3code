@@ -1,5 +1,5 @@
-import { isElement } from "./domRealm";
 import { isForwardingKey } from "./forwardedKeyScope";
+import { isElementOfAnyWindow } from "./ownerWindow";
 
 const EDITABLE_SELECTOR = [
   "input",
@@ -18,7 +18,7 @@ const EDITABLE_SELECTOR = [
 export function isEditableFocused(target?: EventTarget | null): boolean {
   if (target === undefined && isForwardingKey()) return false;
   const focused = target === undefined ? document.activeElement : target;
-  let element = isElement(focused) ? focused : null;
+  let element = isElementOfAnyWindow(focused) ? focused : null;
   while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
   return element !== null && element.closest(EDITABLE_SELECTOR) !== null;
 }
