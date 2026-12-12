@@ -7,9 +7,10 @@ import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../termina
 
 export type TerminalFocusOwner = "drawer" | "right-panel";
 
-export function getTerminalFocusOwner(): TerminalFocusOwner | null {
+/** `doc` is the window to ask about: each thread pop-out has its own focus. */
+export function getTerminalFocusOwner(doc: Document = document): TerminalFocusOwner | null {
   if (isForwardingKey()) return null;
-  const activeElement = document.activeElement;
+  const activeElement = doc.activeElement;
   if (!(activeElement instanceof HTMLElement)) return null;
   if (!activeElement.isConnected) return null;
   const owner = activeElement.closest<HTMLElement>("[data-terminal-owner]")?.dataset.terminalOwner;
@@ -17,8 +18,8 @@ export function getTerminalFocusOwner(): TerminalFocusOwner | null {
   return null;
 }
 
-export function isTerminalFocused(): boolean {
-  return getTerminalFocusOwner() !== null;
+export function isTerminalFocused(doc: Document = document): boolean {
+  return getTerminalFocusOwner(doc) !== null;
 }
 
 export function subscribeToTerminalFocusChanges(listener: () => void): () => void {
@@ -270,5 +271,5 @@ export function focusTerminalViewport(input: {
   if (!input.canOperate || !input.visible) return false;
   input.mount.focus({ preventScroll: true });
   input.surface?.focus();
-  return input.mount.contains(document.activeElement);
+  return input.mount.contains(input.mount.ownerDocument.activeElement);
 }

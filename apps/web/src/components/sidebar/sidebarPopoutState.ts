@@ -68,6 +68,11 @@ export function focusedSidebarPopoutRoot(): HTMLElement | null {
   return state.status === "popped" && focusedSidebarPopoutDocument() !== null ? state.root : null;
 }
 
+/** The popout's window while it has focus, so a confirmation asked from there opens there. */
+export function focusedSidebarPopoutWindow(): Window | null {
+  return state.status === "popped" && focusedSidebarPopoutRoot() !== null ? state.window : null;
+}
+
 /** `root` while its popout is still open, so a dialog it started never draws into a closed window. */
 export function useOpenSidebarPopoutRoot(root: HTMLElement | null): HTMLElement | null {
   const current = useSidebarPopoutState();
