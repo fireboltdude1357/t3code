@@ -1,5 +1,6 @@
 import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts";
 
+import { focusedSidebarPopoutWindow } from "./components/sidebar/sidebarPopoutState";
 import { useThreadPopoutStore } from "./threadPopoutStore";
 
 type Confirmation = {
@@ -85,6 +86,8 @@ export function confirmDialogsFor(view: Window) {
 }
 
 function workingWindow() {
+  const sidebarPopout = focusedSidebarPopoutWindow();
+  if (sidebarPopout) return sidebarPopout;
   const { popouts, workingKey } = useThreadPopoutStore.getState();
   return popouts.find((popout) => popout.key === workingKey)?.window ?? globalThis.window;
 }
