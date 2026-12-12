@@ -1,4 +1,21 @@
 {
+  "1fa6ef3e8d285001": "Kopiera länk till sessionsinspelningen",
+  "9ad3ba6b7211be13": "Kopiera sessions-ID",
+  "353879f27e142e45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aktiv flagga"],
+        "other": [["count"], " aktiva flaggor"]
+      }
+    ]
+  ],
+  "2beba78445984239": "Kunde inte läsa in igen",
+  "f67c7b781fd4841e": "Sessionsinspelning",
+  "5b17c7a69ad50e4d": "Ingen aktiv session",
+  "428cc075625a0e50": "Läs in funktionsflaggor igen",
+  "bab04c56684925d3": "Den här versionen spelar in sessioner åt T3 Code-teamet, inklusive skärmen, tryck och konsolloggar. Dela länken när du rapporterar en bugg så att teamet kan se vad som hände.",
   "20bcb51b72f81d18": "Läs in ändå",
   "ff043b6f11a3c75e": "Filen är för stor för att förhandsgranska.",
   "1cddd78588e82fc5": "Chattar",
