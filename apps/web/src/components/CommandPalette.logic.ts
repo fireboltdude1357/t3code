@@ -919,6 +919,23 @@ export interface AddProjectEnvironmentOption {
   readonly status: string;
 }
 
+/**
+ * Base order for the machines a project can be added to or created on. The
+ * machine new work lands on leads, so a single-step add or new project starts
+ * there, then this device, then the rest by name.
+ */
+export function compareAddProjectEnvironmentOptions(leadEnvironmentId: EnvironmentId | null) {
+  const rank = (option: Pick<AddProjectEnvironmentOption, "environmentId" | "isPrimary">) =>
+    option.environmentId === leadEnvironmentId ? 0 : option.isPrimary ? 1 : 2;
+  return (
+    left: Pick<AddProjectEnvironmentOption, "environmentId" | "isPrimary" | "label">,
+    right: Pick<AddProjectEnvironmentOption, "environmentId" | "isPrimary" | "label">,
+  ) =>
+    rank(left) - rank(right) ||
+    left.label.localeCompare(right.label) ||
+    String(left.environmentId).localeCompare(String(right.environmentId));
+}
+
 export type AddProjectCloneFlow =
   | {
       readonly step: "repository";

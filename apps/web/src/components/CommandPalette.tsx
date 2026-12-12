@@ -129,6 +129,7 @@ import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
+import { useDefaultEnvironmentId } from "../state/defaultEnvironment";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
@@ -241,6 +242,7 @@ import {
   resolveAddProjectEntry,
   type AddProjectCloneFlow,
   type AddProjectEnvironmentOption,
+  compareAddProjectEnvironmentOptions,
   buildPaletteRemoteSourceReadiness,
   errorMessage,
   getEnvironmentBrowsePlatform,
@@ -561,6 +563,7 @@ function OpenCommandPaletteDialog(props: {
   });
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const defaultEnvironmentId = useDefaultEnvironmentId();
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
@@ -787,18 +790,8 @@ function OpenCommandPaletteDialog(props: {
       : null;
   };
 
-  const compareAddProjectEnvironmentBaseOrder = (
-    left: AddProjectEnvironmentOption,
-    right: AddProjectEnvironmentOption,
-  ) => {
-    if (left.isPrimary !== right.isPrimary) {
-      return left.isPrimary ? -1 : 1;
-    }
-    return (
-      left.label.localeCompare(right.label) ||
-      String(left.environmentId).localeCompare(String(right.environmentId))
-    );
-  };
+  const compareAddProjectEnvironmentBaseOrder =
+    compareAddProjectEnvironmentOptions(defaultEnvironmentId);
   const addProjectEnvironmentOptions = (() => {
     const options = environments
       .filter((environment) => canCreateProjectInEnvironment(environment.connection.phase))
