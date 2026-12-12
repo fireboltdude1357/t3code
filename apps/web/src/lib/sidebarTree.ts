@@ -1,3 +1,5 @@
+import { isElement, isHTMLElement, isNode } from "./domRealm";
+
 const ROW = "[data-sidebar-row]";
 
 /** Ref callback for a sidebar list; installs its keyboard navigation and returns its cleanup. */
@@ -10,6 +12,9 @@ export function attachSidebarTree(element: HTMLElement | null) {
  * Rows stay ordinary buttons in the Tab order so screen readers can browse the list.
  */
 export function installSidebarTree(root: HTMLElement) {
+  // The list may render in the popped-out sidebar's window.
+  const ownerDocument = root.ownerDocument;
+  const ownerWindow = ownerDocument.defaultView ?? window;
   let focusedId: string | undefined;
   let focusedParent: string | undefined;
   let focusedIndex = -1;
@@ -43,10 +48,10 @@ export function installSidebarTree(root: HTMLElement) {
   // A row that moves shelves remounts and drops focus to the body; follow it.
   const restoreFocus = () => {
     if (!ownsFocus || focusedId === undefined) return;
-    const active = document.activeElement;
+    const active = ownerDocument.activeElement;
     const lost =
-      active === document.body ||
-      (active instanceof HTMLElement &&
+      active === ownerDocument.body ||
+      (isHTMLElement(active) &&
         root.contains(active) &&
         active.matches(ROW) &&
         !isVisibleRow(active));
@@ -63,15 +68,14 @@ export function installSidebarTree(root: HTMLElement) {
   // Clicking non-focusable content, including empty list space, drops focus to the body
   // without a focusin event. A click on the focused row fires no focusin either.
   const onPointerDown = (event: PointerEvent) => {
-    const focusable =
-      event.target instanceof Element
-        ? event.target.closest(`${ROW}, button, a[href], input, [tabindex]`)
-        : null;
+    const focusable = isElement(event.target)
+      ? event.target.closest(`${ROW}, button, a[href], input, [tabindex]`)
+      : null;
     ownsFocus = focusable !== null && root.contains(focusable);
   };
   const onFocus = (event: FocusEvent) => {
-    ownsFocus = root.contains(event.target as Node);
-    if (!ownsFocus || !(event.target instanceof HTMLElement)) return;
+    ownsFocus = isNode(event.target) && root.contains(event.target);
+    if (!ownsFocus || !isHTMLElement(event.target)) return;
     const row = ownerRow(event.target);
     if (!row) return;
     focusedId = row.dataset.sidebarRow;
@@ -87,7 +91,7 @@ export function installSidebarTree(root: HTMLElement) {
       !event.ctrlKey &&
       !event.metaKey &&
       (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) &&
-      row instanceof HTMLElement &&
+      isHTMLElement(row) &&
       row.matches(ROW)
     ) {
       event.preventDefault();
@@ -104,7 +108,7 @@ export function installSidebarTree(root: HTMLElement) {
       event.shiftKey
     )
       return;
-    if (!(row instanceof HTMLElement) || !row.matches(ROW)) return;
+    if (!isHTMLElement(row) || !row.matches(ROW)) return;
     const rows = visibleRows();
     const index = rows.indexOf(row);
     if (index < 0) return;
@@ -150,14 +154,14 @@ export function installSidebarTree(root: HTMLElement) {
     contextMenuRow = undefined;
     event.preventDefault();
     event.stopPropagation();
-    if (document.activeElement !== row || !row.isConnected) return;
+    if (ownerDocument.activeElement !== row || !row.isConnected) return;
     const rect = row.getBoundingClientRect();
     // Like VS Code's list, suppress keydown and open on release. Reuse the row's
     // selection-aware handler, including its Electron native menu route.
     row.dispatchEvent(
       // A PointerEvent, as Chromium sends, keeps button -1 (a MouseEvent clamps it to 0),
       // which contextMenuSourceOf reads as a keyboard-opened menu.
-      new PointerEvent("contextmenu", {
+      new ownerWindow.PointerEvent("contextmenu", {
         bubbles: true,
         cancelable: true,
         button: -1,
@@ -173,14 +177,14 @@ export function installSidebarTree(root: HTMLElement) {
     attributes: true,
     attributeFilter: ["hidden", "inert", "aria-hidden"],
   });
-  document.addEventListener("focusin", onFocus);
-  document.addEventListener("pointerdown", onPointerDown, true);
+  ownerDocument.addEventListener("focusin", onFocus);
+  ownerDocument.addEventListener("pointerdown", onPointerDown, true);
   root.addEventListener("keydown", onKeyDown, true);
   root.addEventListener("keyup", onKeyUp, true);
   return () => {
     observer.disconnect();
-    document.removeEventListener("focusin", onFocus);
-    document.removeEventListener("pointerdown", onPointerDown, true);
+    ownerDocument.removeEventListener("focusin", onFocus);
+    ownerDocument.removeEventListener("pointerdown", onPointerDown, true);
     root.removeEventListener("keydown", onKeyDown, true);
     root.removeEventListener("keyup", onKeyUp, true);
   };
