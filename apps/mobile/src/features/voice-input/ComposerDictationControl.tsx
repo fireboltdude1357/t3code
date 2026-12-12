@@ -286,3 +286,18 @@ export function ComposerDictationButton(props: {
     />
   );
 }
+
+export function ComposerVoiceModeAction(props: {
+  readonly size?: "regular" | "large";
+  readonly onPress: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <VoiceActionButton
+      size={props.size}
+      accessibilityLabel={gt`Voice Mode`}
+      icon="waveform"
+      onPress={props.onPress}
+    />
+  );
+}
