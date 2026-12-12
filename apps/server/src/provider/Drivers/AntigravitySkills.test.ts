@@ -340,4 +340,250 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
         ]);
       }),
   );
+
+  it.effect(
+    "gives project skills priority over user config skills and scans config skills once when listed in profile skills.json",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const input = yield* makeWorkspace();
+        const userConfigSkills = path.join(input.userHome, ".gemini", "config", "skills");
+        const projectSkillPath = yield* writeSkill(
+          path.join(input.cwd, ".gemini", "skills", "review"),
+          "---\nname: review\ndescription: Project review.\n---\n",
+        );
+        yield* writeSkill(
+          path.join(userConfigSkills, "review"),
+          "---\nname: review\ndescription: User review.\n---\n",
+        );
+        const globalOnlyPath = yield* writeSkill(
+          path.join(userConfigSkills, "global-only"),
+          "---\nname: global-only\ndescription: User only.\n---\n",
+        );
+        // Oversized placeholder entries that fit once within MAX_SCAN_ENTRIES (10,000)
+        // but would exhaust the budget if userConfigSkills were scanned twice.
+        const fillerDir = path.join(userConfigSkills, "global-only");
+        yield* Effect.forEach(
+          Array.from({ length: 5_200 }, (_, index) => index),
+          (index) => fileSystem.writeFileString(path.join(fillerDir, `f-${index}`), ""),
+          { concurrency: 64 },
+        );
+        // Before first launch, a filtered global skills.json must not suppress the unfiltered
+        // config/skills fallback or double-charge the 5,200-entry folder.
+        const userSkillsJson = path.join(input.userHome, ".gemini", "config", "skills.json");
+        yield* fileSystem.writeFileString(
+          userSkillsJson,
+          JSON.stringify({
+            entries: [{ path: userConfigSkills, include_only: ["global-only"] }],
+          }),
+        );
+        const draftPath = yield* writeSkill(
+          path.join(userConfigSkills, "draft"),
+          "---\nname: draft\ndescription: Draft skill.\n---\n",
+        );
+        const expected = [
+          {
+            name: "draft",
+            description: "Draft skill.",
+            path: draftPath,
+            scope: "user",
+            enabled: true,
+          },
+          {
+            name: "global-only",
+            description: "User only.",
+            path: globalOnlyPath,
+            scope: "user",
+            enabled: true,
+          },
+          {
+            name: "review",
+            description: "Project review.",
+            path: projectSkillPath,
+            scope: "project",
+            enabled: true,
+          },
+        ];
+        assert.deepEqual(yield* discoverAntigravitySkills(input), expected);
+
+        // After launch, profile skills.json inherits the filtered global manifest and lists
+        // userConfigSkills unfiltered; the 5,200-entry folder must still be charged once.
+        const profileConfigDir = path.join(input.profileDirectory, "config");
+        yield* fileSystem.makeDirectory(profileConfigDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(profileConfigDir, "skills.json"),
+          JSON.stringify({
+            inherits: [{ path: userSkillsJson }],
+            entries: [{ path: userConfigSkills }],
+          }),
+        );
+
+        assert.deepEqual(yield* discoverAntigravitySkills(input), expected);
+
+        // A profile-owned filtered registration of userConfigSkills keeps excluded skills out,
+        // and inheriting .agent/skills.json from .agents/skills.json still resolves cwd-relative
+        // entries when .agent/skills.json runs at top level.
+        yield* fileSystem.writeFileString(
+          path.join(profileConfigDir, "skills.json"),
+          JSON.stringify({
+            entries: [{ path: userConfigSkills, exclude: ["draft"] }],
+          }),
+        );
+        const agentRelPath = yield* writeSkill(
+          path.join(input.cwd, "tools", "demo"),
+          "---\nname: demo\n---\n",
+        );
+        yield* fileSystem.makeDirectory(path.join(input.cwd, ".agents"), { recursive: true });
+        yield* fileSystem.makeDirectory(path.join(input.cwd, ".agent"), { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(input.cwd, ".agents", "skills.json"),
+          JSON.stringify({ inherits: [{ path: ".agent/skills.json" }] }),
+        );
+        yield* fileSystem.writeFileString(
+          path.join(input.cwd, ".agent", "skills.json"),
+          JSON.stringify({ entries: [{ path: "tools/demo" }] }),
+        );
+        assert.deepEqual(yield* discoverAntigravitySkills(input), [
+          { name: "demo", path: agentRelPath, scope: "project", enabled: true },
+          {
+            name: "global-only",
+            description: "User only.",
+            path: globalOnlyPath,
+            scope: "user",
+            enabled: true,
+          },
+          {
+            name: "review",
+            description: "Project review.",
+            path: projectSkillPath,
+            scope: "project",
+            enabled: true,
+          },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "bounds repeated filtered walks and shared plugin walks while preserving shallower inherits",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const input = yield* makeWorkspace();
+
+        // A shared manifest first reached at MAX_INHERIT_DEPTH (10) still traverses its child
+        // when reached again at depth 1.
+        const chainDir = path.join(input.cwd, "chain");
+        yield* fileSystem.makeDirectory(chainDir, { recursive: true });
+        const leafDir = path.join(chainDir, "leaf-skills");
+        const leafPath = yield* writeSkill(path.join(leafDir, "leaf"), "---\nname: leaf\n---\n");
+        const leafManifest = path.join(chainDir, "leaf.json");
+        yield* fileSystem.writeFileString(
+          leafManifest,
+          JSON.stringify({ entries: [{ path: leafDir }] }),
+        );
+        const sharedManifest = path.join(chainDir, "shared.json");
+        yield* fileSystem.writeFileString(
+          sharedManifest,
+          JSON.stringify({ inherits: [{ path: leafManifest }] }),
+        );
+        let nextTarget = sharedManifest;
+        for (let step = 9; step >= 1; step -= 1) {
+          const hop = path.join(chainDir, `hop-${step}.json`);
+          yield* fileSystem.writeFileString(
+            hop,
+            JSON.stringify({ inherits: [{ path: nextTarget }] }),
+          );
+          nextTarget = hop;
+        }
+        yield* fileSystem.makeDirectory(path.join(input.cwd, ".agents"), { recursive: true });
+        yield* fileSystem.makeDirectory(path.join(input.cwd, ".agent"), { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(input.cwd, ".agents", "skills.json"),
+          JSON.stringify({ inherits: [{ path: nextTarget }] }),
+        );
+        yield* fileSystem.writeFileString(
+          path.join(input.cwd, ".agent", "skills.json"),
+          JSON.stringify({ inherits: [{ path: sharedManifest }] }),
+        );
+        assert.deepEqual(yield* discoverAntigravitySkills(input), [
+          { name: "leaf", path: leafPath, scope: "project", enabled: true },
+        ]);
+
+        // Repeated identical filters deduplicate, while distinct filters and repeated plugin walks
+        // over a large folder still charge MAX_SCAN_ENTRIES (10,000).
+        const sharedParent = path.join(input.cwd, "shared-parent");
+        const bigCollection = path.join(sharedParent, "big-child");
+        const keptPath = yield* writeSkill(
+          path.join(bigCollection, "kept"),
+          "---\nname: kept\n---\n",
+        );
+        yield* Effect.forEach(
+          Array.from({ length: 3_500 }, (_, index) => index),
+          (index) => fileSystem.writeFileString(path.join(bigCollection, `filler-${index}`), ""),
+          { concurrency: 64 },
+        );
+        yield* fileSystem.remove(path.join(input.cwd, ".agent", "skills.json"));
+        yield* fileSystem.writeFileString(
+          path.join(input.cwd, ".agents", "skills.json"),
+          JSON.stringify({
+            entries: [
+              { path: bigCollection, include_only: ["kept"] },
+              { path: bigCollection, include_only: ["kept"] },
+              { path: bigCollection, include_only: ["kept"] },
+            ],
+          }),
+        );
+        assert.deepEqual(yield* discoverAntigravitySkills(input), [
+          { name: "kept", path: keptPath, scope: "project", enabled: true },
+        ]);
+
+        yield* fileSystem.writeFileString(
+          path.join(input.cwd, ".agents", "skills.json"),
+          JSON.stringify({
+            entries: [
+              { path: bigCollection, exclude: ["a"] },
+              { path: bigCollection, exclude: ["b"] },
+              { path: bigCollection, exclude: ["c"] },
+            ],
+          }),
+        );
+        const distinctFilterResult = yield* discoverAntigravitySkills(input).pipe(Effect.result);
+        assert.equal(distinctFilterResult._tag, "Failure");
+        if (distinctFilterResult._tag === "Failure") {
+          assert.equal(distinctFilterResult.failure.reason, "scan-budget-exhausted");
+        }
+
+        yield* fileSystem.remove(path.join(input.cwd, ".agents", "skills.json"));
+        const pluginsDir = path.join(input.profileDirectory, "config", "plugins");
+        for (const plugin of ["p1", "p2", "p3"]) {
+          const pluginDir = path.join(pluginsDir, plugin);
+          yield* fileSystem.makeDirectory(pluginDir, { recursive: true });
+          yield* fileSystem.writeFileString(
+            path.join(pluginDir, "plugin.json"),
+            JSON.stringify({ name: plugin, skills: bigCollection }),
+          );
+        }
+        const pluginBudgetResult = yield* discoverAntigravitySkills(input).pipe(Effect.result);
+        assert.equal(pluginBudgetResult._tag, "Failure");
+        if (pluginBudgetResult._tag === "Failure") {
+          assert.equal(pluginBudgetResult.failure.reason, "scan-budget-exhausted");
+        }
+
+        // Multiple plugins sharing a parent whose child folder holds 3,500 entries also charge
+        // the child listing per plugin walk instead of bypassing MAX_SCAN_ENTRIES.
+        for (const plugin of ["p1", "p2", "p3"]) {
+          yield* fileSystem.writeFileString(
+            path.join(pluginsDir, plugin, "plugin.json"),
+            JSON.stringify({ name: plugin, skills: sharedParent }),
+          );
+        }
+        const pluginChildBudgetResult = yield* discoverAntigravitySkills(input).pipe(Effect.result);
+        assert.equal(pluginChildBudgetResult._tag, "Failure");
+        if (pluginChildBudgetResult._tag === "Failure") {
+          assert.equal(pluginChildBudgetResult.failure.reason, "scan-budget-exhausted");
+        }
+      }),
+  );
 });
