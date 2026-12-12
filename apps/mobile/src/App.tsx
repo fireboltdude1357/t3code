@@ -27,6 +27,8 @@ import { ProjectChipIconRasterizer } from "./native/ProjectChipIconImages";
 import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet";
 import * as Dialog from "./components/ui/Dialog";
 import { CloudAuthProvider } from "./features/cloud/CloudAuthProvider";
+import { PostHogAnalyticsProvider } from "./features/observability/PostHogAnalyticsProvider";
+import { trackPostHogScreen } from "./features/observability/posthog";
 import { prepareNativeShowcaseCapture } from "./features/showcase/nativeShowcaseScene";
 import { installShowcaseCapture } from "./features/showcase/ShowcaseCaptureCoordinator";
 import {
@@ -193,6 +195,7 @@ function handleNavigationStateChange(state: NavigationState | undefined): void {
   presentPendingIncomingShare();
   resolvePendingNewTaskPromptLink(state);
   resolvePendingThreadPromptLink(state);
+  trackPostHogScreen(state);
   if (!state) return;
   // A launch that opens another route has no Home rows for the splash to wait for.
   if (state.routes[state.index]?.name !== "Home") settleLaunchSplashHomeRows();
@@ -300,11 +303,13 @@ export default function App() {
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
       <CloudAuthProvider>
-        <AppearancePreferencesProvider>
-          <I18nProvider>
-            <AppContent />
-          </I18nProvider>
-        </AppearancePreferencesProvider>
+        <PostHogAnalyticsProvider>
+          <AppearancePreferencesProvider>
+            <I18nProvider>
+              <AppContent />
+            </I18nProvider>
+          </AppearancePreferencesProvider>
+        </PostHogAnalyticsProvider>
       </CloudAuthProvider>
     </RegistryContext.Provider>
   );
