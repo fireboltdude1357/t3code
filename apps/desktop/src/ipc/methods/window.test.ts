@@ -30,6 +30,7 @@ import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts
 import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
+import * as ElectronMenu from "../../electron/ElectronMenu.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -39,6 +40,7 @@ import {
   pickFolder,
   probeRemoteEditors,
   readMedia,
+  showContextMenu,
   syncHtmlFullscreen,
   toLocalBackendPath,
 } from "./window.ts";
@@ -422,6 +424,54 @@ describe("readMedia", () => {
       assert.isTrue(cancelled);
       // The stream pulls once to fill its queue before anyone reads.
       assert.isAtMost(pulls, 1);
+    }),
+  );
+});
+
+describe("showContextMenu", () => {
+  const main = { id: 1 } as Electron.BrowserWindow;
+  const popout = { id: 2 } as Electron.BrowserWindow;
+  const menuOwner = (
+    target: "sidebar-popout" | undefined,
+    sidebarPopout: Option.Option<Electron.BrowserWindow>,
+  ) =>
+    Effect.gen(function* () {
+      const owners: Electron.BrowserWindow[] = [];
+      yield* showContextMenu
+        .handler({ items: [{ id: "copy", label: "Copy" }], ...(target ? { target } : {}) })
+        .pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(ElectronMenu.ElectronMenu)({
+                showContextMenu: ({ window }) =>
+                  Effect.sync(() => {
+                    owners.push(window);
+                    return Option.none();
+                  }),
+              }),
+              Layer.mock(ElectronWindow.ElectronWindow)({
+                currentMainOrFirst: Effect.succeedSome(main),
+                focusedMainOrFirst: Effect.succeed(
+                  Option.isSome(sidebarPopout) ? sidebarPopout : Option.some(main),
+                ),
+                sidebarPopout: Effect.succeed(sidebarPopout),
+              }),
+            ),
+          ),
+        );
+      return owners[0];
+    });
+
+  it.effect("opens each window's menu over that window, whichever one has focus", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* menuOwner("sidebar-popout", Option.some(popout)), popout);
+      assert.strictEqual(yield* menuOwner(undefined, Option.some(popout)), main);
+    }),
+  );
+
+  it.effect("falls back to the main window when the popout is gone", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* menuOwner("sidebar-popout", Option.none()), main);
     }),
   );
 });
