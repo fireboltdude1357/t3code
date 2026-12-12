@@ -3174,6 +3174,7 @@
   "c067130b3f0daf9d": ["Glöm ", ["title"]],
   "7fd64dbb5d3ef423": "Molnleverantör",
   "bd9f90b23eb90dc2": "Använd din egen API-nyckel",
+  "3d73d849ff490318": "Aktivera diktering",
   "f524249a7d244eac": "Transkribera på",
   "d794ec1b0592d85a": "Den här enheten",
   "b9ae8ebd3b9b0fa2": "Ljudet stannar på den här enheten och transkriberas här.",
@@ -3674,7 +3675,6 @@
     " Texten slutar med:"
   ],
   "1da0581ed9634ac7": "Den här anslutningen kan inte svara på godkännanden.",
-  "c7fbdfe4a3bb4ac9": "Användarindata krävs",
   "a42873ec14e92426": [
     [
       "count",
@@ -12520,34 +12520,6 @@
     ]
   ],
   "14e81fc5c0d311d9": "Fäll ihop användarindata",
-  "4a498d0b15b91d52": "Användarindata krävs",
-  "c13b0dcd28ab3056": {
-    "t": "Plural",
-    "i": 1,
-    "d": {
-      "b": {
-        "one": {
-          "t": "C2",
-          "i": 2,
-          "c": [
-            {
-              "i": 3,
-              "v": "v"
-            },
-            " fråga"
-          ]
-        },
-        "other": [
-          {
-            "i": 2,
-            "v": "v"
-          },
-          " frågor"
-        ]
-      },
-      "t": "p"
-    }
-  },
   "d6b5637818cf8693": "Välj alla som stämmer",
   "545e67cafc32dc6b": "Den här anslutningen kan inte skicka svar.",
   "24072b0c95f5549b": [
@@ -14005,6 +13977,15 @@
   },
   "123f1ac54b4e2667": "Röstläget kunde inte nå sin chatt. Försök igen när du har täckning.",
   "675ace56292fd9f2": "Filtrera efter projekt",
+  "291741e84bb0c0fd": "Ändra storlek på bifogade bilder",
+  "602d54948e55dfc7": "Skala bifogade bilder till högst 2000px på den längsta sidan. Stäng av för att behålla originalmåtten upp till 10 MB; vissa leverantörer avvisar för stora bilder i långa trådar.",
+  "4daec1de835dc173": "bilagor",
+  "5af6e43fb2e80520": "ändra storlek på bifogade bilder",
+  "5875fe560386f2e8": "bildskalning",
+  "dc0b6c3b3e9d9c2c": "förminska",
+  "b871ee0fa3883270": "2000px",
+  "ff76abc4460e9be7": "full upplösning",
+  "d54b1c23533a3a4c": "originalstorlek",
   "7a101aceb8045610": [
     [
       "count",
@@ -14048,5 +14029,6 @@
     ")"
   ],
   "c868b348e6b2f4b0": "Ta bort från kön",
-  "a8edc9a3b31cf829": "Ta bort från kön?"
+  "a8edc9a3b31cf829": "Ta bort från kön?",
+  "eaf3beb8101eccd9": "Inget valt"
 }

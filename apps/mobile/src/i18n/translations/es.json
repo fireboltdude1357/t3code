@@ -3200,6 +3200,7 @@
   "c067130b3f0daf9d": ["Olvidar ", ["title"]],
   "7fd64dbb5d3ef423": "Proveedor en la nube",
   "bd9f90b23eb90dc2": "Usar tu propia clave de API",
+  "3d73d849ff490318": "Activar el dictado",
   "f524249a7d244eac": "Transcribir en",
   "d794ec1b0592d85a": "Este dispositivo",
   "b9ae8ebd3b9b0fa2": "El audio se queda en este dispositivo y se transcribe aquí.",
@@ -3704,7 +3705,6 @@
     " El texto termina con:"
   ],
   "1da0581ed9634ac7": "Esta conexión no puede responder a aprobaciones.",
-  "c7fbdfe4a3bb4ac9": "Se necesita una respuesta del usuario",
   "a42873ec14e92426": [
     [
       "count",
@@ -12632,34 +12632,6 @@
     ]
   ],
   "14e81fc5c0d311d9": "Contraer la entrada del usuario",
-  "4a498d0b15b91d52": "Se necesita una respuesta del usuario",
-  "c13b0dcd28ab3056": {
-    "t": "Plural",
-    "i": 1,
-    "d": {
-      "b": {
-        "one": {
-          "t": "C2",
-          "i": 2,
-          "c": [
-            {
-              "i": 3,
-              "v": "v"
-            },
-            " pregunta"
-          ]
-        },
-        "other": [
-          {
-            "i": 2,
-            "v": "v"
-          },
-          " preguntas"
-        ]
-      },
-      "t": "p"
-    }
-  },
   "d6b5637818cf8693": "Selecciona todas las opciones que correspondan",
   "545e67cafc32dc6b": "Esta conexión no puede enviar respuestas.",
   "24072b0c95f5549b": [
@@ -14147,6 +14119,15 @@
   },
   "123f1ac54b4e2667": "El modo de voz no pudo conectar con su chat. Inténtalo de nuevo cuando tengas señal.",
   "675ace56292fd9f2": "Filtrar por proyecto",
+  "291741e84bb0c0fd": "Redimensionar imágenes adjuntas",
+  "602d54948e55dfc7": "Escala las imágenes adjuntas a un máximo de 2000px en el lado más largo. Desactívalo para conservar las dimensiones originales hasta 10 MB; algunos proveedores rechazan imágenes muy grandes en hilos largos.",
+  "4daec1de835dc173": "adjuntos",
+  "5af6e43fb2e80520": "redimensionar imágenes adjuntas",
+  "5875fe560386f2e8": "redimensionamiento de imágenes",
+  "dc0b6c3b3e9d9c2c": "reducir escala",
+  "b871ee0fa3883270": "2000px",
+  "ff76abc4460e9be7": "resolución completa",
+  "d54b1c23533a3a4c": "tamaño original",
   "7a101aceb8045610": [
     [
       "count",
@@ -14194,5 +14175,6 @@
     ")"
   ],
   "c868b348e6b2f4b0": "Quitar de la cola",
-  "a8edc9a3b31cf829": "¿Quitar de la cola?"
+  "a8edc9a3b31cf829": "¿Quitar de la cola?",
+  "eaf3beb8101eccd9": "Ninguna opción seleccionada"
 }

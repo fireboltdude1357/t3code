@@ -297,10 +297,13 @@ const Preferences = Schema.Struct({
   connectDevicesSeenThrough: Schema.Record(Schema.String, Schema.Number),
   /** apps/mobile's preferred microphone priority list. */
   microphones: Schema.Array(MicrophoneEntrySchema),
+  dictationEnabled: Schema.Boolean,
   /** Whether iOS Live Activities / Android ongoing agent activity updates are enabled. */
   liveActivitiesEnabled: Schema.Boolean,
   /** Whether haptic ticks play while assistant replies stream in. */
   streamingHapticsEnabled: Schema.Boolean,
+  /** Scale attached images down to 2000px on the longest edge. */
+  resizeImageAttachments: Schema.Boolean,
   /** Fill usage limit bars from 0% to 100% used instead of draining remaining allowance. */
   usageLimitsShowUsed: Schema.Boolean,
 });
@@ -347,8 +350,10 @@ export const DEFAULT_PREFERENCES: Preferences = {
   hostPressureDismissals: [],
   connectDevicesSeenThrough: {},
   microphones: [],
+  dictationEnabled: true,
   liveActivitiesEnabled: true,
   streamingHapticsEnabled: false,
+  resizeImageAttachments: true,
   usageLimitsShowUsed: false,
 };
 
@@ -528,6 +533,11 @@ export function decodePreferences(raw: string | undefined): Preferences {
     microphones: Array.isArray(record.microphones)
       ? record.microphones.filter(Schema.is(MicrophoneEntrySchema))
       : DEFAULT_PREFERENCES.microphones,
+    dictationEnabled: fieldOr(
+      Schema.Boolean,
+      record.dictationEnabled,
+      DEFAULT_PREFERENCES.dictationEnabled,
+    ),
     liveActivitiesEnabled: fieldOr(
       Schema.Boolean,
       record.liveActivitiesEnabled,
@@ -537,6 +547,11 @@ export function decodePreferences(raw: string | undefined): Preferences {
       Schema.Boolean,
       record.streamingHapticsEnabled,
       DEFAULT_PREFERENCES.streamingHapticsEnabled,
+    ),
+    resizeImageAttachments: fieldOr(
+      Schema.Boolean,
+      record.resizeImageAttachments,
+      DEFAULT_PREFERENCES.resizeImageAttachments,
     ),
     usageLimitsShowUsed: fieldOr(
       Schema.Boolean,
