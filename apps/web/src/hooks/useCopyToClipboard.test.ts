@@ -7,9 +7,30 @@ import { toastManager } from "../components/ui/toast";
 import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
 import { writePngToClipboard, writeTextToClipboard } from "./useCopyToClipboard";
 
+const focusedPopout = vi.hoisted(() => ({ document: null as Document | null }));
+vi.mock("../components/sidebar/sidebarPopoutState", () => ({
+  focusedSidebarPopoutDocument: () => focusedPopout.document,
+}));
+
 describe("writeTextToClipboard", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    focusedPopout.document = null;
+  });
+
+  it("copies through the popped-out sidebar's clipboard while it has focus", async () => {
+    const mainWriteText = vi.fn().mockResolvedValue(undefined);
+    const popoutWriteText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("navigator", { clipboard: { writeText: mainWriteText } });
+    focusedPopout.document = {
+      defaultView: { navigator: { clipboard: { writeText: popoutWriteText } } },
+    } as unknown as Document;
+
+    await expect(writeTextToClipboard("thread-1")).resolves.toBe(true);
+
+    expect(popoutWriteText).toHaveBeenCalledWith("thread-1");
+    expect(mainWriteText).not.toHaveBeenCalled();
   });
 
   it("keeps caller-built rich HTML when attaching a context fragment", async () => {
