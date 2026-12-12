@@ -1,4 +1,21 @@
 {
+  "1fa6ef3e8d285001": "Copiar link da gravação da sessão",
+  "9ad3ba6b7211be13": "Copiar ID da sessão",
+  "353879f27e142e45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " flag ativa"],
+        "other": [["count"], " flags ativas"]
+      }
+    ]
+  ],
+  "2beba78445984239": "Não foi possível recarregar",
+  "f67c7b781fd4841e": "Gravação de sessão",
+  "5b17c7a69ad50e4d": "Nenhuma sessão ativa",
+  "428cc075625a0e50": "Recarregar feature flags",
+  "bab04c56684925d3": "Esta build grava sessões para a equipe do T3 Code, incluindo a tela, os toques e os logs do console. Compartilhe o link ao relatar um bug para que a equipe possa ver o que aconteceu.",
   "20bcb51b72f81d18": "Carregar mesmo assim",
   "ff043b6f11a3c75e": "Este arquivo é grande demais para a prévia.",
   "1cddd78588e82fc5": "Chats",
