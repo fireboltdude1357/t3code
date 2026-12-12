@@ -1,8 +1,9 @@
 import { isForwardingKey } from "./forwardedKeyScope";
 
-export function isPreviewFocused(): boolean {
+/** `doc` is the window to ask about: each thread pop-out has its own focus. */
+export function isPreviewFocused(doc: Document = document): boolean {
   if (isForwardingKey()) return false;
-  const activeElement = document.activeElement;
+  const activeElement = doc.activeElement;
   if (!(activeElement instanceof HTMLElement)) return false;
   if (!activeElement.isConnected) return false;
   if (activeElement.tagName.toLowerCase() === "webview") return true;

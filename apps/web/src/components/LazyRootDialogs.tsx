@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { lazy, Suspense, useEffect } from "react";
 
 import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
+import { DialogWindow } from "./DialogWindow";
 import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
 import { useOpenSidebarPopoutRoot } from "./sidebar/sidebarPopoutState";
 import { PortalContainerContext } from "./ui/portal-container";
@@ -21,12 +22,19 @@ export function CustomSnoozeDialogHost() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolves any pending snooze request promise with null when the dialog host unmounts
   useEffect(() => () => finishCustomSnooze(null), []);
   if (!request) return null;
+  const dialog = (
+    <Suspense fallback={null}>
+      <LazyCustomSnoozeDialog />
+    </Suspense>
+  );
   return (
-    <PortalContainerContext value={container ?? undefined}>
-      <Suspense fallback={null}>
-        <LazyCustomSnoozeDialog />
-      </Suspense>
-    </PortalContainerContext>
+    <DialogWindow onWindowClosed={() => finishCustomSnooze(null)}>
+      {container ? (
+        <PortalContainerContext value={container}>{dialog}</PortalContainerContext>
+      ) : (
+        dialog
+      )}
+    </DialogWindow>
   );
 }
 
