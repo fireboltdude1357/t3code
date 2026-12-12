@@ -35,6 +35,8 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { PortalContainerContext } from "../ui/portal-container";
+import { useOpenSidebarPopoutRoot } from "../sidebar/sidebarPopoutState";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { type ChatFileAttachment, isImageAttachment } from "../../types";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -48,11 +50,17 @@ function useThreadGuestShare(threadRef: ScopedThreadRef | null): ThreadGuestShar
 
 export function GuestShareDialogHost() {
   const request = useAtomValue(guestShareDialog.atom);
+  const container = useOpenSidebarPopoutRoot(request?.container ?? null);
   if (request === null) return null;
   const close = () => guestShareDialog.close(request);
+  const dialog = <GuestShareDialog threadRef={request.threadRef} onClose={close} />;
   return (
     <DialogWindow key={request.id} onWindowClosed={close}>
-      <GuestShareDialog threadRef={request.threadRef} onClose={close} />
+      {container ? (
+        <PortalContainerContext value={container}>{dialog}</PortalContainerContext>
+      ) : (
+        dialog
+      )}
     </DialogWindow>
   );
 }

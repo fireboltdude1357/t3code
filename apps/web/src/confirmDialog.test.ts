@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { DOCKED, publishSidebarPopoutState } from "./components/sidebar/sidebarPopoutState";
+
 import {
   confirmDialogsFor,
   requestConfirmDialog,
@@ -65,6 +67,23 @@ describe("confirm dialog coordinator", () => {
     expect(main.read()).toMatchObject({ status: "confirming", message: "Continue?" });
     main.respond(main.read(), true);
     await expect(keep).resolves.toBe(true);
+    closeMain();
+  });
+
+  it("asks in the popped-out sidebar while it has focus", async () => {
+    const view = { document: { hasFocus: () => true } } as unknown as Window;
+    const root = {} as HTMLElement;
+    const sidebar = confirmDialogsFor(view);
+    const closeMain = main.subscribe(() => {});
+    const closeSidebar = sidebar.subscribe(() => {});
+    publishSidebarPopoutState({ status: "popped", window: view, root, styled: true });
+    const answer = requireConfirmation(requestConfirmDialog("Delete the thread?"));
+    publishSidebarPopoutState(DOCKED);
+
+    expect(main.read()).toEqual({ status: "idle" });
+    sidebar.respond(sidebar.read(), true);
+    await expect(answer).resolves.toBe(true);
+    closeSidebar();
     closeMain();
   });
 });
