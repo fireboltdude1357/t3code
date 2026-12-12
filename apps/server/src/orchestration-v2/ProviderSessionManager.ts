@@ -540,7 +540,14 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers);
+        return agentTools(
+          expanded.servers,
+          tools.disabledSkills,
+          tools.disabledAgentMcpServers,
+          tools.disableExternalMcpServers === true
+            ? { disableExternalMcpServers: true }
+            : undefined,
+        );
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
@@ -595,6 +602,19 @@ export const layerWithOptions = (
             const settings = yield* serverSettings.value.getSettings;
             settingsRead = settings;
             const thread = yield* projectionStore.getThread(threadId);
+            // Voice Mode's side chat talks through T3's own tools only, which keeps it fast.
+            if (thread.lineage.voiceCompanion === true)
+              return {
+                browser: false,
+                device: false,
+                tools: agentTools(
+                  [],
+                  resolveAgentTools(settings, thread.projectId, thread.toolOverrides)
+                    .disabledSkills,
+                  [],
+                  { disableExternalMcpServers: true },
+                ),
+              };
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
               (entry) => entry.enableAgentBrowserAccess !== undefined,
