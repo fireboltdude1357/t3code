@@ -307,6 +307,7 @@ function makeThreadCreatedEvent(input: {
   readonly projectId?: ProjectId;
   readonly delegatedBy?: ThreadId;
   readonly toolOverrides?: ThreadToolOverrides;
+  readonly voiceCompanion?: boolean;
 }) {
   return Effect.gen(function* () {
     const projectId =
@@ -333,7 +334,12 @@ function makeThreadCreatedEvent(input: {
       activeProviderThreadId: providerThreadId,
       lineage:
         input.delegatedBy === undefined
-          ? { parentThreadId: null, relationshipToParent: null, rootThreadId: input.threadId }
+          ? {
+              parentThreadId: null,
+              relationshipToParent: null,
+              rootThreadId: input.threadId,
+              ...(input.voiceCompanion ? { sideChat: true, voiceCompanion: true } : {}),
+            }
           : {
               parentThreadId: input.delegatedBy,
               relationshipToParent: "subagent",
@@ -887,6 +893,7 @@ function runBrowserAccessScenario(input: {
   readonly projectExists?: boolean;
   readonly delegatedBy?: ThreadId;
   readonly toolOverrides?: ThreadToolOverrides;
+  readonly voiceCompanion?: boolean;
   readonly settingsUnreadable?: boolean;
   readonly settingsReadsBeforeFailure?: number;
   readonly mcpServers?: ServerSettingsType["mcpServers"];
@@ -923,6 +930,9 @@ function runBrowserAccessScenario(input: {
               projectId,
               ...(input.delegatedBy === undefined ? {} : { delegatedBy: input.delegatedBy }),
               ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
+              ...(input.voiceCompanion === undefined
+                ? {}
+                : { voiceCompanion: input.voiceCompanion }),
             }),
           ],
         });
@@ -1748,6 +1758,43 @@ it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", ()
     assert.isDefined(captured);
     assert.equal(captured?.browserToolsAvailable, false);
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 gives a voice companion only T3's tools and keeps its skills off",
+  () =>
+    Effect.gen(function* () {
+      const scenario = (voiceCompanion: boolean) =>
+        runBrowserAccessScenario({
+          enableAgentBrowserAccess: true,
+          projectOverride: true,
+          deviceOverride: true,
+          enableDeviceSupport: true,
+          voiceCompanion,
+          toolOverrides: { skills: { "slow-skill": false } },
+          mcpServers: {
+            tracker: {
+              enabled: true,
+              transport: { type: "stdio", command: "tracker-mcp", args: [], env: [] },
+            },
+          },
+        });
+      const voice = yield* scenario(true);
+      assert.isFalse(voice?.browserToolsAvailable);
+      assert.isFalse(voice?.capabilities?.has("device"));
+      assert.deepEqual(voice?.tools?.servers, []);
+      assert.deepEqual(voice?.tools?.disabledSkills, ["slow-skill"]);
+      assert.isTrue(voice?.tools?.disableExternalMcpServers);
+
+      const plain = yield* scenario(false);
+      assert.isTrue(plain?.browserToolsAvailable);
+      assert.isTrue(plain?.capabilities?.has("device"));
+      assert.isUndefined(plain?.tools?.disableExternalMcpServers);
+      assert.deepEqual(
+        plain?.tools?.servers.map((server) => server.name),
+        ["tracker"],
+      );
+    }),
 );
 
 it.effect("ProviderSessionManagerV2 terminal detach revokes the thread's MCP credential", () =>

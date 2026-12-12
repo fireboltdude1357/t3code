@@ -628,7 +628,11 @@ export const Thread = {
   fork: (
     sourceThreadId: ThreadId,
     targetThreadId: ThreadId,
-    options: { readonly title?: string; readonly sideChat?: boolean } = {},
+    options: {
+      readonly title?: string;
+      readonly sideChat?: boolean;
+      readonly voiceCompanion?: boolean;
+    } = {},
   ): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `${options.sideChat === true ? "sideChat" : "thread.fork"} (${sourceThreadId} → ${targetThreadId})`,
@@ -643,6 +647,7 @@ export const Thread = {
         sourcePoint: { type: "latest_stable" },
         ...(options.title === undefined ? {} : { title: options.title }),
         ...(options.sideChat === undefined ? {} : { sideChat: options.sideChat }),
+        ...(options.voiceCompanion === undefined ? {} : { voiceCompanion: options.voiceCompanion }),
         createdBy: "user",
         creationSource: "web",
       }),

@@ -6791,7 +6791,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
-    const sourceRun = runForSourcePoint(sourceProjection, command.sourcePoint);
+    // Voice Mode's side chat starts from a digest, so it can run a fast model without copying the
+    // parent's whole history or touching the parent's live provider session.
+    const voiceCompanion = command.sideChat === true && command.voiceCompanion === true;
+    const sourceRun = voiceCompanion
+      ? null
+      : runForSourcePoint(sourceProjection, command.sourcePoint);
 
     // A side chat may open during the parent's first turn; it starts from a digest instead.
     if (
@@ -6848,6 +6853,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         targetThreadId: command.targetThreadId,
         ...(command.title === undefined ? {} : { title: command.title }),
         ...(command.sideChat ? { sideChat: true } : {}),
+        ...(voiceCompanion ? { voiceCompanion: true } : {}),
         ...(group === undefined ? {} : { group }),
         createdBy: command.createdBy,
         creationSource: command.creationSource,
