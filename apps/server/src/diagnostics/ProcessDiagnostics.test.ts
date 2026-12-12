@@ -7,11 +7,13 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import { vi } from "vite-plus/test";
 
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import * as ResourceAttribution from "../resourceTelemetry/ResourceAttribution.ts";
 import * as ResourceTelemetry from "../resourceTelemetry/ResourceTelemetry.ts";
+import { trackSpawnHostPid } from "../process/spawnHostProcess.ts";
 import * as ProcessDiagnostics from "./ProcessDiagnostics.ts";
 
 // ProcessDiagnostics treats process.pid as the server, so the fixture PID is an
@@ -91,6 +93,53 @@ describe("ProcessDiagnostics", () => {
           `Process ${CHILD_PID} no longer matches the selected process identity.`,
         ),
       });
+    }),
+  );
+
+  it.effect("refuses to signal a spawn host, which runs the server's launches", () =>
+    Effect.gen(function* () {
+      using _spawnHost = trackSpawnHostPid(CHILD_PID);
+      const snapshot = makeNativeSnapshot([
+        {
+          pid: CHILD_PID,
+          ppid: SERVER_PID,
+          startTimeMs: 2_000,
+          runTimeMs: 4_000,
+          name: "node",
+          command: "node",
+          status: "Running",
+          cpuPercent: 1.5,
+          cpuTimeMs: 60,
+          residentBytes: 2_048,
+          virtualBytes: 4_096,
+          ioReadBytes: 300,
+          ioWriteBytes: 400,
+          ioSemantics: "storage",
+        },
+      ]);
+      const layer = ProcessDiagnostics.layer.pipe(Layer.provide(layerTelemetryFor(snapshot)));
+      using kill = vi.spyOn(process, "kill").mockImplementation(() => true);
+
+      const result = yield* Effect.service(ProcessDiagnostics.ProcessDiagnostics).pipe(
+        Effect.flatMap((processDiagnostics) =>
+          processDiagnostics.signal({
+            pid: CHILD_PID,
+            startTimeMs: 2_000,
+            signal: "SIGKILL",
+          }),
+        ),
+        Effect.provide(layer),
+      );
+
+      expect(result).toEqual({
+        pid: CHILD_PID,
+        signal: "SIGKILL",
+        signaled: false,
+        message: Option.some(
+          `Refusing to signal process ${CHILD_PID}; it launches the T3 server's child processes.`,
+        ),
+      });
+      expect(kill).not.toHaveBeenCalled();
     }),
   );
 
