@@ -42,7 +42,10 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
-import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import { MainWindowUtilityBar, SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import { SidebarPopoutPortal, useRestoredSidebarPopout } from "./sidebar/SidebarPopoutPortal";
+import { dockSidebar, onSidebarDocked } from "./sidebar/sidebarPopout";
+import { getSidebarPopoutState } from "./sidebar/sidebarPopoutState";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -67,6 +70,8 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { Button } from "./ui/button";
+import { PanelLeftIcon } from "lucide-react";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -300,8 +305,9 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   // The provider mirrors the visibility it renders onto its wrapper, so the
   // committed state is readable when a key arrives.
   const readSidebarVisible = () =>
+    getSidebarPopoutState().status === "popped" ||
     shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
-    "expanded";
+      "expanded";
   const disposers = [
     registerThreadUndoCommands(router, readSidebarVisible),
     registerNavigationHistoryCommands(router),
@@ -317,12 +323,20 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
-function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+function SidebarControl({
+  showSidebar,
+  poppedOut,
+}: {
+  readonly showSidebar: boolean;
+  readonly poppedOut: boolean;
+}) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { setOpen, toggleSidebar: toggleDockedSidebar } = useSidebar();
+  // While popped out, the in-window toggle brings the sidebar back instead.
+  const toggleSidebar = poppedOut ? dockSidebar : toggleDockedSidebar;
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -381,10 +395,15 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
 
   // The control lives as long as the shell, so it carries the shell's commands. Created
   // once so re-renders never re-register them.
-  const [appShellCommandsRef] = useState(
-    () => (node: HTMLDivElement | null) =>
-      node === null ? undefined : registerAppShellCommands(router, node),
-  );
+  const [appShellCommandsRef] = useState(() => (node: HTMLDivElement | null) => {
+    if (node === null) return undefined;
+    const unregisterCommands = registerAppShellCommands(router, node);
+    const stopRevealingOnDock = onSidebarDocked(() => setOpen(true));
+    return () => {
+      unregisterCommands();
+      stopRevealingOnDock();
+    };
+  });
 
   return (
     <div
@@ -395,7 +414,31 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       )}
       data-sidebar-control=""
     >
-      {showSidebar ? (
+      {showSidebar && poppedOut ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              className="pointer-events-auto size-[var(--workspace-titlebar-control-size)]!"
+              aria-label={gt({
+                context: "verb, returns the popped-out sidebar to the main window",
+              })`Dock sidebar`}
+              onClick={dockSidebar}
+            >
+              <PanelLeftIcon className="size-4" />
+            </Button>
+          }
+          label={
+            shortcutLabel
+              ? gt`Dock sidebar (${{ shortcut: shortcutLabel }})`
+              : gt({
+                  context: "verb, returns the popped-out sidebar to the main window",
+                })`Dock sidebar`
+          }
+          side="bottom"
+        />
+      ) : showSidebar ? (
         <SharedTooltipTrigger
           render={
             <SidebarTrigger
@@ -434,6 +477,8 @@ export function AppSidebarLayout({
   }));
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
+  const popout = useRestoredSidebarPopout(showSidebar);
+  const showDockedSidebar = showSidebar && popout.status === "docked";
   // The rendered route, not the location: a navigation moves the location one commit before
   // its route renders, and suppressing from there rendered the outgoing thread once more.
   const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
@@ -480,8 +525,10 @@ export function AppSidebarLayout({
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
+        // The workspace titlebar lays out as if collapsed, leaving room for the dock control.
+        {...(popout.status === "popped" ? { "data-sidebar-state": "collapsed" } : {})}
       >
-        {showSidebar ? (
+        {showDockedSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             <Sidebar
@@ -508,9 +555,20 @@ export function AppSidebarLayout({
             </Sidebar>
           </>
         ) : null}
+        {popout.status === "popped" ? (
+          <>
+            <SidebarPopoutPortal
+              popout={popout}
+              routeReveal={sidebarRouteReveal}
+              panelAnimationDurationMs={panelAnimationDurationMs}
+              panelAnimationsActive={routePanelAnimationsActive}
+            />
+            <MainWindowUtilityBar />
+          </>
+        ) : null}
         {children}
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} />
+        <SidebarControl showSidebar={showSidebar} poppedOut={popout.status === "popped"} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
