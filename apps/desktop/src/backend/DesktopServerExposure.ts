@@ -309,6 +309,8 @@ interface RuntimeState {
 
 interface ResolvedRuntimeState {
   readonly state: RuntimeState;
+  // Only a manual switch refuses on this. A saved choice can load before Wi-Fi or Tailscale is up
+  // at login, so startup binds every interface and the address is advertised once it appears.
   readonly unavailable: boolean;
 }
 
@@ -378,7 +380,7 @@ function resolveRuntimeState(input: {
   readonly advertisedHostOverride: Option.Option<string>;
 }): ResolvedRuntimeState {
   const advertisedHostOverride = Option.getOrUndefined(input.advertisedHostOverride);
-  const requestedExposure = resolveDesktopServerExposure({
+  const exposure = resolveDesktopServerExposure({
     mode: input.requestedMode,
     port: input.port,
     networkInterfaces: input.networkInterfaces,
@@ -386,21 +388,13 @@ function resolveRuntimeState(input: {
   });
   const unavailable =
     input.requestedMode === "network-accessible" &&
-    requestedExposure.endpointUrl === null &&
+    exposure.endpointUrl === null &&
     !Object.values(input.networkInterfaces).some((addresses) =>
       addresses?.some(
         (address) =>
           !address.internal && address.family === "IPv4" && isTailscaleIpv4Address(address.address),
       ),
     );
-  const exposure = unavailable
-    ? resolveDesktopServerExposure({
-        mode: "local-only",
-        port: input.port,
-        networkInterfaces: input.networkInterfaces,
-        ...(advertisedHostOverride ? { advertisedHostOverride } : {}),
-      })
-    : requestedExposure;
 
   return {
     state: runtimeStateFromResolvedExposure({
