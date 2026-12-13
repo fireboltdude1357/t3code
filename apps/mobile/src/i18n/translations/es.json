@@ -1,4 +1,21 @@
 {
+  "1fa6ef3e8d285001": "Copiar enlace de la grabación de la sesión",
+  "9ad3ba6b7211be13": "Copiar ID de sesión",
+  "353879f27e142e45": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " flag activo"],
+        "other": [["count"], " flags activos"]
+      }
+    ]
+  ],
+  "2beba78445984239": "No se pudo recargar",
+  "f67c7b781fd4841e": "Grabación de sesión",
+  "5b17c7a69ad50e4d": "No hay ninguna sesión activa",
+  "428cc075625a0e50": "Recargar feature flags",
+  "bab04c56684925d3": "Esta compilación graba las sesiones para el equipo de T3 Code, incluidas la pantalla, los toques y los registros de la consola. Comparte el enlace cuando informes de un error para que el equipo pueda ver qué pasó.",
   "20bcb51b72f81d18": "Cargar de todos modos",
   "ff043b6f11a3c75e": "Este archivo es demasiado grande para la vista previa.",
   "1cddd78588e82fc5": "Chats",
