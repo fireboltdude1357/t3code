@@ -1,4 +1,23 @@
 {
+  "1fa6ef3e8d285001": "Kopiuj link do nagrania sesji",
+  "9ad3ba6b7211be13": "Kopiuj ID sesji",
+  "353879f27e142e45": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " aktywne flagi"],
+        "many": [["count"], " aktywnych flag"],
+        "one": [["count"], " aktywna flaga"],
+        "other": [["count"], " aktywnych flag"]
+      }
+    ]
+  ],
+  "2beba78445984239": "Nie udało się przeładować",
+  "f67c7b781fd4841e": "Nagrywanie sesji",
+  "5b17c7a69ad50e4d": "Brak aktywnej sesji",
+  "428cc075625a0e50": "Przeładuj flagi funkcji",
+  "bab04c56684925d3": "Ta wersja nagrywa sesje dla zespołu T3 Code, w tym ekran, dotknięcia i logi konsoli. Udostępnij link, gdy zgłaszasz błąd, aby zespół mógł zobaczyć, co się stało.",
   "20bcb51b72f81d18": "Wczytaj mimo to",
   "ff043b6f11a3c75e": "Ten plik jest za duży, aby wyświetlić podgląd.",
   "1cddd78588e82fc5": "Czaty",
