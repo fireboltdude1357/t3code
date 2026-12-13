@@ -5,7 +5,7 @@ import {
   ProviderDriverKind,
   type OrchestrationV2ProviderCapabilities,
 } from "@t3tools/contracts";
-import { KiroSettings } from "../settings.ts";
+import type { KiroSettings } from "../settings.ts";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -46,6 +46,7 @@ import {
   KIRO_EFFORT_CONFIG_ID,
   KIRO_MODEL_CONFIG_ID,
   kiroApprovalOptions,
+  kiroApprovalPresentation,
   kiroAutopilotValue,
   kiroPermissionDisposition,
   makeKiroAcpRuntime,
@@ -57,7 +58,6 @@ const KIRO_DEFAULT_MODEL = "default";
 const KIRO_COMPACT_METHOD = "_kiro/session/compact";
 const KIRO_STEER_METHOD = "_session/steer";
 const KIRO_FALLBACK_DEFAULT_MODEL = "auto";
-const DEFAULT_KIRO_SETTINGS = Schema.decodeSync(KiroSettings)({});
 
 const KiroProviderCapabilitiesV2 = {
   ...AcpProviderCapabilitiesV2,
@@ -93,25 +93,37 @@ const KiroProviderCapabilitiesV2 = {
 const KiroCompactResult = Schema.Struct({ success: Schema.Boolean });
 const decodeKiroCompactResult = Schema.decodeUnknownOption(KiroCompactResult);
 
-/** Kiro answers a `/compact` prompt as chat, so T3 compacts with Kiro's own request. */
-const compactKiroSession = (
-  runtime: AcpSessionRuntime.AcpSessionRuntime["Service"],
-  sessionId: string,
-) =>
-  runtime.request(KIRO_COMPACT_METHOD, { sessionId }).pipe(
-    Effect.flatMap((result) =>
-      Option.exists(decodeKiroCompactResult(result), (decoded) => decoded.success)
-        ? Effect.void
-        : Effect.fail(
-            new EffectAcpErrors.AcpRequestError({
-              code: -32603,
-              errorMessage: "Kiro could not compact the conversation.",
-              method: KIRO_COMPACT_METHOD,
-              data: result,
-            }),
-          ),
+const decodeKiroExtensionMethods = Schema.decodeUnknownOption(
+  Schema.Struct({ kiro: Schema.Struct({ extensionMethods: Schema.Array(Schema.String) }) }),
+);
+
+/**
+ * Kiro answers a `/compact` prompt as chat, so T3 compacts with Kiro's own request,
+ * on deployments whose `initialize` result lists it among Kiro's extension methods.
+ */
+const kiroCompactSession = {
+  supported: (
+    initializeResult: AcpSessionRuntime.AcpSessionRuntimeStartResult["initializeResult"],
+  ) =>
+    Option.exists(decodeKiroExtensionMethods(initializeResult.agentCapabilities?._meta), (meta) =>
+      meta.kiro.extensionMethods.includes(KIRO_COMPACT_METHOD),
     ),
-  );
+  compact: (runtime: AcpSessionRuntime.AcpSessionRuntime["Service"], sessionId: string) =>
+    runtime.request(KIRO_COMPACT_METHOD, { sessionId }).pipe(
+      Effect.flatMap((result) =>
+        Option.exists(decodeKiroCompactResult(result), (decoded) => decoded.success)
+          ? Effect.void
+          : Effect.fail(
+              new EffectAcpErrors.AcpRequestError({
+                code: -32603,
+                errorMessage: "Kiro could not compact the conversation.",
+                method: KIRO_COMPACT_METHOD,
+                data: result,
+              }),
+            ),
+      ),
+    ),
+};
 
 const KiroSteerResult = Schema.Struct({ queued: Schema.Literal(true), messageId: Schema.String });
 const decodeKiroSteerResult = Schema.decodeUnknownOption(KiroSteerResult);
@@ -539,6 +551,7 @@ function makeKiroAcpAdapterFlavor(options: KiroAdapterV2Options): AcpAdapterV2Fl
     driver: KIRO_PROVIDER,
     runtimeHarness: "Kiro",
     capabilities: KiroProviderCapabilitiesV2,
+    deferMcpTools: "proxy",
     // Kiro V3 loads the user's hooks only when the client opts in. `v2` makes
     // Kiro run them itself; `enabled` alone hands them to the client as
     // `_kiro/hooks/*` requests, which T3 does not answer.
@@ -568,7 +581,8 @@ function makeKiroAcpAdapterFlavor(options: KiroAdapterV2Options): AcpAdapterV2Fl
     cancelAfterPromptStarts: { isStart: isKiroPromptActivity, bound: KIRO_CANCEL_HOLD_BOUND },
     permissionDisposition: kiroPermissionDisposition,
     approvalOptions: kiroApprovalOptions,
-    compactSession: compactKiroSession,
+    approvalPresentation: kiroApprovalPresentation,
+    compactSession: kiroCompactSession,
     steering: kiroSteering,
     forkFromTurn: kiroForkFromTurn,
     // Kiro V3 advertises `promptCapabilities.image`; the shared adapter reads it.
@@ -602,9 +616,6 @@ export type KiroAdapterV2DriverEnv =
 export const makeKiroAdapterV2Driver = (
   defaultModel: Effect.Effect<string>,
 ): ProviderAdapterDriver<KiroSettings, KiroAdapterV2DriverEnv> => ({
-  driverKind: KIRO_PROVIDER,
-  configSchema: KiroSettings,
-  defaultConfig: (): KiroSettings => DEFAULT_KIRO_SETTINGS,
   create: Effect.fn("KiroAdapterV2Driver.create")(
     function* (input: ProviderAdapterDriverCreateInput<KiroSettings>) {
       const hostEnvironment = yield* HostProcess.Environment;

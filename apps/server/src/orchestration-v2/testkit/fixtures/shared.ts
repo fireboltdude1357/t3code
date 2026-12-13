@@ -60,6 +60,8 @@ export const SUBAGENT_V2_NESTED_APPROVAL_PROMPT =
   "Do not run any commands yourself. Spawn one subagent and tell it not to run any commands itself but to spawn its own subagent, whose only task is to run this exact shell command: printf 'nested approval fixture' > nested-approval.txt and then reply with exactly: Written. Each agent waits for its child and replies with exactly what the child said. Wait for your subagent, then reply with exactly what it said.";
 export const OPENCODE_SUBAGENT_PROMPT =
   "Use the task tool exactly once. Delegate to the general subagent with this prompt: Respond exactly CHILD_OK. After the task completes, respond exactly PARENT_OK.";
+export const OPENCODE_BACKGROUND_WAKE_PROMPT =
+  "Use the task tool once with background set to true to delegate to the general subagent with the prompt: Respond exactly CHILD_OK. As soon as it is launched, reply exactly PARENT_OK and end your turn without waiting for it.";
 export const SUBAGENT_CONTINUE_PROMPT =
   "Spawn one subagent and have it reply exactly: initial subagent response";
 export const SUBAGENT_CONTINUE_PARENT_PROMPT =
@@ -100,6 +102,8 @@ export const OPENCODE2_COMMAND_PROMPT = "/hello WORLD";
 export const OPENCODE2_SKILL_PROMPT = "Use $greet to say hi in three words.";
 export const TURN_INTERRUPT_PROMPT =
   "Do not answer immediately. First run the local shell command `sleep 30`, then respond with exactly: interrupt fixture should not finish naturally.";
+export const FX_SUBAGENT_STOP_PROMPT =
+  "Use exactly one subagent to create a file named stopped.txt containing STOP. Do not create the file yourself. Wait for the subagent, then reply DONE.";
 export const TURN_INTERRUPT_MID_TOOL_PROMPT =
   "Run this exact local command: `node -e \"console.log('interrupt fixture tool started'); setTimeout(() => {}, 30000)\"`. Do not answer until it completes, then respond exactly: interrupt fixture should not finish naturally.";
 const COMMAND_OUTPUT_STREAMING_COMMAND =
@@ -145,11 +149,6 @@ export const THREAD_MERGE_BACK_SIBLINGS_SECOND_HANDOFF_PROMPT = [
   "User message:",
   "Retain the second transferred marker for later. Respond with exactly: second merge delta stored",
 ].join("\n");
-export const THREAD_MERGE_BACK_SIBLINGS_RECALL = [
-  THREAD_MERGE_BACK_SIBLINGS_SOURCE_MARKER,
-  THREAD_MERGE_BACK_SIBLINGS_FIRST_MARKER,
-  THREAD_MERGE_BACK_SIBLINGS_SECOND_MARKER,
-].join("|");
 export const THREAD_MERGE_BACK_SIBLINGS_RECALL_PROMPT =
   "Return the source marker followed by both transferred fork markers in merge order, separated by single | characters. Respond with only the markers and separators.";
 export const THREAD_FORK_NATIVE_PRIOR_TURN_ALPHA_PROMPT =
@@ -268,6 +267,8 @@ export type OrchestratorFixtureInputStep =
   | {
       readonly type: "advance_clock";
       readonly duration: Duration.Input;
+      /** The jump idle-releases the provider session; later steps wait for that release. */
+      readonly releasesProviderSession?: boolean;
     }
   | {
       /** Picks another model of the same provider instance; later messages use it. */
@@ -290,7 +291,6 @@ export interface ProviderOrchestratorReplayVariant {
   readonly transcriptEntriesThroughLabel?: string;
   readonly modelSelection: ModelSelection;
   readonly runtimePolicyOverride?: RuntimePolicyV2Override;
-  readonly runContinuationWorker?: boolean;
   readonly expectedAbsentWorkspacePaths?: ReadonlyArray<string>;
   readonly assertOutput: (
     result: OrchestratorV2ScenarioResult,
@@ -333,11 +333,6 @@ export const CURSOR_MODEL_SELECTION = {
 export const MUSE_MODEL_SELECTION = {
   instanceId: ProviderInstanceId.make("muse"),
   model: "muse-spark-1.3-contributor",
-} satisfies ModelSelection;
-
-export const GROK_MODEL_SELECTION = {
-  instanceId: ProviderInstanceId.make("grok"),
-  model: "grok-build",
 } satisfies ModelSelection;
 
 /** fx fixtures run on fx's Default; the replay adapter has no probed model, so it writes none. */
@@ -594,13 +589,11 @@ export function materializeFixtureInput(input: {
             );
             if (shouldRunInBackground) {
               activeRunDispatchKeys.add(key);
-            } else if (
-              !(
-                nextStep !== undefined &&
-                (nextStep.type === "steer" || nextStep.type === "restart") &&
-                nextStep.targetRunIndex === runIndex
-              )
-            ) {
+            } else if (!(
+              nextStep !== undefined &&
+              (nextStep.type === "steer" || nextStep.type === "restart") &&
+              nextStep.targetRunIndex === runIndex
+            )) {
               steps.push({ type: "await_thread_idle", threadId: ids.threadId });
             }
           }
@@ -883,7 +876,13 @@ export function materializeFixtureInput(input: {
           });
           break;
         case "advance_clock":
-          steps.push({ type: "advance_clock", duration: step.duration });
+          steps.push({
+            type: "advance_clock",
+            duration: step.duration,
+            ...(step.releasesProviderSession === true
+              ? { awaitProviderSessionRelease: ids.threadId }
+              : {}),
+          });
           break;
         case "set_model":
           modelSelection = { ...input.modelSelection, model: step.model };
