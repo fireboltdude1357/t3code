@@ -401,7 +401,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   );
 });
 
-export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
+export const SidebarChromeFooter = memo(function SidebarChromeFooter({
+  isElectron,
+}: {
+  isElectron: boolean;
+}) {
   const inPopout = useInSidebarPopout();
   return (
     <SidebarFooter>
@@ -411,7 +415,9 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
       </div>
-      <SidebarUtilityMenu placement={inPopout ? "popout-window" : "sidebar"} />
+      <div className={cn(isElectron && "drag-region")}>
+        <SidebarUtilityMenu placement={inPopout ? "popout-window" : "sidebar"} />
+      </div>
     </SidebarFooter>
   );
 });
