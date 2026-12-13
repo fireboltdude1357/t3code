@@ -151,14 +151,24 @@ export function DesktopWebLinkCoordinator() {
     });
   };
 
+  // A webpage starts on the backend of the thread on screen, then on this machine, and only then
+  // on the default machine. Only this machine serves files, so a file's thread starts here or not
+  // at all.
   const startThread = async (
     url: string,
     activeEnvironmentId: EnvironmentId | null,
+    isFile: boolean,
   ): Promise<ScopedThreadRef | null> => {
-    const environmentId =
-      activeEnvironmentId !== null && scratchWorkspaceRootFor(activeEnvironmentId) !== null
-        ? activeEnvironmentId
-        : scratchEnvironmentId(primaryEnvironment?.environmentId ?? null);
+    const primaryId = primaryEnvironment?.environmentId ?? null;
+    const canStartIn = (id: EnvironmentId | null) =>
+      id !== null && scratchWorkspaceRootFor(id) !== null;
+    const environmentId = canStartIn(activeEnvironmentId)
+      ? activeEnvironmentId
+      : canStartIn(primaryId)
+        ? primaryId
+        : isFile
+          ? null
+          : scratchEnvironmentId(null);
     if (environmentId === null) {
       reportFailure(url);
       return null;
@@ -191,6 +201,7 @@ export function DesktopWebLinkCoordinator() {
         url,
         // Files need this machine's environment; a webpage follows the thread on screen.
         isFile ? primaryEnvironmentId : (activeThreadRef?.environmentId ?? null),
+        isFile,
       ));
     if (threadRef === null) return;
     const result = isFile
