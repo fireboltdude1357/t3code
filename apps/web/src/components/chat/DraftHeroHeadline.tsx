@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { isBotProjectRow } from "@t3tools/client-runtime/state/thread-inbox";
 import { T, useGT, Var } from "gt-react";
 import { FolderPlusIcon, ListTreeIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -38,7 +39,7 @@ import {
   type SidebarProjectPickerEntry,
   type SidebarProjectSnapshot,
 } from "~/sidebarProjectGrouping";
-import { useProjects } from "~/state/entities";
+import { useBotProjectKeys, useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -319,6 +320,7 @@ function DraftHeroProjectPicker({
   const baseFilter = ComboboxPrimitive.useFilter();
   const combobox = useVirtualizedCombobox();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
+  const botProjects = useBotProjectKeys();
 
   const projectPickerEntries = hasPopupContent
     ? buildSidebarProjectPickerEntries({
@@ -331,8 +333,9 @@ function DraftHeroProjectPicker({
     : EMPTY_PICKER_ENTRY_MAP;
   const menuEntries = hasPopupContent
     ? projectPickerEntries.filter(
-        ({ targetProject }) =>
-          !isScratchProject(targetProject, scratchWorkspaceRootFor(targetProject.environmentId)),
+        ({ group, targetProject }) =>
+          !isScratchProject(targetProject, scratchWorkspaceRootFor(targetProject.environmentId)) &&
+          !isBotProjectRow(group.memberProjects, botProjects),
       )
     : [];
   // The active project always leads buildSidebarProjectPickerEntries, so seeding it while closed
