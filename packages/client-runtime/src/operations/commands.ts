@@ -286,6 +286,8 @@ export interface ForkSideChatInput extends CommandMetadata {
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
   readonly title?: string;
+  /** A side chat for Voice Mode; needs the environment's `voiceCompanionSideChats`. */
+  readonly voiceCompanion?: boolean | undefined;
 }
 
 export interface MergeThreadBackInput extends CommandMetadata {
@@ -1244,6 +1246,7 @@ export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(functi
       targetThreadId: input.targetThreadId,
       sourcePoint: { type: "latest_stable" },
       sideChat: true,
+      ...(input.voiceCompanion ? { voiceCompanion: true } : {}),
       ...(input.title === undefined ? {} : { title: input.title }),
     }),
   );

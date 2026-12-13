@@ -1,13 +1,27 @@
 import { expect, it, vi } from "vite-plus/test";
-import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId } from "@t3tools/contracts";
 import {
+  DEFAULT_READ_ALOUD_SETTINGS,
+  EnvironmentId,
+  type SpeechSynthesisCatalog,
+} from "@t3tools/contracts";
+import { PrimaryConnectionTarget, type PreparedConnection } from "./connection/model.ts";
+import {
+  createEnvironmentReadAloud,
   createReadAloudController,
   createReadAloudWarmup,
   createTimedWords,
   readAloudButtonAction,
+  type RunEnvironmentSpeech,
   type SpeechPlayback,
   type SpokenWord,
 } from "./readAloud.ts";
+
+const speechRequests = vi.hoisted(() => ({ catalog: Symbol("catalog"), start: Symbol("start") }));
+vi.mock("./voice-input/index.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./voice-input/index.ts")>()),
+  getSpeechSynthesisModels: () => speechRequests.catalog,
+  startSpeechSynthesis: () => speechRequests.start,
+}));
 
 function deferred<A>() {
   let resolve: (value: A) => void = () => {};
@@ -650,4 +664,119 @@ it("toggles a reply's reading: read, cancel while speech is made, stop, and resu
   expect(controller.getSnapshot().status).toBe("playing");
   await controller.toggle("1", "reply", settings);
   expect(controller.getSnapshot().status).toBe("idle");
+});
+
+const SPEECH_TARGET = new PrimaryConnectionTarget({
+  environmentId: EnvironmentId.make("environment-speech"),
+  label: "Speech",
+  httpBaseUrl: "https://environment.example.test",
+  wsBaseUrl: "wss://environment.example.test",
+});
+const SPEECH_PREPARED: PreparedConnection = {
+  environmentId: SPEECH_TARGET.environmentId,
+  label: SPEECH_TARGET.label,
+  httpBaseUrl: SPEECH_TARGET.httpBaseUrl,
+  socketUrl: SPEECH_TARGET.wsBaseUrl,
+  httpAuthorization: null,
+  target: SPEECH_TARGET,
+};
+const CATALOG: SpeechSynthesisCatalog = {
+  defaultModel: "grok-tts",
+  apiKeyProvider: "xai",
+  supportsModelSelection: true,
+  supportsVoiceSelection: true,
+  speedAppliedByProvider: true,
+  models: [{ id: "grok-tts", name: "Grok TTS", voices: ["eve"] }],
+};
+
+/** Environment read-aloud whose catalog requests are answered by `catalogs` in turn. */
+function environmentSpeech(catalogs: Array<() => Promise<SpeechSynthesisCatalog>>) {
+  const catalogRequests = vi.fn();
+  const run = async (request: unknown) => {
+    if (request === speechRequests.start)
+      return { url: "https://environment.example.test/audio?token=stream-token", token: "t" };
+    catalogRequests();
+    return (catalogs.shift() ?? (async () => CATALOG))();
+  };
+  const speech = createEnvironmentReadAloud({
+    connection: () => SPEECH_PREPARED,
+    run: run as RunEnvironmentSpeech,
+  });
+  const settings = {
+    ...DEFAULT_READ_ALOUD_SETTINGS,
+    provider: "xai" as const,
+    environmentId: SPEECH_PREPARED.environmentId,
+  };
+  return {
+    catalogRequests,
+    start: (signal = new AbortController().signal) =>
+      speech.start("Hello", settings, signal, undefined),
+  };
+}
+
+it("asks the environment for its speech catalog once across readings", async () => {
+  const speech = environmentSpeech([]);
+  await speech.start();
+  await speech.start();
+  expect(speech.catalogRequests).toHaveBeenCalledTimes(1);
+});
+
+it("asks for the catalog again after it failed or reported an error", async () => {
+  const speech = environmentSpeech([
+    async () => {
+      throw new Error("The environment is unavailable.");
+    },
+    async () => ({ ...CATALOG, models: [], error: "Add an xAI key." }),
+  ]);
+  await expect(speech.start()).rejects.toThrow("The environment is unavailable.");
+  await expect(speech.start()).rejects.toThrow("Add an xAI key.");
+  await speech.start();
+  await speech.start();
+  expect(speech.catalogRequests).toHaveBeenCalledTimes(3);
+});
+
+it("lets a stopped reading leave the shared catalog request running", async () => {
+  const answer = deferred<SpeechSynthesisCatalog>();
+  const speech = environmentSpeech([() => answer.promise]);
+  const stopped = new AbortController();
+  const first = speech.start(stopped.signal);
+  const second = speech.start();
+  stopped.abort();
+  await expect(first).rejects.toBe(stopped.signal.reason);
+  answer.resolve(CATALOG);
+  await expect(second).resolves.toMatchObject({ url: expect.stringContaining("stream-token") });
+  expect(speech.catalogRequests).toHaveBeenCalledTimes(1);
+});
+
+it("drops expired catalogs for old routes when another route is read", async () => {
+  let clock = 1_000;
+  let route = SPEECH_PREPARED;
+  const catalogRequests = vi.fn();
+  const speech = createEnvironmentReadAloud({
+    connection: () => route,
+    now: () => clock,
+    run: (async (request: unknown) => {
+      if (request === speechRequests.start)
+        return { url: `${route.httpBaseUrl}/audio?token=stream-token`, token: "t" };
+      catalogRequests();
+      return CATALOG;
+    }) as RunEnvironmentSpeech,
+  });
+  const settings = {
+    ...DEFAULT_READ_ALOUD_SETTINGS,
+    provider: "xai" as const,
+    environmentId: SPEECH_PREPARED.environmentId,
+  };
+  await speech.start("First", settings, new AbortController().signal, undefined);
+  expect(catalogRequests).toHaveBeenCalledTimes(1);
+
+  clock += 5 * 60_000 + 1;
+  route = { ...SPEECH_PREPARED, httpBaseUrl: "https://relay.example.test" };
+  await speech.start("Second", settings, new AbortController().signal, undefined);
+  expect(catalogRequests).toHaveBeenCalledTimes(2);
+
+  // Returning to the original route after expiry triggers a fresh fetch instead of stale cache.
+  route = SPEECH_PREPARED;
+  await speech.start("Third", settings, new AbortController().signal, undefined);
+  expect(catalogRequests).toHaveBeenCalledTimes(3);
 });
