@@ -37,6 +37,9 @@ export function antigravityUserSkillDirectories(
   ];
 }
 
+/** Scope of the skills agy bundles. agy activates only some of them, and lists those as commands. */
+export const ANTIGRAVITY_BUILTIN_SKILL_SCOPE = "system";
+
 const MAX_SKILL_BYTES = 1_000_000;
 const MAX_SCAN_BYTES = 8_000_000;
 const MAX_SCAN_ENTRIES = 10_000;
@@ -283,9 +286,29 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     path,
     path.resolve(input.userHome, ".gemini"),
   );
+  const [profileConfigSkills, profileCliSkills] = antigravityUserSkillDirectories(
+    path,
+    input.profileDirectory,
+  );
+  // Profile setup links the global CLI root over an empty placeholder but preserves nonempty directories.
+  const userSkillRoot = Effect.fn("antigravityUserSkillRoot")(function* (
+    profile: string,
+    global: string,
+  ) {
+    const info = yield* readIfPresent(fileSystem.lstat(profile), profile);
+    if (info?.type !== "Directory") return global;
+    const entries = yield* readIfPresent(fileSystem.readDirectory(profile), profile);
+    return entries?.length ? profile : global;
+  });
+  // The global config root reaches agy through the profile's skills.json, so it is scanned there
+  // (or by the fallback below) to honor that manifest's filters. Only a profile's own folder goes here.
+  const profileConfigSkillsRoot = yield* userSkillRoot(profileConfigSkills, configSkills);
   const roots = [
+    ...(profileConfigSkillsRoot === configSkills
+      ? []
+      : [{ directory: profileConfigSkillsRoot, scope: "user" }]),
     { directory: path.resolve(input.cwd, ".gemini", "skills"), scope: "project" },
-    { directory: cliSkills, scope: "user" },
+    { directory: yield* userSkillRoot(profileCliSkills, cliSkills), scope: "user" },
     { directory: path.resolve(input.cwd, ".agents", "skills"), scope: "project", agentRoot: true },
     { directory: path.resolve(input.cwd, ".agent", "skills"), scope: "project", agentRoot: true },
   ];
@@ -609,5 +632,12 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
       }
     }
   }
+  // agy unpacks its bundled skills into GEMINI_HOME. Scanned last so a user's skill of the same name
+  // wins, and optional: one it cannot read, or a budget already spent, keeps the skills found so far.
+  yield* scanDirectory(
+    path.join(input.profileDirectory, "antigravity-acp", "builtin", "skills"),
+    ANTIGRAVITY_BUILTIN_SKILL_SCOPE,
+    "directory",
+  ).pipe(Effect.catchTags({ AntigravitySkillsProbeError: () => Effect.void }));
   return [...skillsByName.values()].sort((left, right) => left.name.localeCompare(right.name));
 });
