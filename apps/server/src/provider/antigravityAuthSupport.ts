@@ -288,9 +288,10 @@ export function antigravityUsageEnvironment(
     baseEnv.SSL_CERT_DIR === undefined
       ? { SSL_CERT_FILE: caBundlePath }
       : {}),
-    ...(home === undefined ? {} : { HOME: home, USERPROFILE: home }),
-    // The session's storage hint, so the read uses the same store: a token file where the CLI
-    // honors the hint, else the keyring entry every profile shares.
+    ...(home === undefined
+      ? {}
+      : { HOME: home, USERPROFILE: home, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" }),
+    // Keep the older storage hint for runtimes that predate AGY_CLI_FORCE_FILE_TOKEN_STORAGE.
     SSH_CONNECTION: baseEnv.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0",
     AGY_ACP_FORCE_FILE_STORAGE: "1",
     AGY_CLI_DISABLE_AUTO_UPDATE: "true",
@@ -408,6 +409,11 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
   const directoryType = input.platform === "win32" ? "junction" : "dir";
   for (const [link, target, type] of [
     [links[1], targets[1], directoryType],
+    [
+      path.join(input.profileDirectory, "config", "rules"),
+      path.join(userGemini, "config", "rules"),
+      directoryType,
+    ],
     ...(input.platform === "win32"
       ? []
       : antigravityUserConfigFiles.map(
