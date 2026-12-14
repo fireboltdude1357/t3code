@@ -158,7 +158,6 @@ function TooltipPopup({
   side = "top",
   variant = "default",
   anchor,
-  collisionAvoidance,
   instantPosition = false,
   children,
   ...props
@@ -169,7 +168,6 @@ function TooltipPopup({
   sideOffset?: TooltipPrimitive.Positioner.Props["sideOffset"];
   variant?: TooltipVariant;
   anchor?: TooltipPrimitive.Positioner.Props["anchor"];
-  collisionAvoidance?: TooltipPrimitive.Positioner.Props["collisionAvoidance"];
   /** Move to a new anchor at once rather than sliding from the previous one. */
   instantPosition?: boolean;
 }) {
@@ -181,7 +179,6 @@ function TooltipPopup({
         anchor={anchor}
         side={side}
         sideOffset={sideOffset}
-        {...(collisionAvoidance ? { collisionAvoidance } : {})}
         instantPosition={instantPosition}
       >
         <TooltipPrimitive.Popup
