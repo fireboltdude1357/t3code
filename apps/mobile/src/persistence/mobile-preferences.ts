@@ -204,6 +204,7 @@ export interface Preferences {
   readonly threadListSettledShelfExpanded?: boolean;
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
+  readonly threadListBotShelfExpanded?: boolean;
   readonly threadListCollapsedProjectFolders?: readonly string[];
   /** Thread groups collapsed or expanded away from how their section starts. */
   readonly threadListToggledGroups?: readonly string[];
@@ -315,6 +316,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListSettledShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
+    threadListBotShelfExpanded?: boolean;
     threadListCollapsedProjectFolders?: readonly string[];
     threadListToggledGroups?: readonly string[];
     threadListFilters?: ThreadListFilters;
@@ -542,6 +544,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListWorkingShelfExpanded === "boolean") {
     preferences.threadListWorkingShelfExpanded = parsed.threadListWorkingShelfExpanded;
+  }
+  if (typeof parsed.threadListBotShelfExpanded === "boolean") {
+    preferences.threadListBotShelfExpanded = parsed.threadListBotShelfExpanded;
   }
   const uniqueKeys = (keys: readonly unknown[]) => [
     ...new Set(keys.filter((key): key is string => typeof key === "string" && key.length > 0)),
