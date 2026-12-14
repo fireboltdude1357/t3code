@@ -261,20 +261,18 @@ export function partitionThreadList<T extends PartitionableThread>(
       settled: isSettled,
       pinned: isPinned,
       bot: isBot,
-      // A group stays in place while its members work, so its threads never wait in Working.
       working:
         !isSnoozed &&
         !isSettled &&
         !isPinned &&
         !isBot &&
         workingShelfEnabled &&
-        !thread.group &&
         checkWorking(thread),
     });
     sections[section].push(thread);
   }
 
-  placePinnedGroups(sections.pinned, sections.active);
+  placePinnedGroups(sections.pinned, sections.active, sections.working);
   const pinnedThreads = adjacentGroupMembers(sortPinnedThreadsByOrderKey(sections.pinned));
   const activeThreads = adjacentGroupMembers(
     input.sortActiveBySend
@@ -511,4 +509,4 @@ export function resolveOlderSettledScopes(input: {
   });
 }
 
-export * from "./threadListV2.ts";
+export * from "./threadListLayout.ts";
