@@ -115,6 +115,7 @@ import {
   ComposerDictationButton,
   ComposerDictationError,
   ComposerDictationLevelPill,
+  ComposerVoiceModeAction,
   VoiceWaveform,
 } from "../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
@@ -154,6 +155,8 @@ export interface ThreadComposerProps {
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
+  /** Opens hands-free Voice Mode for this thread; absent where it is unavailable. */
+  readonly onOpenVoiceMode?: () => void;
   readonly serverConfig: T3ServerConfig | null;
   readonly queueCount: number;
   readonly activeThreadBusy: boolean;
@@ -1155,6 +1158,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {compactControl}
                   {modelControl}
                 </Animated.View>
+                {/* Voice Mode stays hidden until a dictation finishes, whether or not the draft had text. */}
+                {props.onOpenVoiceMode && !showDictationLevel ? (
+                  <ComposerVoiceModeAction
+                    size={usesLargeControls ? "large" : "regular"}
+                    onPress={props.onOpenVoiceMode}
+                  />
+                ) : null}
                 <ComposerDictationButton
                   size={usesLargeControls ? "large" : "regular"}
                   state={voiceInput.state}
