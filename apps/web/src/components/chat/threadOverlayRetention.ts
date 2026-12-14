@@ -5,6 +5,7 @@ import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { isThreadPoppedOut } from "../../threadPopoutStore";
+import { focusedSidebarPopoutRoot } from "../sidebar/sidebarPopoutState";
 
 /**
  * Chat overlays (dialogs, media previews) are opened for one thread and must not
@@ -44,13 +45,20 @@ export function retainThreadOverlaysForThread(threadKey: string | null): void {
   for (const retain of retainers) retain(shown);
 }
 
-/** Even the same thread can open the dialog again from another window. */
+/**
+ * Even the same thread can open the dialog again from another window. `container` is the
+ * popped-out sidebar's root when the request came from there.
+ */
 export function createThreadDialog(label: string) {
-  type Request = { readonly id: number; readonly threadRef: ScopedThreadRef };
+  type Request = {
+    readonly id: number;
+    readonly threadRef: ScopedThreadRef;
+    readonly container: HTMLElement | null;
+  };
   const atom = Atom.make<Request | null>(null).pipe(Atom.keepAlive, Atom.withLabel(label));
   let id = 0;
   function open(threadRef: ScopedThreadRef) {
-    appAtomRegistry.set(atom, { id: ++id, threadRef });
+    appAtomRegistry.set(atom, { id: ++id, threadRef, container: focusedSidebarPopoutRoot() });
   }
   function close(request: Request) {
     if (appAtomRegistry.get(atom) === request) appAtomRegistry.set(atom, null);
