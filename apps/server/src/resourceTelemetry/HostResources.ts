@@ -177,14 +177,14 @@ function cpuIdleBetween(before: CpuReading | null, after: CpuReading | null): nu
   );
 }
 
-function coreTotal(times: NodeOS.CpuInfo["times"]) {
+function coreTotal(times: HostCpuSample["times"]) {
   return times.user + times.nice + times.sys + times.idle + times.irq;
 }
 
 /** Busy share of each core between two `os.cpus()` readings; undefined when the core count changed. */
 export function cpuCoreUtilization(
-  previous: ReadonlyArray<NodeOS.CpuInfo>,
-  current: ReadonlyArray<NodeOS.CpuInfo>,
+  previous: ReadonlyArray<HostCpuSample>,
+  current: ReadonlyArray<HostCpuSample>,
 ) {
   if (previous.length !== current.length) return undefined;
   return Arr.zipWith(previous, current, ({ times: before }, { times: after }) => {
@@ -1351,11 +1351,11 @@ const make = Effect.fn("makeHostResources")(function* () {
     const cgroup = yield* serverCgroup;
     const previousCpu = yield* readServerCpu(cgroup);
     // Per-core load covers every host core, whatever the server is pinned to.
-    const previousCores = NodeOS.cpus();
+    const previousCores = probes.cpus();
     const previousReclaimable = yield* readReclaimableUsage;
     yield* Effect.sleep("200 millis");
     const cpu = yield* readServerCpu(cgroup);
-    const cores = NodeOS.cpus();
+    const cores = probes.cpus();
     const reclaimable = yield* readReclaimableUsage;
     const elapsedMicros = (cpu.at - previousCpu.at) * 1000;
     let cpuCount = cpu.count;

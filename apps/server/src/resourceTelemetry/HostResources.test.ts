@@ -254,7 +254,6 @@ describe("HostResources.layer", () => {
 
   it.effect("counts CPU used by reclaimable cgroups as idle", () =>
     Effect.gen(function* () {
-      setup();
       const snapshot = yield* read;
 
       // The host is 90% busy, and 4 of its 8 CPUs went to the reclaimable CI slice.
@@ -661,9 +660,7 @@ describe("hostCpuUtilization", () => {
   });
 });
 
-const core = (idle: number, user: number): NodeOS.CpuInfo => ({
-  model: "test",
-  speed: 0,
+const core = (idle: number, user: number) => ({
   times: { idle, user, nice: 0, sys: 0, irq: 0 },
 });
 
