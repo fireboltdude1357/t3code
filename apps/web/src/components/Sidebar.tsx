@@ -789,7 +789,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
                   ? "settled"
                   : botShelfName(projected) !== null
                     ? "bots"
-                    : workingShelfEnabled && isThreadWorking(projected)
+                    : workingShelfEnabled && !grouped.group && isThreadWorking(projected)
                       ? "working"
                       : "active";
             return {

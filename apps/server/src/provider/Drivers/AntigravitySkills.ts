@@ -286,9 +286,29 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
     path,
     path.resolve(input.userHome, ".gemini"),
   );
+  const [profileConfigSkills, profileCliSkills] = antigravityUserSkillDirectories(
+    path,
+    input.profileDirectory,
+  );
+  // Profile setup links the global CLI root over an empty placeholder but preserves nonempty directories.
+  const userSkillRoot = Effect.fn("antigravityUserSkillRoot")(function* (
+    profile: string,
+    global: string,
+  ) {
+    const info = yield* readIfPresent(fileSystem.lstat(profile), profile);
+    if (info?.type !== "Directory") return global;
+    const entries = yield* readIfPresent(fileSystem.readDirectory(profile), profile);
+    return entries?.length ? profile : global;
+  });
+  // The global config root reaches agy through the profile's skills.json, so it is scanned there
+  // (or by the fallback below) to honor that manifest's filters. Only a profile's own folder goes here.
+  const profileConfigSkillsRoot = yield* userSkillRoot(profileConfigSkills, configSkills);
   const roots = [
+    ...(profileConfigSkillsRoot === configSkills
+      ? []
+      : [{ directory: profileConfigSkillsRoot, scope: "user" }]),
     { directory: path.resolve(input.cwd, ".gemini", "skills"), scope: "project" },
-    { directory: cliSkills, scope: "user" },
+    { directory: yield* userSkillRoot(profileCliSkills, cliSkills), scope: "user" },
     { directory: path.resolve(input.cwd, ".agents", "skills"), scope: "project", agentRoot: true },
     { directory: path.resolve(input.cwd, ".agent", "skills"), scope: "project", agentRoot: true },
   ];

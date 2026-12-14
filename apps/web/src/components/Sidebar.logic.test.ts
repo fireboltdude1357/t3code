@@ -805,7 +805,6 @@ describe("Working shelf (beta)", () => {
           placePinnedGroups(
             pinned,
             rows.filter((entry) => entry.pinnedAt === null),
-            [],
           );
           return adjacentGroupMembers(sortPinnedThreadsByOrderKey(pinned)).map((entry) => entry.id);
         };
