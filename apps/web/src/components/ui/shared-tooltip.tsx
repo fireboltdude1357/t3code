@@ -7,6 +7,7 @@ import {
   useId,
   useRef,
   useState,
+  type ComponentProps,
   type FocusEvent,
   type PointerEvent,
   type ReactElement,
@@ -44,6 +45,7 @@ interface SharedTooltipContent {
   readonly side?: "top" | "bottom" | "left" | "right";
   readonly align?: "start" | "center" | "end";
   readonly sideOffset?: number;
+  readonly collisionAvoidance?: ComponentProps<typeof TooltipPopup>["collisionAvoidance"];
   readonly holdPositionOnExit?: boolean;
   /** Read as the popup opens; a placement overrides `side` and `align`, and `null` keeps them. */
   readonly place?: (trigger: HTMLElement) => SharedTooltipPlacement | null;
@@ -376,6 +378,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
           active.side === next.side &&
           active.align === next.align &&
           active.sideOffset === next.sideOffset &&
+          active.collisionAvoidance === next.collisionAvoidance &&
           active.variant === next.variant &&
           active.className === next.className
         ) {
@@ -446,11 +449,13 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
             side={state.side ?? "top"}
             align={state.align ?? "center"}
             sideOffset={state.sideOffset ?? 4}
+            collisionAvoidance={
+              state.placement?.overTriggers
+                ? { fallbackAxisSide: "none" }
+                : state.collisionAvoidance
+            }
             variant={state.placement?.variant ?? state.variant ?? "default"}
             instantPosition={state.instant}
-            {...(state.placement?.overTriggers
-              ? { collisionAvoidance: { fallbackAxisSide: "none" } }
-              : {})}
             className={cn(
               state.placement?.overTriggers ? "pointer-events-none" : "pointer-events-auto",
               state.className,
@@ -585,6 +590,7 @@ export function SharedTooltipTrigger({
   side = "top",
   align,
   sideOffset,
+  collisionAvoidance,
   holdPositionOnExit = false,
   place,
   variant,
@@ -597,6 +603,7 @@ export function SharedTooltipTrigger({
   side?: SharedTooltipContent["side"];
   align?: SharedTooltipContent["align"];
   sideOffset?: SharedTooltipContent["sideOffset"];
+  collisionAvoidance?: SharedTooltipContent["collisionAvoidance"];
   holdPositionOnExit?: boolean;
   place?: SharedTooltipContent["place"];
   variant?: SharedTooltipContent["variant"];
@@ -609,6 +616,7 @@ export function SharedTooltipTrigger({
       render: () => label,
       contentKey: label,
       side,
+      collisionAvoidance,
       holdPositionOnExit,
       ...(place ? { place } : {}),
       ...(align ? { align } : {}),
@@ -624,6 +632,7 @@ export function SharedTooltipTrigger({
       <TooltipTrigger render={render}>{children}</TooltipTrigger>
       <TooltipPopup
         side={side}
+        collisionAvoidance={collisionAvoidance}
         {...(align ? { align } : {})}
         {...(sideOffset === undefined ? {} : { sideOffset })}
         {...(variant ? { variant } : {})}

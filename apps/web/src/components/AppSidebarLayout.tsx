@@ -41,6 +41,7 @@ import {
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
+import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { MainWindowUtilityBar, SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { SidebarPopoutPortal, useRestoredSidebarPopout } from "./sidebar/SidebarPopoutPortal";
@@ -568,6 +569,7 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
+        <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} poppedOut={popout.status === "popped"} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
