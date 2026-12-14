@@ -1,4 +1,3 @@
-import { formatModelSlugName } from "@t3tools/shared/model";
 import type { ThreadGroupRow } from "@t3tools/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
@@ -191,6 +190,14 @@ const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListV2Status, StatusLabel>> =
   input: {
     label: msg({ context: "thread status, waiting for user input" })`Input`,
     icon: "questionmark.bubble",
+    className: "text-adaptive-indigo-600-300",
+    iconTintClassName: "accent-adaptive-indigo-600-300",
+  },
+  action: {
+    label: msg({
+      context: "thread status, the agent waits until the user does something outside the thread",
+    })`Needs you`,
+    icon: "user.exclamation",
     className: "text-adaptive-indigo-600-300",
     iconTintClassName: "accent-adaptive-indigo-600-300",
   },
@@ -2191,13 +2198,25 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         : gt`Opens the thread. Swipe left for ${{ actions: [primaryAction.label, secondaryAction?.label].filter(Boolean).join(", ") }}.`;
 
   const projectIconFallbacks = props.projectIconFallbacks ?? [];
+  const muteTitle =
+    status === "ready" &&
+    recede &&
+    !multiSelected &&
+    !syncing &&
+    !pendingSync &&
+    !isRegeneratingTitle;
+  const titleColor = selected
+    ? selectedThreadRowColors.foregroundClassName
+    : muteTitle
+      ? rowAppearance.mutedForegroundClassName
+      : rowAppearance.foregroundClassName;
   const rowItemContent: ThreadRowItemContent = {
     environmentId: thread.environmentId,
     title: thread.title,
     titleClassName: cn(
       "text-base",
       !recede && "font-t3-medium",
-      selected ? selectedThreadRowColors.foregroundClassName : rowAppearance.foregroundClassName,
+      titleColor,
       isRegeneratingTitle && "opacity-55",
     ),
     project: props.project,
@@ -2220,9 +2239,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ? {
           instance: providerInstance,
           iconUrl: providerIconUrl,
-          nameLabel: props.outline?.differences.model
-            ? formatModelSlugName(thread.modelSelection.model)
-            : providerNameLabel,
+          nameLabel: providerNameLabel,
           earlier: props.outline ? [] : providerStack.slice(0, -1),
         }
       : null,
@@ -2488,17 +2505,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         ) : (
           <View>
             <View className={THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME}>{selectableCardContent}</View>
-            {THREAD_LIST_V2_ROW_DIVIDERS && props.showTrailingDivider !== false ? (
-              grouped && !props.groupEnd ? (
-                <View className="ml-7">
-                  <View
-                    className="h-px bg-border-subtle"
-                    style={{ marginLeft: metrics.projectIconSize }}
-                  />
-                </View>
-              ) : (
-                <View className="ml-5 h-px bg-border-subtle" />
-              )
+            {THREAD_LIST_V2_ROW_DIVIDERS &&
+            props.showTrailingDivider !== false &&
+            (!grouped || props.groupEnd) ? (
+              <View className="ml-5 h-px bg-border-subtle" />
             ) : null}
           </View>
         )}
@@ -2567,11 +2577,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               className={cn(
                 "text-base",
                 inFolder && !recede && "font-t3-medium",
-                selected
-                  ? selectedThreadRowColors.foregroundClassName
-                  : inFolder
-                    ? rowAppearance.foregroundClassName
-                    : rowAppearance.mutedForegroundClassName,
+                inFolder || selected ? titleColor : rowAppearance.mutedForegroundClassName,
                 (isRegeneratingTitle || (inFolder && fadeCard)) && "opacity-55",
               )}
               numberOfLines={1}
