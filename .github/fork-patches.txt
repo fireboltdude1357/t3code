@@ -33,3 +33,4 @@ clear-graphite-dawn-cache  patch/clear-graphite-dawn-cache  pingdotgg/t3code#516
 mobile-thread-voice-mode  patch/mobile-thread-voice-mode
 mobile-posthog  patch/mobile-posthog
 antigravity-user-skills-manifest  patch/antigravity-user-skills-manifest
+relay-503-backoff  patch/relay-503-backoff  pingdotgg/t3code#56249
