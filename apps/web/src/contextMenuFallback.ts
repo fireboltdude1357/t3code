@@ -3,6 +3,7 @@ import { type M, mSource, msg } from "gt-react";
 
 import { isHTMLElement, isNode } from "./lib/domRealm";
 import { trackSafePolygon, type SafePolygonSide } from "./lib/safePolygon";
+import { focusedThreadPopout } from "./threadPopoutStore";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -223,20 +224,14 @@ function createIconElement(
 }
 
 function clampMenuPosition(
-  window: Window,
   menu: HTMLDivElement,
   preferredLeft: number,
   preferredTop: number,
+  view: Window,
 ) {
   const rect = menu.getBoundingClientRect();
-  const left = Math.min(
-    Math.max(4, preferredLeft),
-    Math.max(4, window.innerWidth - rect.width - 4),
-  );
-  const top = Math.min(
-    Math.max(4, preferredTop),
-    Math.max(4, window.innerHeight - rect.height - 4),
-  );
+  const left = Math.min(Math.max(4, preferredLeft), Math.max(4, view.innerWidth - rect.width - 4));
+  const top = Math.min(Math.max(4, preferredTop), Math.max(4, view.innerHeight - rect.height - 4));
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
 }
@@ -289,11 +284,15 @@ export function showContextMenuFallback<T extends string>(
   position?: { x: number; y: number },
   source?: ContextMenuSource,
   m: M = mSource,
-  ownerDocument: Document = document,
+  menuDocument?: Document,
 ): Promise<T | null> {
   dismissContextMenu();
-  const view = ownerDocument.defaultView ?? window;
   return new Promise<T | null>((resolve) => {
+    // A thread pop-out's chat runs in this page, so the globals name the main window.
+    // The popped-out sidebar passes its own document instead.
+    const popout = focusedThreadPopout();
+    const ownerDocument = menuDocument ?? popout?.window.document ?? document;
+    const view = ownerDocument.defaultView ?? window;
     let focusedElement = ownerDocument.activeElement;
     while (focusedElement?.shadowRoot?.activeElement) {
       focusedElement = focusedElement.shadowRoot.activeElement;
@@ -436,7 +435,7 @@ export function showContextMenuFallback<T extends string>(
       if (
         level > 0 &&
         menuStack.length > level &&
-        isNodeWithinMenuStack(document.activeElement, menuStack.slice(level))
+        isNodeWithinMenuStack(ownerDocument.activeElement, menuStack.slice(level))
       ) {
         menuStack[level - 1]?.focus({ preventScroll: true });
       }
@@ -457,7 +456,7 @@ export function showContextMenuFallback<T extends string>(
 
       const menu = ownerDocument.createElement("div");
       menu.className =
-        "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground outline-none";
+        "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground outline-none [-webkit-app-region:no-drag]";
       menu.style.cssText =
         "position:fixed;z-index:10000;min-width:8rem;max-width:24rem;overflow:hidden;border-radius:var(--radius-lg);background-clip:padding-box;color:var(--contrast-popover-foreground);outline:none;pointer-events:auto;";
       menu.style.left = `${preferredLeft}px`;
@@ -759,7 +758,7 @@ export function showContextMenuFallback<T extends string>(
 
       view.requestAnimationFrame(() => {
         if (!parentTrigger) {
-          clampMenuPosition(view, menu, preferredLeft, preferredTop);
+          clampMenuPosition(menu, preferredLeft, preferredTop, view);
           return;
         }
         // A fixed menu near the right edge shrinks to the space left; measure its real width.
@@ -769,7 +768,7 @@ export function showContextMenuFallback<T extends string>(
         const roomLeft = parentTrigger.getBoundingClientRect().left - 4;
         const roomRight = view.innerWidth - preferredLeft;
         const flipLeft = width > roomRight && roomLeft > roomRight;
-        clampMenuPosition(view, menu, flipLeft ? roomLeft - width : preferredLeft, preferredTop);
+        clampMenuPosition(menu, flipLeft ? roomLeft - width : preferredLeft, preferredTop, view);
       });
     };
 
