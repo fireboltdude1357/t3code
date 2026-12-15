@@ -72,7 +72,7 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
 export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime, {
   threadShellAtom: environmentThreadShells.threadShellAtom,
 });
-const olderSettledThreads = createOlderSettledThreadAtoms(
+export const olderSettledThreads = createOlderSettledThreadAtoms(
   connectionAtomRuntime,
   environmentShell.stateAtom,
 );
