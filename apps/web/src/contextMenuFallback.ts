@@ -1,7 +1,6 @@
 import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { type M, mSource, msg } from "gt-react";
 
-import { m } from "./i18n/messages";
 import { isHTMLElement, isNode } from "./lib/domRealm";
 import { trackSafePolygon, type SafePolygonSide } from "./lib/safePolygon";
 
@@ -289,6 +288,7 @@ export function showContextMenuFallback<T extends string>(
   items: readonly ContextMenuItem<T>[],
   position?: { x: number; y: number },
   source?: ContextMenuSource,
+  m: M = mSource,
   ownerDocument: Document = document,
 ): Promise<T | null> {
   dismissContextMenu();

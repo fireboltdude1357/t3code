@@ -1,7 +1,7 @@
 import { SIDEBAR_POPOUT_FRAME_NAME } from "@t3tools/contracts";
 import { useLocation } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 import { createContext, use } from "react";
 
 import { isElectron } from "../../env";
@@ -10,7 +10,6 @@ import { isEditableFocused } from "../../lib/editableFocus";
 import { dispatchForwardedKey } from "../../lib/forwardedKeyScope";
 import { getLocalStorageItem, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { m } from "../../i18n/messages";
 import { resetShortcutModifierState } from "../../shortcutModifierState";
 import { readAppliedThemeCss, subscribeThemeCss } from "../../themeCss";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
@@ -133,8 +132,10 @@ function prepareDocument(popout: Window): {
 } {
   const target = popout.document;
   const title = target.createElement("title");
-  title.textContent = m(msg("Threads"));
   target.head.replaceChildren(title);
+  void getMessages().then((m) => {
+    title.textContent = m(msg("Threads"));
+  });
   const clones = new Map<Element, Element>();
   const syncHtml = () => mirrorAttributes(document.documentElement, target.documentElement);
   // Only the class: resize drags set cursor styles on the main body, and the popout's own
@@ -350,11 +351,13 @@ export function popOutSidebar(): boolean {
 /** Pops the sidebar out, telling the user when the browser blocked the window. */
 export function requestSidebarPopout(): void {
   if (popOutSidebar()) return;
-  toastManager.add({
-    type: "error",
-    title: m(msg("Could not pop out the sidebar")),
-    description: m(msg("Allow pop-ups for this site, then try again.")),
-  });
+  void getMessages().then((m) =>
+    toastManager.add({
+      type: "error",
+      title: m(msg("Could not pop out the sidebar")),
+      description: m(msg("Allow pop-ups for this site, then try again.")),
+    }),
+  );
 }
 
 /** Returns the sidebar to the main window and closes the popout. */
