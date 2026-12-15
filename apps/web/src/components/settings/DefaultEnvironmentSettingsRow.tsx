@@ -1,4 +1,5 @@
 import type { ClientSettings } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
 
 import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
 import {
@@ -19,6 +20,7 @@ const selectDefaultEnvironmentId = (settings: ClientSettings) => settings.defaul
  * so the list offers this device once and then every other known machine.
  */
 export function DefaultEnvironmentSettingsRow() {
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const savedEnvironmentId = useClientSettings(selectDefaultEnvironmentId);
   const { environments } = useEnvironments();
@@ -40,7 +42,9 @@ export function DefaultEnvironmentSettingsRow() {
       ? null
       : (machines.find((machine) => machine.environmentId === savedEnvironmentId) ?? null);
   const selectedLabel =
-    savedEnvironmentId === null ? "This device" : (savedMachine?.label ?? "Unavailable machine");
+    savedEnvironmentId === null
+      ? gt`This device`
+      : (savedMachine?.label ?? gt`Unavailable machine`);
   const fallingBack =
     savedEnvironmentId !== null && !connectedEnvironmentIds.includes(savedEnvironmentId);
 
@@ -49,15 +53,15 @@ export function DefaultEnvironmentSettingsRow() {
       {...searchableSetting("default-machine")}
       description={
         !fallingBack
-          ? "Where new projects and threads without a project start."
+          ? gt`Where new projects and threads without a project start.`
           : primaryEnvironmentId === null
-            ? `${selectedLabel} isn't connected.`
-            : `${selectedLabel} isn't connected, so new work starts on this device for now.`
+            ? gt`${{ machine: selectedLabel }} isn't connected.`
+            : gt`${{ machine: selectedLabel }} isn't connected, so new work starts on this device for now.`
       }
       resetAction={
         savedEnvironmentId !== null ? (
           <SettingResetButton
-            ariaLabel="Reset default machine to default"
+            ariaLabel={gt`Reset default machine to default`}
             onClick={() => void updateClientSettings({ defaultEnvironmentId: null })}
           />
         ) : null
@@ -74,12 +78,12 @@ export function DefaultEnvironmentSettingsRow() {
             if (machine) void updateClientSettings({ defaultEnvironmentId: machine.environmentId });
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-56" aria-label="Default machine">
+          <SelectTrigger size="sm" className="w-full sm:w-56" aria-label={gt`Default machine`}>
             <SelectValue>{selectedLabel}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
             <SelectItem hideIndicator value={THIS_DEVICE_VALUE}>
-              This device
+              <T>This device</T>
             </SelectItem>
             {machines.map((machine) => (
               <SelectItem hideIndicator key={machine.environmentId} value={machine.environmentId}>
@@ -88,7 +92,7 @@ export function DefaultEnvironmentSettingsRow() {
             ))}
             {savedEnvironmentId !== null && savedMachine === null ? (
               <SelectItem hideIndicator disabled value={savedEnvironmentId}>
-                Unavailable machine
+                <T>Unavailable machine</T>
               </SelectItem>
             ) : null}
           </SelectPopup>

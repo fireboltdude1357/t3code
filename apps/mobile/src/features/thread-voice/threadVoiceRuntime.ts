@@ -12,10 +12,9 @@ import {
 import * as Option from "effect/Option";
 import * as Haptics from "expo-haptics";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { msg } from "gt-react-native";
+import { type M, getMessages, mSource, msg } from "gt-react-native";
 import { useSyncExternalStore } from "react";
 
-import { m } from "../../i18n/messages";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -61,6 +60,13 @@ const CUES = {
 
 let openedAt = 0;
 
+// Cue and error text are read synchronously, so they use the last messages getMessages resolved.
+let latestMessages: M = mSource;
+async function currentMessages(): Promise<M> {
+  latestMessages = await getMessages();
+  return latestMessages;
+}
+
 /** Buzzes when the user's words go out or something fails; logs timings in development. */
 function onThreadVoiceEvent(event: ThreadVoiceEvent) {
   if (event.type === "sent" && event.kind === "user") {
@@ -104,6 +110,7 @@ async function lookUpSideChat(
   ref: ThreadVoiceParent,
   options?: { readonly voiceCompanion?: boolean },
 ): Promise<boolean> {
+  const m = await currentMessages();
   const cannotTell = () =>
     new Error(m(msg("Voice Mode could not reach its chat. Try again when you have signal.")));
   const matchesCompanion = () => {
@@ -131,6 +138,7 @@ async function lookUpSideChat(
 export const threadVoiceAtom = Atom.make((get) => {
   const registry = get.registry;
   const { session } = get(voiceInputAtom);
+  void currentMessages();
   const readThread = (ref: ThreadVoiceParent) => {
     const shell = registry.get(environmentThreadShells.threadShellAtom(scoped(ref)));
     const thread = registry.get(environmentThreadDetails.threadAtom(scoped(ref)));
@@ -189,6 +197,7 @@ export const threadVoiceAtom = Atom.make((get) => {
       },
       forkSideChat: async (parent, { voiceCompanion }) => {
         const threadId = ThreadId.make(uuidv4());
+        const m = await currentMessages();
         const fork = await runAtomCommand(
           registry,
           threadEnvironment.forkSideChat,
@@ -272,10 +281,11 @@ export const threadVoiceAtom = Atom.make((get) => {
         : DEFAULT_READ_ALOUD_SETTINGS;
     },
     warmReadAloud,
-    cueText: (cue) => m(CUES[cue]),
+    cueText: (cue) => latestMessages(CUES[cue]),
     onEvent: onThreadVoiceEvent,
     describeError: (error) =>
-      errorDisplayMessage(error, m) ?? m(msg("Voice Mode could not start its chat.")),
+      errorDisplayMessage(error, latestMessages) ??
+      latestMessages(msg("Voice Mode could not start its chat.")),
   });
   get.addFinalizer(() => controller.end());
   return controller;
