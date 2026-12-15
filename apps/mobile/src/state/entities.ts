@@ -18,6 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { makeBotProjectKeysAtom } from "@t3tools/client-runtime/state/thread-inbox";
+import { quietThreadShellList } from "@t3tools/client-runtime/state/threads";
 import {
   guessThreadLinkRef,
   hasThreadLinks,
@@ -216,6 +217,16 @@ export function useBotProjectKeys(): ReadonlySet<string> {
 /** Thread shells minus those the tag filter hides, for lists that show threads to the user. */
 export function useVisibleThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
   return useAtomValue(environmentThreadShells.visibleThreadShellsAtom);
+}
+
+// Only the scheduled task destination screen reads this, so it reseeds from live rows on each open.
+const destinationThreadShellsAtom = quietThreadShellList(
+  environmentThreadShells.visibleThreadShellsAtom,
+);
+
+/** Visible thread shells held through streaming ticks and recorded opens. */
+export function useDestinationThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(destinationThreadShellsAtom);
 }
 
 /** Tasks linked environments run for a listed thread, by thread key; lists show them under it. */
