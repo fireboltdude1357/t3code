@@ -114,12 +114,6 @@ export function useServerConfigs() {
   return useAtomValue(environmentPresentations.serverConfigsAtom);
 }
 
-export function useThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(
-    enabled ? environmentThreadShells.threadShellsAtom : EMPTY_THREAD_SHELLS_ATOM,
-  );
-}
-
 const botProjectKeysAtom = makeBotProjectKeysAtom({
   projectsAtom: environmentProjects.projectsAtom,
   threadShellsAtom: environmentThreadShells.threadShellsAtom,
