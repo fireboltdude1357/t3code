@@ -23342,5 +23342,13 @@
     ]
   ],
   "c9dfe145a351c5d0": "Home Screen widget",
-  "f50e3d0a2b067ba7": "Home Screen widgets aren't supported on this platform. The next version of the T3 Code phone app can add this widget."
+  "f50e3d0a2b067ba7": "Home Screen widgets aren't supported on this platform. The next version of the T3 Code phone app can add this widget.",
+  "74f17ae01b3c5212": "Unavailable machine",
+  "6e6ebe7b5468423d": "Where new projects and threads without a project start.",
+  "d63f4204b8084327": [["machine"], " isn't connected."],
+  "d76c0f530d2e26e0": [["machine"], " isn't connected, so new work starts on this device for now."],
+  "0d8b563b387f3e85": "Reset default machine to default",
+  "c53a265b6fc88071": "Default machine",
+  "038e4f6b5fc0bfb4": "Unavailable machine",
+  "dcd2d2eadff1586f": "environment server remote new project thread without project scratch"
 }
