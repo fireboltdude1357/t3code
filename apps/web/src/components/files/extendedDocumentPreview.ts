@@ -1143,6 +1143,18 @@ export function openRtf(bytes: ArrayBuffer): OfficeWorkerResult {
         } catch {
           // An unknown font code page leaves the font on its \fcharset.
         }
+      } else if (word === "fldinst") {
+        state.skip = true;
+        // LibreOffice saves a placeholder as a MACROBUTTON field with no result; Word and LibreOffice show its text.
+        // One separator space: a second space quantifier would backtrack quadratically over the label.
+        const button = /^ *MACROBUTTON +[^\s\\{}]+ ([^\\{}]*)\}\}/.exec(source.slice(i, i + 4096));
+        const field = stack.at(-1);
+        if (button && field && !field.skip && !field.deleted && !field.hiddenText) {
+          startParagraph();
+          decodeBytes();
+          for (const byte of button[1]!.replace(/[\r\n]/g, "").replace(/^ +/, ""))
+            encoded[encodedLength++] = byte.charCodeAt(0);
+        }
       } else if (
         [
           "colortbl",
@@ -1150,7 +1162,6 @@ export function openRtf(bytes: ArrayBuffer): OfficeWorkerResult {
           "info",
           "pict",
           "object",
-          "fldinst",
           // Shape properties, and the drawing that repeats a shape for older readers.
           "sp",
           "shprslt",
@@ -1206,7 +1217,8 @@ export function openRtf(bytes: ArrayBuffer): OfficeWorkerResult {
           font: defaultFont,
         };
       else if (word === "uc") state.uc = Math.max(0, arg);
-      else if (word === "listtext") state.listText = true;
+      // WordPad and older Word versions write list markers as \pntext.
+      else if (word === "listtext" || word === "pntext") state.listText = true;
       else if (word === "u") {
         fallback = 0;
         const code = arg < 0 ? arg + 65536 : arg;
