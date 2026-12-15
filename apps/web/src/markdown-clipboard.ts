@@ -144,7 +144,7 @@ function serializeTable(table: Element): string {
   // Lay cells onto the rendered grid, so values after a merged cell stay under their headers.
   const rows = tableGrid(table);
   if (rows.length === 0) return "";
-  const columns = Math.max(...rows.map((row) => row.length));
+  const columns = rows.reduce((max, row) => Math.max(max, row.length), 0);
   const seen = new Set<Element>();
   const lines = rows.map((row) => {
     const cells = Array.from({ length: columns }, (_, column) => {
@@ -786,7 +786,7 @@ function tableGrid(table: Element): Array<Array<{ text: string; cell: Element }>
       (child.tagName === "TFOOT" ? footers : groups).push(rows);
     }
   }
-  groups.push(...footers);
+  for (const footer of footers) groups.push(footer);
   const grid: Array<{ slots: Array<{ text: string; cell: Element }>; hasCells: boolean }> = [];
   for (const groupRows of groups) {
     const start = grid.length;
@@ -825,12 +825,12 @@ function tableGrid(table: Element): Array<Array<{ text: string; cell: Element }>
 export function serializeTableElementForChat(table: Element): MarkdownClipboardPayload {
   const rows = tableGrid(table);
   if (rows.length === 0) return { text: "", html: "" };
-  const columns = Math.max(...rows.map((gridRow) => gridRow.length));
+  const columns = rows.reduce((max, row) => Math.max(max, row.length), 0);
   const texts = rows.map((gridRow) =>
     Array.from({ length: columns }, (_, column) => gridRow[column]?.text ?? ""),
   );
   const widths = Array.from({ length: columns }, (_, column) =>
-    Math.max(1, ...texts.map((cells) => monospaceWidth(cells[column] ?? ""))),
+    texts.reduce((max, cells) => Math.max(max, monospaceWidth(cells[column] ?? "")), 1),
   );
   const aligns = widths.map((_, column) => {
     const header = rows[0]?.[column]?.cell as HTMLElement | undefined;
@@ -1064,7 +1064,7 @@ export function serializeTableElementToHtml(table: Element): string {
   const lines: string[] = [];
   let looseRows: Element[] = [];
   const flushLooseRows = () => {
-    lines.push(...htmlTableSection("tbody", looseRows, rtl));
+    for (const line of htmlTableSection("tbody", looseRows, rtl)) lines.push(line);
     looseRows = [];
   };
   for (const child of table.children) {
@@ -1075,7 +1075,7 @@ export function serializeTableElementToHtml(table: Element): string {
     if (!TABLE_SECTION_TAGS.has(child.tagName)) continue;
     flushLooseRows();
     const rows = [...child.children].filter((row) => row.tagName === "TR");
-    lines.push(...htmlTableSection(child.tagName.toLowerCase(), rows, rtl));
+    for (const line of htmlTableSection(child.tagName.toLowerCase(), rows, rtl)) lines.push(line);
   }
   flushLooseRows();
   const open = `<table dir="${rtl ? "rtl" : "ltr"}" style="${HTML_TABLE_STYLE}">`;
@@ -1128,8 +1128,9 @@ function isList(node: Node): node is HTMLOListElement | HTMLUListElement {
   return node instanceof Element && (node.tagName === "OL" || node.tagName === "UL");
 }
 
+// GitHub alert callouts render as a wrapper div and copy as a quote with their marker.
 const isQuote = (node: Node | null): node is Element =>
-  node instanceof Element && node.tagName === "BLOCKQUOTE";
+  node instanceof Element && (node.tagName === "BLOCKQUOTE" || node.hasAttribute(ALERT_ATTRIBUTE));
 
 function enclosingWrappers(node: Node): Element[] {
   const ref = (node instanceof Element ? node : node.parentElement)?.closest("[data-footnote-ref]");
@@ -1137,7 +1138,7 @@ function enclosingWrappers(node: Node): Element[] {
   if (isList(node) && node.parentElement?.hasAttribute("data-footnotes")) {
     return [node, node.parentElement];
   }
-  // Blocks copied within one quote, nested quotes included, keep their `>` markers.
+  // Blocks copied within one quote or callout, nested quotes included, keep their `>` markers.
   if (isList(node) || isQuote(node)) {
     const wrappers: Element[] = [node];
     for (let parent = node.parentElement; isQuote(parent); parent = parent.parentElement) {
@@ -1317,13 +1318,6 @@ export function chatMarkdownClipboardPayload(
         htmls.push(sanitizedHtmlFrom(container));
       }
       continue;
-    }
-    // A range spanning exactly one callout's text clones its contents but not the callout.
-    const callout = ancestorElement?.closest(`[${ALERT_ATTRIBUTE}]`);
-    if (callout && range.toString().trim() === (callout.textContent ?? "").trim()) {
-      const wrapper = callout.cloneNode(false) as Element;
-      wrapper.append(...container.childNodes);
-      container.replaceChildren(wrapper);
     }
     const text = serializeRenderedMarkdownFragment(container);
     if (!text) continue;
