@@ -204,6 +204,41 @@ describe("extractTerminalLinks", () => {
     expect(extractTerminalLinks("see app.py:12 for details")).toEqual([]);
   });
 
+  it.each([
+    ["    math_test.go:12: Add(1, 2) = 4; want 3", "math_test.go:12"],
+    ["10:00:00 main.go:12: listening on :8080", "main.go:12"],
+  ])("opens the Go file in %j at its line", (line, text) => {
+    const start = line.indexOf(text);
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: "path", text, start, end: start + text.length },
+    ]);
+  });
+
+  it("leaves a Go file name without a line message unlinked", () => {
+    expect(extractTerminalLinks("see main.go:12 for details")).toEqual([]);
+  });
+
+  it.each([
+    ["lua: main.lua:12: attempt to call a nil value (global 'foo')", "main.lua:12"],
+    ["\tmain.lua:12: in main chunk", "main.lua:12"],
+  ])("opens the Lua file in %j at its line", (line, text) => {
+    const start = line.indexOf(text);
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: "path", text, start, end: start + text.length },
+    ]);
+  });
+
+  it.each([
+    ["app.rb:12:in 'Object#greet': undefined local variable or method 'x'", "app.rb:12"],
+    ["\tfrom deploy.rake:3:in 'block in <top (required)>'", "deploy.rake:3"],
+    ["app.rb:12: warning: assigned but unused variable - x", "app.rb:12"],
+  ])("opens the Ruby file in %j at its line", (line, text) => {
+    const start = line.indexOf(text);
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: "path", text, start, end: start + text.length },
+    ]);
+  });
+
   it.each(["Makefile:2: warning: overriding recipe", "see Makefile:2: *** missing separator"])(
     "leaves the makefile in %j unlinked",
     (line) => {
@@ -554,6 +589,21 @@ describe("extractTerminalLinks", () => {
     const start = line.indexOf(path);
     expect(extractTerminalLinks(line)).toEqual([
       { kind: "path", text: row ? `${path}:${row}` : path, start, end: start + path.length },
+    ]);
+  });
+
+  it.each([
+    ["[error] src/bad.js: SyntaxError: Unexpected token (2:11)", "src/bad.js", "2:11"],
+    ["[error] src/bad.js: SyntaxError: Unexpected token (2:11) later", "src/bad.js", null],
+  ])("opens the path in the Prettier error %j at its line and column", (line, path, position) => {
+    const start = line.indexOf(path);
+    expect(extractTerminalLinks(line)).toEqual([
+      {
+        kind: "path",
+        text: position ? `${path}:${position}` : path,
+        start,
+        end: start + path.length,
+      },
     ]);
   });
 

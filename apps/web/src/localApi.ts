@@ -67,7 +67,7 @@ export function createLocalApi(): LocalApi {
       ): Promise<T | null> => {
         const popoutDocument = sidebarPopoutMenuDocument();
         const m = await getMessages();
-        if (window.desktopBridge) {
+        if (window.desktopBridge && window.desktopBridge.getClientPlatform() !== "darwin") {
           return window.desktopBridge.showContextMenu(
             items,
             position,
@@ -75,13 +75,10 @@ export function createLocalApi(): LocalApi {
             popoutDocument ? "sidebar-popout" : undefined,
           ) as Promise<T | null>;
         }
-        return showContextMenuFallback(items, position, source, m, popoutDocument ?? document);
+        return showContextMenuFallback(items, position, source, m, popoutDocument ?? undefined);
       },
-      // Unlike native menus, the DOM fallback needs dismissal when underlying state disappears.
       close: async () => {
-        if (!window.desktopBridge) {
-          dismissContextMenu();
-        }
+        dismissContextMenu();
       },
     },
     persistence: {
