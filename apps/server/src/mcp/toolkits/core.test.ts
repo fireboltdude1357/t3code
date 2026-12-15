@@ -16,6 +16,7 @@ import {
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
+  threadBotName,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadShell,
@@ -676,6 +677,51 @@ it.effect("a read-only client reads threads and is refused every write before it
             Effect.sync(() => {
               dispatched.push(command.type);
             }).pipe(Effect.andThen(real.dispatch(command))),
+        }),
+      }),
+    ),
+  );
+});
+
+it.effect("marks a fork a bot's thread makes as that bot's", () => {
+  const botCallerId = ThreadId.make("bot:warden:caller");
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    for (const [callerId, expectedBot] of [
+      [botCallerId, "warden"],
+      [threadId, null],
+    ] as const) {
+      const forked = yield* server
+        .callTool({ name: "t3_thread_transfer", arguments: { action: "fork" } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            thread: {
+              threadId: callerId,
+              providerSessionId: "mcp-core-session",
+              providerInstanceId: ProviderInstanceId.make("codex"),
+            },
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      expect(forked.isError).toBe(false);
+      const { targetThreadId } = forked.structuredContent as { targetThreadId: string };
+      expect(threadBotName(targetThreadId), callerId).toBe(expectedBot);
+    }
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [
+          McpToolAccessTestkit.liveThreadShell(botCallerId, {
+            activeRunId: RunId.make("run:bot-caller"),
+          }),
+          McpToolAccessTestkit.liveThreadShell(threadId),
+        ],
+        wrapThreads: (real) => ({
+          dispatch: (command) =>
+            command.type === "thread.fork"
+              ? Effect.succeed({ sequence: 1, storedEvents: [] })
+              : real.dispatch(command),
         }),
       }),
     ),
