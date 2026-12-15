@@ -6,7 +6,11 @@ import assetLinks from "../web/public/.well-known/assetlinks.json";
 
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
-  loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT }),
+  loadRepoEnv: () => ({
+    APP_VARIANT: process.env.APP_VARIANT,
+    EXPO_PUBLIC_POSTHOG_KEY: process.env.EXPO_PUBLIC_POSTHOG_KEY,
+    EXPO_PUBLIC_POSTHOG_PROJECT_ID: process.env.EXPO_PUBLIC_POSTHOG_PROJECT_ID,
+  }),
 }));
 
 afterEach(() => {
@@ -42,4 +46,27 @@ it.each([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+
+it("passes PostHog settings to the app and keeps its push tap hook off", async () => {
+  vi.stubEnv("EXPO_PUBLIC_POSTHOG_KEY", undefined);
+  vi.stubEnv("EXPO_PUBLIC_POSTHOG_PROJECT_ID", undefined);
+  const unconfigured = await loadConfig("production");
+  expect(
+    unconfigured.ios?.infoPlist?.["com.posthog.posthog.CAPTURE_PUSH_NOTIFICATION_OPENED"],
+  ).toBe(false);
+  expect(unconfigured.extra?.posthog).toEqual({
+    apiKey: null,
+    host: "https://us.i.posthog.com",
+    projectId: null,
+  });
+
+  vi.stubEnv("EXPO_PUBLIC_POSTHOG_KEY", "phc_test");
+  vi.stubEnv("EXPO_PUBLIC_POSTHOG_PROJECT_ID", "12345");
+  const configured = await loadConfig("production");
+  expect(configured.extra?.posthog).toEqual({
+    apiKey: "phc_test",
+    host: "https://us.i.posthog.com",
+    projectId: "12345",
+  });
 });
