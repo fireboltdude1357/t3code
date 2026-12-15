@@ -5,6 +5,7 @@ import {
   type ReadAloudSettings,
   type SpeechSynthesisCatalog,
   type SpeechSynthesisLevel,
+  type SpeechSynthesisProvider,
   type SpeechSynthesisTimings,
   type SpeechSynthesisWord,
 } from "@t3tools/contracts";
@@ -251,6 +252,18 @@ export function createTimedWords(input: {
   };
 }
 
+const CATALOG_TTL_MS = 5 * 60_000;
+
+/** Settles like `promise`, or rejects once `signal` aborts, leaving `promise` running. */
+function untilAborted<A>(promise: Promise<A>, signal: AbortSignal): Promise<A> {
+  signal.throwIfAborted();
+  return new Promise<A>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    void promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 /** Runs an environment speech request in the client's connection runtime. */
 export type RunEnvironmentSpeech = <A, E>(
   effect: Effect.Effect<A, E, HttpClient.HttpClient>,
@@ -264,9 +277,34 @@ export type RunEnvironmentSpeech = <A, E>(
 export function createEnvironmentReadAloud(options: {
   readonly connection: (environmentId: EnvironmentId) => PreparedConnection | null;
   readonly run: RunEnvironmentSpeech;
+  readonly now?: () => number;
 }) {
-  // A reply read in chunks asks for the catalog once, keyed by the reading's signal.
-  const catalogs = new WeakMap<AbortSignal, Promise<SpeechSynthesisCatalog>>();
+  const now = options.now ?? Date.now;
+  // Shared by every reading for a few minutes, so each spoken reply skips a round trip before
+  // its audio starts. A failed fetch or a catalog error is dropped so the next reading retries.
+  const catalogs = new Map<
+    string,
+    { readonly expiresAt: number; readonly catalog: Promise<SpeechSynthesisCatalog> }
+  >();
+  const catalogFor = (prepared: PreparedConnection, provider: SpeechSynthesisProvider) => {
+    const timestamp = now();
+    for (const [entryKey, entry] of catalogs) {
+      if (timestamp >= entry.expiresAt) catalogs.delete(entryKey);
+    }
+    const key = `${prepared.environmentId}\0${prepared.httpBaseUrl}\0${provider}`;
+    const cached = catalogs.get(key);
+    if (cached) return cached.catalog;
+    const catalog = options.run(getSpeechSynthesisModels(prepared, provider));
+    const entry = { expiresAt: timestamp + CATALOG_TTL_MS, catalog };
+    const evict = () => {
+      if (catalogs.get(key) === entry) catalogs.delete(key);
+    };
+    catalogs.set(key, entry);
+    void catalog.then((result) => {
+      if (result.error) evict();
+    }, evict);
+    return catalog;
+  };
   const connected = (environmentId: EnvironmentId | null) => {
     const prepared = environmentId ? options.connection(environmentId) : null;
     if (!prepared)
@@ -290,13 +328,7 @@ export function createEnvironmentReadAloud(options: {
       if (provider === "off") throw new Error("Enable read aloud in Settings → Voice.");
       if (provider === "system") throw new Error("System voices are read on this device.");
       const prepared = connected(settings.environmentId);
-      let pending = catalogs.get(signal);
-      if (!pending) {
-        pending = options.run(getSpeechSynthesisModels(prepared, provider), signal);
-        catalogs.set(signal, pending);
-      }
-      const catalog = await pending;
-      signal.throwIfAborted();
+      const catalog = await untilAborted(catalogFor(prepared, provider), signal);
       if (catalog.error) throw new Error(catalog.error);
       const model = settings.model || catalog.defaultModel;
       const { url, token } = await options.run(
