@@ -1208,7 +1208,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const fileDropHandlers = onFileDropThreads
     ? makeWorkspaceFileDropHandlers({
-        setDragActive: (active) => setFileDragActive(setIsFileDragOver, active),
+        setDragActive: (active, view) => setFileDragActive(setIsFileDragOver, active, view),
         addFiles: (files) => {
           onFileDropThreads(threadRef, files);
         },
@@ -2053,7 +2053,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   </button>
                 ) : variantAction === "unsettle" ? (
                   <SharedTooltipTrigger
-                    side="right"
+                    side="top"
                     render={
                       <button
                         type="button"
@@ -2096,7 +2096,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     ) : null}
                     {props.settlementSupported ? (
                       <SharedTooltipTrigger
-                        side="right"
+                        side="top"
                         render={
                           <button
                             type="button"
@@ -2269,7 +2269,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     ) : null}
                     {props.settlementSupported ? (
                       <SharedTooltipTrigger
-                        side="right"
+                        side="top"
                         render={
                           <button
                             type="button"
@@ -2416,7 +2416,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const onFileDropThreads = props.onFileDropThreads;
   const fileDropHandlers = makeWorkspaceFileDropHandlers({
-    setDragActive: (active) => setFileDragActive(setIsFileDragOver, active),
+    setDragActive: (active, view) => setFileDragActive(setIsFileDragOver, active, view),
     addFiles: (files) => {
       onFileDropThreads(threadRef, files);
     },
