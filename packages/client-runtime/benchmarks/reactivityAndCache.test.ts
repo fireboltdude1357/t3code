@@ -36,7 +36,8 @@ import {
 import { createServerEnvironmentAtoms } from "../src/state/server.ts";
 import type { EnvironmentThreadShell } from "../src/state/models.ts";
 import { createEnvironmentSessionAtoms } from "../src/state/session.ts";
-import { createEnvironmentShellAtoms, makeEnvironmentShellState } from "../src/state/shell.ts";
+import { makeEnvironmentShellState } from "../src/state/environmentShells.ts";
+import { createEnvironmentShellAtoms } from "../src/state/shell.ts";
 import { createEnvironmentThreadDetailAtoms } from "../src/state/threadDetail.ts";
 import { createEnvironmentThreadStateAtoms } from "../src/state/threads.ts";
 import { createEnvironmentThreadShellAtoms } from "../src/state/threadShell.ts";
