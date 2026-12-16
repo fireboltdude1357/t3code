@@ -4,6 +4,7 @@ import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entitie
 import {
   threadErrorText,
   threadFamilyRead,
+  type ThreadSyncError,
   visibilityParentKey,
 } from "@t3tools/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@t3tools/contracts";
@@ -63,13 +64,13 @@ export function useOpenThreadFamily(threadRef: ScopedThreadRef | null, missing: 
 export function useThreadLoadFailure(
   threadRef: ScopedThreadRef | null,
   renderState: ThreadRouteRenderState,
-  error: Option.Option<string>,
-): string | null {
+  error: Option.Option<ThreadSyncError>,
+): ThreadSyncError | null {
   const key = threadRef === null ? null : scopedThreadKey(threadRef);
-  const [last, setLast] = useState<{ key: string; error: string } | null>(null);
+  const [last, setLast] = useState<{ key: string; error: ThreadSyncError } | null>(null);
   const next =
     renderState === "failed" && key !== null && Option.isSome(error)
-      ? last?.key === key && last.error === error.value
+      ? last?.key === key && last.error.message === error.value.message
         ? last
         : { key, error: error.value }
       : renderState === "loading" && last?.key === key
@@ -227,7 +228,9 @@ export function ThreadRouteView({
   ) {
     view = (
       <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
-        <p className="text-sm text-muted-foreground">Could not load the thread family.</p>
+        <p className="text-sm text-muted-foreground">
+          <T>Could not load the thread family.</T>
+        </p>
         <Button
           variant="outline"
           onClick={() =>
@@ -238,7 +241,7 @@ export function ThreadRouteView({
             )
           }
         >
-          Retry
+          <T>Retry</T>
         </Button>
       </div>
     );
@@ -332,7 +335,7 @@ export function ThreadRouteView({
   );
 }
 
-function ThreadLoadFailedState({ error }: { error: string }) {
+function ThreadLoadFailedState({ error }: { error: ThreadSyncError }) {
   const messages = useMessages();
   return (
     <Empty className="flex-1">
