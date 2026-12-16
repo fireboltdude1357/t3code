@@ -22036,6 +22036,9 @@
     { "i": 1, "v": "v" },
     { "t": "span", "i": 2, "c": ["（经由 ", { "i": 3, "v": "v" }, "）"] }
   ],
+  "1d39176684bf17b3": "无法插入技能说明。请选择完整且可读的本地技能文件。",
+  "215ec8bfe5df602c": "仍在把技能说明插入这条消息。",
+  "3f03e263cdc77407": "说明出现在草稿中后请再次发送。",
   "74f17ae01b3c5212": "Unavailable machine",
   "6e6ebe7b5468423d": "Where new projects and threads without a project start.",
   "d63f4204b8084327": [["machine"], " isn't connected."],
