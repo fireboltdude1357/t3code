@@ -452,7 +452,7 @@ describe("omitOlderSettledShells", () => {
   });
 
   it.effect(
-    "keeps older settled threads and idle subagents that host remote tasks when trimming",
+    "keeps older settled threads that were moved here or host remote tasks, and idle subagents that host them, when trimming",
     () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -480,7 +480,8 @@ describe("omitOlderSettledShells", () => {
           settledAt: null,
         });
         const old = row("old", 30);
-        const all = [...newest, old, remoteParent, remoteChildParent, idleChild];
+        const moved = row("thread:import:moved", 35);
+        const all = [...newest, old, moved, remoteParent, remoteChildParent, idleChild];
         const { snapshot } = yield* loadSubscriberShellSnapshot({
           sql,
           listShellIndex: Effect.succeed(
@@ -507,12 +508,15 @@ describe("omitOlderSettledShells", () => {
         });
         expect(snapshot.threads.map((thread) => thread.id)).toEqual([
           ...newest.map((thread) => thread.id),
+          "thread:import:moved",
           "remote-parent",
           "remote-child-parent",
         ]);
         expect(snapshot.olderSettled?.counts).toEqual([
-          { projectId: "project-a", count: 2, botCount: 0 },
+          { projectId: "project-a", count: 3, botCount: 0 },
         ]);
+        // Trimming full shells, as the HTTP snapshot does, keeps the same rows.
+        expect(omit(all).threads.map((thread) => thread.id)).toContain("thread:import:moved");
       }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
   );
 });
