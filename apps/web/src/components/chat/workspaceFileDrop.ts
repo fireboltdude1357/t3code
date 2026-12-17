@@ -23,6 +23,7 @@ interface WorkspaceFileDropHost {
   setDragActive(active: boolean, view: Window | null): void;
   addFiles(files: File[]): void;
   addFolders(folders: File[]): void;
+  onUnreadyImages?: (count: number) => void;
 }
 
 function isFileDrag(event: WorkspaceFileDragEvent): boolean {
@@ -87,9 +88,10 @@ export function makeWorkspaceFileDropHandlers(host: WorkspaceFileDropHost) {
       if (!isFileDrag(event)) return;
       event.preventDefault();
       host.setDragActive(false, event.currentTarget.ownerDocument.defaultView);
-      const { files, folders } = splitTransferredFiles(event.dataTransfer);
+      const { files, folders, unreadyImages } = splitTransferredFiles(event.dataTransfer);
       if (files.length > 0) host.addFiles(files);
       if (folders.length > 0) host.addFolders(folders);
+      if (unreadyImages > 0) host.onUnreadyImages?.(unreadyImages);
     },
   };
 }
