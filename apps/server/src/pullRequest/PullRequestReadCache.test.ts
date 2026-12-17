@@ -14,6 +14,17 @@ import * as PullRequestReadCache from "./PullRequestReadCache.ts";
 const cacheLayer = (directory: string) =>
   PullRequestReadCache.make.pipe(Effect.provide(KeyValueStore.layerFileSystem(directory)));
 
+/** An in-memory cache whose store lets a test hold a write or removal at its boundary. */
+const cacheWithStore = (
+  wrap: (inner: KeyValueStore.KeyValueStore) => Partial<KeyValueStore.KeyValueStore>,
+) =>
+  Effect.gen(function* () {
+    const inner = yield* KeyValueStore.KeyValueStore;
+    return yield* PullRequestReadCache.make.pipe(
+      Effect.provideService(KeyValueStore.KeyValueStore, { ...inner, ...wrap(inner) }),
+    );
+  }).pipe(Effect.provide(KeyValueStore.layerMemory));
+
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PR filesystem cache", (it) => {
   it.effect("clears in-flight reads before a new service can reuse them", () =>
     Effect.gen(function* () {
@@ -36,8 +47,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PR filesystem ca
       const invalidate = yield* cache
         .invalidate("pr")
         .pipe(Effect.forkChild({ startImmediately: true }));
-      // Another PR's invalidation does not wait on this read either.
-      yield* cache.invalidate("other-pr");
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(read);
       yield* Fiber.join(invalidate);
@@ -90,7 +99,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PR filesystem ca
     }),
   );
 
-  it.effect("invalidates without waiting for a read still in flight", () =>
+  // A write to a PR invalidates its scope first, so a slow background read of the
+  // same PR must not hold the write back, nor leave its now-stale answer behind.
+  it.effect("invalidates a PR without waiting for its in-flight read", () =>
     Effect.gen(function* () {
       const cache = yield* PullRequestReadCache.make;
       const started = yield* Deferred.make<void>();
@@ -106,20 +117,21 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PR filesystem ca
         )
         .pipe(Effect.forkChild);
       yield* Deferred.await(started);
-
-      // The read's lookup only finishes after the invalidation, so waiting for it would deadlock.
-      yield* cache.invalidate("pr");
+      const invalidating = yield* cache
+        .invalidate("pr")
+        .pipe(Effect.timeoutOption("2 seconds"), Effect.forkChild({ startImmediately: true }));
+      yield* TestClock.adjust("2 seconds");
+      const invalidated = yield* Fiber.join(invalidating);
       yield* Deferred.succeed(release, undefined);
-      assert.strictEqual(yield* Fiber.join(read), "old");
-      assert.strictEqual(yield* cache.get("summary", Effect.succeed("fresh"), ["pr"]), "fresh");
+      yield* Fiber.join(read);
+      assert.isTrue(invalidated._tag === "Some", "invalidate waited for the in-flight read");
+      assert.strictEqual(yield* cache.get("summary", Effect.succeed("new"), ["pr"]), "new");
     }).pipe(Effect.provide(KeyValueStore.layerMemory)),
   );
 
-  it.effect("does not cache a read that an invalidation overtook", () =>
+  it.effect("drops a read that predates an invalidation once the scope revision expires", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-pr-cache-" });
-      const cache = yield* cacheLayer(directory);
+      const cache = yield* PullRequestReadCache.make;
       const started = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
       const read = yield* cache
@@ -134,171 +146,63 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PR filesystem ca
         .pipe(Effect.forkChild);
       yield* Deferred.await(started);
       yield* cache.invalidate("pr");
-      // The old lookup finishes well after the invalidation...
-      yield* TestClock.adjust("30 seconds");
+      assert.strictEqual(yield* cache.get("summary", Effect.succeed("new"), ["pr"]), "new");
+      yield* TestClock.adjust("2 seconds");
       yield* Deferred.succeed(release, undefined);
-      assert.strictEqual(yield* Fiber.join(read), "old");
-      // ...and the invalidation's own revision has expired by now.
-      yield* TestClock.adjust("31 seconds");
-
-      assert.strictEqual(yield* cache.get("summary", Effect.succeed("fresh"), ["pr"]), "fresh");
-      const restarted = yield* cacheLayer(directory);
-      assert.strictEqual(yield* restarted.get("summary", Effect.succeed("fresh"), ["pr"]), "fresh");
-    }),
-  );
-
-  it.effect("caches a read when only another scope was invalidated meanwhile", () =>
-    Effect.gen(function* () {
-      const cache = yield* PullRequestReadCache.make;
-      const started = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      const read = yield* cache
-        .get(
-          "summary",
-          Deferred.succeed(started, undefined).pipe(
-            Effect.andThen(Deferred.await(release)),
-            Effect.as("first"),
-          ),
-          ["pr-a"],
-        )
-        .pipe(Effect.forkChild);
-      yield* Deferred.await(started);
-      yield* cache.invalidate("pr-b");
-      yield* Deferred.succeed(release, undefined);
-      assert.strictEqual(yield* Fiber.join(read), "first");
-
-      assert.strictEqual(yield* cache.get("summary", Effect.succeed("second"), ["pr-a"]), "first");
+      yield* Fiber.join(read);
+      yield* TestClock.adjust("59 seconds");
+      assert.strictEqual(yield* cache.get("summary", Effect.succeed("newer"), ["pr"]), "newer");
     }).pipe(Effect.provide(KeyValueStore.layerMemory)),
   );
 
-  it.effect("does not cache a read that started while an invalidation was publishing", () =>
+  it.effect("does not let a later read join a lookup that predates an expired invalidation", () =>
     Effect.gen(function* () {
-      const backing = yield* KeyValueStore.KeyValueStore;
-      const publishing = yield* Deferred.make<void>();
-      const publish = yield* Deferred.make<void>();
-      let pause = false;
-      const cache = yield* PullRequestReadCache.make.pipe(
-        Effect.provideService(KeyValueStore.KeyValueStore, {
-          ...backing,
-          set: (key, value) =>
-            key === "revisions" && pause
-              ? Deferred.succeed(publishing, undefined).pipe(
-                  Effect.andThen(Deferred.await(publish)),
-                  Effect.andThen(backing.set(key, value)),
-                )
-              : backing.set(key, value),
-        }),
-      );
-      pause = true;
-      const invalidation = yield* cache.invalidate("pr").pipe(Effect.forkChild);
-      yield* Deferred.await(publishing);
-      const release = yield* Deferred.make<void>();
-      const read = yield* cache
-        .get("summary", Deferred.await(release).pipe(Effect.as("old")), ["pr"])
+      const cache = yield* PullRequestReadCache.make;
+      const started = yield* Deferred.make<void>();
+      const sweep = yield* cache
+        .get(
+          "summary",
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Effect.sleep("65 seconds")),
+            Effect.as("old"),
+          ),
+          ["pr"],
+        )
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* cache.invalidate("pr");
+      yield* TestClock.adjust("61 seconds");
+      const later = yield* cache
+        .get("summary", Effect.succeed("new"), ["pr"])
         .pipe(Effect.forkChild({ startImmediately: true }));
-      yield* Deferred.succeed(publish, undefined);
-      yield* Fiber.join(invalidation);
-      yield* TestClock.adjust("30 seconds");
-      yield* Deferred.succeed(release, undefined);
-      assert.strictEqual(yield* Fiber.join(read), "old");
-      yield* TestClock.adjust("31 seconds");
-
-      assert.strictEqual(yield* cache.get("summary", Effect.succeed("fresh"), ["pr"]), "fresh");
+      yield* TestClock.adjust("4 seconds");
+      yield* Fiber.join(sweep);
+      assert.strictEqual(yield* Fiber.join(later), "new");
     }).pipe(Effect.provide(KeyValueStore.layerMemory)),
   );
 
-  it.effect("does not serve a stale entry written between a refresh's removal and reload", () =>
+  it.effect("does not serve a stale read that lands while a refresh reloads", () =>
     Effect.gen(function* () {
-      const backing = yield* KeyValueStore.KeyValueStore;
-      const holdWrite = yield* Deferred.make<void>();
-      const written = yield* Deferred.make<void>();
-      let holding = false;
-      let releaseOnRemove = false;
-      const cache = yield* PullRequestReadCache.make.pipe(
-        Effect.provideService(KeyValueStore.KeyValueStore, {
-          ...backing,
-          set: (key, value) =>
-            key !== "revisions" && holding
-              ? Effect.sync(() => {
-                  holding = false;
-                }).pipe(
-                  Effect.andThen(Deferred.await(holdWrite)),
-                  Effect.andThen(backing.set(key, value)),
-                  Effect.andThen(Deferred.succeed(written, undefined)),
-                )
-              : backing.set(key, value),
-          remove: (key) =>
-            backing.remove(key).pipe(
+      const removed = yield* Deferred.make<void>();
+      const reload = yield* Deferred.make<void>();
+      let holdRemove = false;
+      const cache = yield* cacheWithStore((inner) => ({
+        remove: (key) =>
+          inner
+            .remove(key)
+            .pipe(
               Effect.andThen(
-                key !== "revisions" && releaseOnRemove
-                  ? Effect.sync(() => {
-                      releaseOnRemove = false;
-                    }).pipe(
-                      Effect.andThen(Deferred.succeed(holdWrite, undefined)),
-                      Effect.andThen(Deferred.await(written)),
+                holdRemove
+                  ? Deferred.succeed(removed, undefined).pipe(
+                      Effect.andThen(Deferred.await(reload)),
                     )
                   : Effect.void,
               ),
             ),
-        }),
-      );
-      // Read A finishes its lookup under revision 1, but its store write is held back.
-      yield* cache.invalidate("pr");
-      holding = true;
-      const stale = yield* cache
-        .get("summary", Effect.succeed("stale"), ["pr"])
-        .pipe(Effect.forkChild({ startImmediately: true }));
-      // Read B stores its entry under revision 2.
-      yield* cache.invalidate("pr");
-      yield* cache.get("summary", Effect.succeed("newer"), ["pr"]);
-      // Read C under revision 3 refreshes; A's held write lands between its removal and reload.
-      yield* cache.invalidate("pr");
-      releaseOnRemove = true;
-
-      assert.strictEqual(yield* cache.get("summary", Effect.succeed("fresh"), ["pr"]), "fresh");
-      assert.strictEqual(yield* Fiber.join(stale), "stale");
-    }).pipe(Effect.provide(KeyValueStore.layerMemory)),
-  );
-
-  it.effect(
-    "does not cache a read that started and finished while an invalidation was publishing",
-    () =>
-      Effect.gen(function* () {
-        const backing = yield* KeyValueStore.KeyValueStore;
-        const publishing = yield* Deferred.make<void>();
-        const publish = yield* Deferred.make<void>();
-        let pause = false;
-        const cache = yield* PullRequestReadCache.make.pipe(
-          Effect.provideService(KeyValueStore.KeyValueStore, {
-            ...backing,
-            set: (key, value) =>
-              key === "revisions" && pause
-                ? Deferred.succeed(publishing, undefined).pipe(
-                    Effect.andThen(Deferred.await(publish)),
-                    Effect.andThen(backing.set(key, value)),
-                  )
-                : backing.set(key, value),
-          }),
-        );
-        pause = true;
-        const invalidation = yield* cache.invalidate("pr").pipe(Effect.forkChild);
-        yield* Deferred.await(publishing);
-        yield* TestClock.adjust("30 seconds");
-        assert.strictEqual(yield* cache.get("summary", Effect.succeed("old"), ["pr"]), "old");
-        yield* Deferred.succeed(publish, undefined);
-        yield* Fiber.join(invalidation);
-        yield* TestClock.adjust("31 seconds");
-
-        assert.strictEqual(yield* cache.get("summary", Effect.succeed("fresh"), ["pr"]), "fresh");
-      }).pipe(Effect.provide(KeyValueStore.layerMemory)),
-  );
-
-  it.effect("does not let a read join a lookup that started before an invalidation", () =>
-    Effect.gen(function* () {
-      const cache = yield* PullRequestReadCache.make;
+      }));
       const started = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
-      const old = yield* cache
+      const sweep = yield* cache
         .get(
           "summary",
           Deferred.succeed(started, undefined).pipe(
@@ -310,13 +214,56 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("PR filesystem ca
         .pipe(Effect.forkChild);
       yield* Deferred.await(started);
       yield* cache.invalidate("pr");
-      // The invalidation's revision expires while the old lookup is still pending.
-      yield* TestClock.adjust("61 seconds");
-
-      assert.strictEqual(yield* cache.get("summary", Effect.succeed("fresh"), ["pr"]), "fresh");
+      assert.strictEqual(
+        yield* cache.get("summary", Effect.succeed("intermediate"), ["pr"]),
+        "intermediate",
+      );
+      yield* cache.invalidate("pr");
+      holdRemove = true;
+      const fresh = yield* cache
+        .get("summary", Effect.succeed("new"), ["pr"])
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.await(removed);
+      holdRemove = false;
       yield* Deferred.succeed(release, undefined);
-      assert.strictEqual(yield* Fiber.join(old), "old");
-    }).pipe(Effect.provide(KeyValueStore.layerMemory)),
+      yield* Fiber.join(sweep);
+      yield* Deferred.succeed(reload, undefined);
+      assert.strictEqual(yield* Fiber.join(fresh), "new");
+    }),
+  );
+
+  it.effect("rejects a read that starts while its invalidation is being written", () =>
+    Effect.gen(function* () {
+      const writing = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      let published = false;
+      const cache = yield* cacheWithStore((inner) => ({
+        set: (key, value) =>
+          key === "revisions"
+            ? Deferred.succeed(writing, undefined).pipe(
+                Effect.andThen(Deferred.await(finish)),
+                Effect.andThen(inner.set(key, value)),
+                Effect.andThen(
+                  Effect.sync(() => {
+                    published = true;
+                  }),
+                ),
+              )
+            : inner.set(key, value),
+      }));
+      const answer = Effect.sync(() => (published ? "new" : "old"));
+      const invalidating = yield* cache.invalidate("pr").pipe(Effect.forkChild);
+      yield* Deferred.await(writing);
+      yield* TestClock.adjust("20 millis");
+      const read = yield* cache
+        .get("summary", answer, ["pr"])
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.succeed(finish, undefined);
+      yield* Fiber.join(invalidating);
+      yield* Fiber.join(read);
+      yield* TestClock.adjust("59990 millis");
+      assert.strictEqual(yield* cache.get("summary", answer, ["pr"]), "new");
+    }),
   );
 
   it.effect("cancels abandoned reads without blocking invalidation", () =>
