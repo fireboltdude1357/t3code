@@ -267,8 +267,10 @@ function isSameTerminalLink(
 }
 
 function terminalColumnAtOffset(row: GhosttySnapshot["rowData"][number], offset: number): number {
+  let nextOffset = 0;
   for (let column = 0; column < row.cells.length; column += 1) {
-    const nextOffset = terminalColumnOffset(row, column + 1);
+    const cell = row.cells[column];
+    nextOffset += cell ? terminalCellText(cell).length : 1;
     if (offset < nextOffset) return column;
   }
   return Math.max(0, row.cells.length - 1);
@@ -845,6 +847,7 @@ export class GhosttyTerminalSurface {
     this.forceFullRender = true;
     this.scrollbarDirty = true;
     if (!visible) {
+      this.cancelPendingPaste();
       if (this.composing) this.input.style.opacity = "0";
       this.linkActivationRequestId += 1;
       this.clearHoveredLink();
@@ -1080,7 +1083,7 @@ export class GhosttyTerminalSurface {
   ): Promise<void> {
     const token = ++this.pasteShortcutToken;
     const text = await readText();
-    if (this.disposed || this.pasteShortcutToken !== token || !isCurrent()) return;
+    if (!this.visible || this.disposed || this.pasteShortcutToken !== token || !isCurrent()) return;
     this.pasteShortcutToken += 1;
     if (text.length === 0) return;
     const encoded = this.core.encodePaste(text);
@@ -1316,9 +1319,10 @@ export class GhosttyTerminalSurface {
         return;
       }
     }
-    if (isTerminalCopyShortcut(event) && this.hasSelection()) {
+    const copyShortcut = isTerminalCopyShortcut(event);
+    const selection = copyShortcut ? this.getSelection() : "";
+    if (selection.length > 0) {
       // WebKit can omit copy without DOM selection. Ctrl+Shift+C and Ctrl+Insert need synthesized copy events.
-      const selection = this.getSelection();
       this.primeCopy(selection);
       if (event.shiftKey || event.key.toLowerCase() === "insert") {
         event.preventDefault();
@@ -1355,7 +1359,7 @@ export class GhosttyTerminalSurface {
       primaryModifier &&
       !event.altKey &&
       (mac ? !event.shiftKey : event.shiftKey || event.key.toLowerCase() === "insert");
-    if (copyChord && isTerminalCopyShortcut(event)) {
+    if (copyChord && copyShortcut) {
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -1432,7 +1436,7 @@ export class GhosttyTerminalSurface {
   private readonly onBlur = () => {
     if (this.composing) this.input.style.opacity = "0";
     this.setFocused(false);
-    this.pasteShortcutGesture = null;
+    this.cancelPendingPaste();
     this.refreshHoveredLink();
     this.cursorOn = true;
     this.requestRender();
@@ -1469,7 +1473,7 @@ export class GhosttyTerminalSurface {
   }
 
   private readonly onCopyEvent = (event: ClipboardEvent) => {
-    const selection = this.hasSelection() ? this.getSelection() : this.input.value;
+    const selection = this.getSelection() || this.input.value;
     // Menu Copy skips keydown; prime the textarea even without clipboardData for the native action.
     this.primeCopy(selection);
     const result = applyTerminalCopyEvent(selection, event.clipboardData);
@@ -1483,6 +1487,11 @@ export class GhosttyTerminalSurface {
       }
     }
   };
+
+  private cancelPendingPaste(): void {
+    this.pasteShortcutToken += 1;
+    this.pasteShortcutGesture = null;
+  }
 
   private readonly onPaste = (event: ClipboardEvent) => {
     // Default textarea insertion would bypass bracketed-paste encoding through onInput.
