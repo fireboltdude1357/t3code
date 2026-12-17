@@ -298,6 +298,11 @@ export function showContextMenuFallback<T extends string>(
       focusedElement = focusedElement.shadowRoot.activeElement;
     }
     const previouslyFocusedElement = isHTMLElement(focusedElement) ? focusedElement : null;
+    // The button that opened this menu reports it open and names it, like the app's other menus.
+    const menuButton =
+      previouslyFocusedElement?.getAttribute("aria-haspopup") === "menu"
+        ? previouslyFocusedElement
+        : null;
     const menuStack: HTMLDivElement[] = [];
     const submenuTriggerStack: Array<HTMLButtonElement | undefined> = [];
     const safePolygonByLevel: Array<SubmenuSafePolygon | undefined> = [];
@@ -330,6 +335,7 @@ export function showContextMenuFallback<T extends string>(
       ownerDocument.removeEventListener("contextmenu", onContextMenu, true);
       ownerDocument.removeEventListener("focusin", onFocusIn);
       view.removeEventListener("blur", onWindowBlur);
+      menuButton?.setAttribute("aria-expanded", "false");
       const shouldRestoreFocus =
         restoreFocus && isNodeWithinMenuStack(ownerDocument.activeElement, menuStack);
       for (const menu of menuStack) {
@@ -464,7 +470,12 @@ export function showContextMenuFallback<T extends string>(
       menu.dataset.level = String(level);
       menu.dataset.contextMenu = "true";
       menu.setAttribute("role", "menu");
-      menu.setAttribute("aria-label", parentTrigger?.textContent ?? m(msg("Context menu")));
+      menu.setAttribute(
+        "aria-label",
+        parentTrigger?.textContent ??
+          menuButton?.getAttribute("aria-label") ??
+          m(msg("Context menu")),
+      );
       menu.tabIndex = -1;
 
       const inner = ownerDocument.createElement("div");
@@ -775,6 +786,7 @@ export function showContextMenuFallback<T extends string>(
     ownerDocument.addEventListener("pointerdown", onPointerDown, true);
     ownerDocument.addEventListener("contextmenu", onContextMenu, true);
     openMenu(items, position?.x ?? 0, position?.y ?? 0, 0);
+    menuButton?.setAttribute("aria-expanded", "true");
     activeContextMenuDismiss = dismiss;
     // A keyboard-opened menu starts on its first action, a pointer-opened one on the menu itself.
     // Without a source, guess from :focus-visible, which screen reader browse mode does not set.
