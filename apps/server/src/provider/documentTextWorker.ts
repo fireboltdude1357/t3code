@@ -40,7 +40,18 @@ const OFFICE_MATH_NAMESPACES = new Set([
   "http://schemas.openxmlformats.org/officeDocument/2006/math",
   "http://purl.oclc.org/ooxml/officeDocument/math",
 ]);
-const OFFICE_MATH_FRACTION_ELEMENTS = new Set(["f", "num", "den", "fPr", "type"]);
+const OFFICE_MATH_ELEMENTS = new Set([
+  "f",
+  "num",
+  "den",
+  "fPr",
+  "type",
+  "rad",
+  "deg",
+  "e",
+  "radPr",
+  "degHide",
+]);
 const WORD_DRAWING_NAMESPACES = new Set([
   "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
   "http://purl.oclc.org/ooxml/drawingml/wordprocessingDrawing",
@@ -76,6 +87,7 @@ const MARKUP_COMPATIBILITY_NS = "http://schemas.openxmlformats.org/markup-compat
 const EPUB_TEXT_MEDIA_TYPES = new Set(["application/xhtml+xml", "image/svg+xml"]);
 const EPUB_OPS_NS = "http://www.idpf.org/2007/ops";
 const MATHML_NS = "http://www.w3.org/1998/Math/MathML";
+const MATHML_EXPRESSIONS = new Set(["mfrac", "msup", "msqrt", "mroot"]);
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ODF_DRAW_NS = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
 const ODF_DRAW_OOO_NS = "http://openoffice.org/2010/draw";
@@ -163,7 +175,7 @@ interface XmlNode {
   hasText?: boolean;
   hasTextChoice?: boolean;
   markupCompatibility?: boolean;
-  officeMath?: "element" | "noBar";
+  officeMath?: "element" | "noBar" | "hideDegree";
   mathExpression?: boolean;
   xlsxNamespace?: string | null;
   xlsxColumnAlternateContent?: { branch?: XmlNode };
@@ -304,17 +316,42 @@ function formatOfficeMathFraction(node: XmlNode) {
   }
 }
 
+function formatOfficeMathRadical(node: XmlNode) {
+  const parts = children(node).filter((child) => child.officeMath === "element");
+  const base = parts.find((child) => child.name === "e");
+  const degree = parts.find((child) => child.name === "deg");
+  if (!base || !hasVisibleText(base)) return;
+  for (const child of node.children) {
+    if (child === base || child === degree) continue;
+    if (typeof child === "string" || child.hasText) return;
+  }
+  const properties = parts.find((child) => child.name === "radPr");
+  const hidden = children(properties).some((child) => child.officeMath === "hideDegree");
+  node.mathExpression = true;
+  node.children =
+    degree && !hidden && hasVisibleText(degree)
+      ? ["root[", degree, "](", base, ")"]
+      : ["sqrt(", base, ")"];
+}
+
 function formatMathmlExpression(node: XmlNode, thickness: string | undefined) {
-  const [left, right, extra] = children(node);
-  if (
-    !left ||
-    !right ||
-    extra ||
-    node.children.some((child) => typeof child === "string" && child.trim()) ||
-    !hasVisibleText(left) ||
-    !hasVisibleText(right)
-  )
+  if (node.children.some((child) => typeof child === "string" && child.trim())) return;
+  const operands = children(node);
+  // MathML treats all children of msqrt as a single row, even without an explicit mrow.
+  if (node.name === "msqrt") {
+    if (!operands.some(hasVisibleText)) return;
+    node.mathExpression = true;
+    node.children = ["sqrt(", ...operands, ")"];
     return;
+  }
+
+  const [left, right, extra] = operands;
+  if (!left || !right || extra || !hasVisibleText(left) || !hasVisibleText(right)) return;
+  if (node.name === "mroot") {
+    node.mathExpression = true;
+    node.children = ["root[", right, "](", left, ")"];
+    return;
+  }
 
   const power = node.name === "msup";
   // A derivative's primes already read correctly inline. KaTeX can split them across tokens.
@@ -983,25 +1020,26 @@ function xml(
       separateRubyReadings(node);
     if (
       extension === ".epub" &&
-      (node.name === "mfrac" || node.name === "msup") &&
+      MATHML_EXPRESSIONS.has(node.name) &&
       namespaceOf(tag.name, [...stack, node]) === MATHML_NS
     )
       formatMathmlExpression(node, tag.attributes.linethickness);
-    if (office && OFFICE_MATH_FRACTION_ELEMENTS.has(node.name)) {
+    if (office && OFFICE_MATH_ELEMENTS.has(node.name)) {
       const scope = [...stack, node];
       if (OFFICE_MATH_NAMESPACES.has(namespaceOf(tag.name, scope) ?? "")) {
         if (node.name === "f") formatOfficeMathFraction(node);
-        else if (node.name !== "type") node.officeMath = "element";
-        else if (
-          Object.entries(tag.attributes).some(
-            ([name, value]) =>
-              name.endsWith(":val") &&
-              value === "noBar" &&
-              OFFICE_MATH_NAMESPACES.has(namespaceOf(name, scope) ?? ""),
-          )
-        ) {
-          node.officeMath = "noBar";
-        }
+        else if (node.name === "rad") formatOfficeMathRadical(node);
+        else if (node.name === "type" || node.name === "degHide") {
+          const value = Object.entries(tag.attributes).find(
+            ([name]) =>
+              name.endsWith(":val") && OFFICE_MATH_NAMESPACES.has(namespaceOf(name, scope) ?? ""),
+          )?.[1];
+          if (node.name === "type") {
+            if (value === "noBar") node.officeMath = "noBar";
+          } else if (["1", "true", "on"].includes(value?.trim() ?? "1")) {
+            node.officeMath = "hideDegree";
+          }
+        } else node.officeMath = "element";
       }
     }
     if (node.name === "Fallback" && !retainCompatibilityFallback(parent, node)) return;
@@ -1279,6 +1317,11 @@ function decodeXstring(value: string): string {
     (_, literal?: string, hex?: string) =>
       literal ? `_${literal}` : String.fromCharCode(Number.parseInt(hex!, 16)),
   );
+}
+
+// A sheet name is a heading, not another row of tab-separated cell data.
+function singleLineSheetName(name: string): string {
+  return name.replaceAll(/[\t\r\n]+/g, " ");
 }
 
 function normalizeNumberFormatId(value: string | undefined): string | undefined {
@@ -2409,13 +2452,13 @@ async function* document(path: string, extension: string): AsyncGenerator<TextPa
       else {
         let index = 0;
         for (const part of all(content, extension === ".ods" ? "table" : "page")) {
-          yield extension === ".ods"
-            ? `\n\n## Sheet: ${part.attrs.name?.trim() ? part.attrs.name : "Untitled"}\n`
-            : `\n\n## Slide ${++index}\n`;
           if (extension === ".ods") {
+            const name = part.attrs.name?.trim() ? part.attrs.name : "Untitled";
+            yield `\n\n## Sheet: ${singleLineSheetName(name)}\n`;
             yield* table(part);
             continue;
           }
+          yield `\n\n## Slide ${++index}\n`;
           // Impress saves slide fields as placeholders and names an untitled slide "pageN".
           const name = part.odfSlideName;
           for (const field of all(part, ["page-number", "page-name"])) {
@@ -2472,7 +2515,7 @@ async function* document(path: string, extension: string): AsyncGenerator<TextPa
       const strings = sharedStrings ? [...all(sharedStrings, "si")] : [];
       const populatedStrings = strings.map(hasXstringText);
       for (const sheet of all(workbook, "sheet")) {
-        const sheetName = sheet.attrs.name && decodeXstring(sheet.attrs.name);
+        const sheetName = sheet.attrs.name && singleLineSheetName(decodeXstring(sheet.attrs.name));
         yield `\n## Sheet: ${sheetName}\n`;
         const target = rels.get(sheet.attrs["r:id"] ?? sheet.attrs.id)?.Target;
         if (!target) {
