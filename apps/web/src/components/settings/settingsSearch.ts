@@ -1052,6 +1052,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "default-machine",
+    title: msg("Default machine"),
+    to: "/settings/threads",
+    searchTerms: [msg("environment server remote new project thread without project scratch")],
+  },
+  {
     id: "add-project-starts-in",
     title: msg("Add project starts in"),
     to: "/settings/threads",
