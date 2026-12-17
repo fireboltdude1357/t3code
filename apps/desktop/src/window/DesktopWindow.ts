@@ -891,6 +891,9 @@ export const make = Effect.gen(function* () {
         concealPendingQuitWindow(window);
         const popout = liveSidebarPopout(window);
         if (popout) concealPendingQuitWindow(popout);
+        for (const threadPopout of threadPopouts.values()) {
+          concealPendingQuitWindow(threadPopout);
+        }
       },
       quit: () => {
         void runPromise(electronApp.quit);
