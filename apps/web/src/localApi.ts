@@ -64,6 +64,7 @@ export function createLocalApi(): LocalApi {
         items: readonly ContextMenuItem<T>[],
         position?: { x: number; y: number },
         source?: ContextMenuSource,
+        options?: { minWidth: number },
       ): Promise<T | null> => {
         const popoutDocument = sidebarPopoutMenuDocument();
         const m = await getMessages();
@@ -75,7 +76,14 @@ export function createLocalApi(): LocalApi {
             popoutDocument ? "sidebar-popout" : undefined,
           ) as Promise<T | null>;
         }
-        return showContextMenuFallback(items, position, source, m, popoutDocument ?? undefined);
+        return showContextMenuFallback(
+          items,
+          position,
+          source,
+          m,
+          options?.minWidth,
+          popoutDocument ?? undefined,
+        );
       },
       close: async () => {
         dismissContextMenu();
