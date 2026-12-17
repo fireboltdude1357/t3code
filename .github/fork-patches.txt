@@ -8,7 +8,6 @@ cache-compaction  patch/cache-expiry-compaction  pingdotgg/t3code#18713
 mobile-fork-identity  patch/mobile-fork-identity
 full-access-never-asks  patch/full-access-never-asks
 desktop-update-capability  patch/desktop-update-capability
-pr-read-cache-lock  patch/pr-read-cache-lock
 launcher-skip-backup  patch/launcher-skip-backup
 default-machine  patch/default-machine
 codex-usage-chatgpt-only  patch/codex-usage-chatgpt-only
