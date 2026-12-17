@@ -17,7 +17,9 @@ restarts never depend on npm cache eviction or a moving tag.
 ## Commit boundary and database rollback
 
 1. Record the pending update durably (atomic rename + fsync) before stopping the old child.
-2. Refuse the update if a database snapshot will not fit on disk. When cloning is unavailable,
+2. Decide whether the update needs a database snapshot. Skip it only when the target's
+   `__service-preflight` lists no migration the database lacks; a failed or missing check takes
+   one. Refuse the update if a needed snapshot will not fit on disk. When cloning is unavailable,
    the launcher can copy the main file under a WAL read transaction while the server runs. It
    copies the WAL after shutdown and checks that SQLite sees the same page count and latest event
    as the stopped database. A failed check falls back to an offline copy. Never overwrite a
@@ -26,9 +28,11 @@ restarts never depend on npm cache eviction or a moving tag.
    HTTP, and hold long-running roots at the activation gate before reporting `prepared`.
 4. Only after the launcher commits the new version durably and replies `committed` may the child
    release activation gates and accept work. A failed or timed-out trial stops and restores the
-   snapshot before booting the old version. Keep that snapshot through service restarts in case
-   the old version cannot open the restore. Mark it `.retained` only after recording the outcome.
-   The next valid update request reclaims it even if a reinstall cleared the update record.
+   snapshot, if the update took one, before booting the old version. Keep that snapshot through
+   service restarts in case the old version cannot open the restore. Mark it `.retained` only after
+   recording the outcome. The next valid update request reclaims it even if a reinstall cleared the
+   update record. Without a snapshot the trial's writes stay, the old version may not decode rows in
+   a new format, and the rollback reason ends in `:no-backup`.
 
 ## Client acknowledgement
 
