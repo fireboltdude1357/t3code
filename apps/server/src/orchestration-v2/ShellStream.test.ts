@@ -387,6 +387,13 @@ describe("omitOlderSettledShells", () => {
       sideChat,
       row("old", 30),
       row("b-old", 40),
+      row("b-bot-child", 40, {
+        lineage: {
+          parentThreadId: ThreadId.make("bot:medic:1"),
+          relationshipToParent: null,
+          rootThreadId: ThreadId.make("bot:medic:1"),
+        },
+      }),
       row("unsettled", null),
     ]);
     expect(result.threads.map((thread) => thread.id)).toEqual([
@@ -398,8 +405,8 @@ describe("omitOlderSettledShells", () => {
       before: DateTime.formatIso(DateTime.makeUnsafe(100 * DAY - 2.4 * DAY)),
       asOfSequence: 7,
       counts: [
-        { projectId: "project-a", count: 1 },
-        { projectId: "project-b", count: 1 },
+        { projectId: "project-a", count: 1, botCount: 0 },
+        { projectId: "project-b", count: 2, botCount: 1 },
       ],
     });
   });
@@ -441,7 +448,7 @@ describe("omitOlderSettledShells", () => {
       "side-chat-parent",
       "side-chat",
     ]);
-    expect(result.olderSettled.counts).toEqual([{ projectId: "project-a", count: 5 }]);
+    expect(result.olderSettled.counts).toEqual([{ projectId: "project-a", count: 5, botCount: 0 }]);
   });
 
   it.effect(
@@ -505,7 +512,9 @@ describe("omitOlderSettledShells", () => {
           "remote-parent",
           "remote-child-parent",
         ]);
-        expect(snapshot.olderSettled?.counts).toEqual([{ projectId: "project-a", count: 3 }]);
+        expect(snapshot.olderSettled?.counts).toEqual([
+          { projectId: "project-a", count: 3, botCount: 0 },
+        ]);
         // Trimming full shells, as the HTTP snapshot does, keeps the same rows.
         expect(omit(all).threads.map((thread) => thread.id)).toContain("thread:import:moved");
       }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
