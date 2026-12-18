@@ -172,6 +172,18 @@ describe("resolveIdleCompaction", () => {
   });
 });
 
+describe("ClientSettings default machine", () => {
+  it("starts on this device for settings saved before the choice existed", () => {
+    expect(decodeClientSettings({}).defaultEnvironmentId).toBeNull();
+  });
+
+  it("keeps a chosen machine through persistence, and clears it with null", () => {
+    const preference = { defaultEnvironmentId: "environment-wsl" };
+    expect(encodeClientSettings(decodeClientSettings(preference))).toMatchObject(preference);
+    expect(decodeClientSettings({ defaultEnvironmentId: null }).defaultEnvironmentId).toBeNull();
+  });
+});
+
 describe("ClientSettings quit confirmation", () => {
   it.each([
     [true, "hold"],
