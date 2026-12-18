@@ -6,7 +6,7 @@ import {
   isTerminalUrl,
   resolveTerminalLinkTarget,
   type TerminalBufferLineLike,
-} from "./terminal-links";
+} from "@t3tools/terminal-ghostty/links";
 
 function createBufferLine(text: string, isWrapped = false): TerminalBufferLineLike {
   return {
@@ -610,6 +610,8 @@ describe("extractTerminalLinks", () => {
     ["app.rb:12:in 'Object#greet': undefined local variable or method 'x'", "app.rb:12"],
     ["\tfrom deploy.rake:3:in 'block in <top (required)>'", "deploy.rake:3"],
     ["app.rb:12: warning: assigned but unused variable - x", "app.rb:12"],
+    ["page.erb:2:in '<main>': undefined local variable or method 'nosuch' for main", "page.erb:2"],
+    ["page.erb:2: syntax error found (SyntaxError)", "page.erb:2"],
   ])("opens the Ruby file in %j at its line", (line, text) => {
     const start = line.indexOf(text);
     expect(extractTerminalLinks(line)).toEqual([
@@ -832,6 +834,13 @@ describe("extractTerminalLinks", () => {
       "web typecheck src/a.ts:3:7",
       ["src/a.ts:3:7"],
     ],
+    ["Found 1 error in src/my file.ts:3", "src/my file.ts:3", ["src/my"]],
+    [
+      "Found 2 errors in the same file, starting at: src/my file.ts:3",
+      "src/my file.ts:3",
+      ["src/my"],
+    ],
+    ["     2  src/my file.ts:3", "src/my file.ts:3", ["src/my"]],
   ])(
     "links the spaced tsc path in %j whole and keeps the paths inside it as fallbacks",
     (line, text, inner) => {
