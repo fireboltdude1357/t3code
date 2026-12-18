@@ -262,6 +262,8 @@ describe("extractTerminalLinks", () => {
   it.each([
     ["app: main.c:12: main: Assertion `x > 0' failed.", "main.c:12"],
     ["app: vec.cpp:40: int Vec::at(int): Assertion `i < size' failed.", "vec.cpp:40"],
+    ["app: my app/main.c:3: main: Assertion `1 + 1 == 3' failed.", "my app/main.c:3"],
+    ["app: /tmp/my app/main.c:3: main: Assertion `1 + 1 == 3' failed.", "/tmp/my app/main.c:3"],
   ])("opens the source file of the failed assert %j at its line", (line, text) => {
     expect(extractTerminalLinks(line)).toEqual([
       { kind: "path", text, start: 5, end: 5 + text.length },
@@ -276,6 +278,8 @@ describe("extractTerminalLinks", () => {
     ["In file included from main.c:1:", "main.c:1", 22],
     ["In file included from b.h:1,", "b.h:1", 22],
     ["                 from main.c:1:", "main.c:1", 22],
+    ["In file included from release src/main.c:1:", "release src/main.c:1", 22],
+    ["                 from ./first dir/path.h:17,", "./first dir/path.h:17", 22],
   ])("opens the including file of the gcc or clang line %j at its line", (line, text, start) => {
     expect(extractTerminalLinks(line)).toEqual([
       { kind: "path", text, start, end: start + text.length },
@@ -293,6 +297,26 @@ describe("extractTerminalLinks", () => {
   it("opens the source of a gdb frame at its line", () => {
     expect(extractTerminalLinks("#1  0x0000555555555154 in main () at m.c:6")).toEqual([
       { kind: "path", text: "m.c:6", start: 37, end: 42 },
+    ]);
+  });
+
+  it.each([
+    ["==12==    at 0x4018D5: g (w.c:2)", "w.c:2", 26],
+    ["==12==    by 0x4018FA: main (w.c:3)", "w.c:3", 29],
+    ["==12==    at 0x401136: Shape::area() const (shape.cpp:14)", "shape.cpp:14", 44],
+  ])("opens the source of a valgrind frame in %j at its line", (line, text, start) => {
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: "path", text, start, end: start + text.length },
+    ]);
+  });
+
+  it("leaves a bare name in brackets that is not a valgrind frame unlinked", () => {
+    expect(extractTerminalLinks("see the notes (notes.md:3)")).toEqual([]);
+  });
+
+  it("keeps the single path link of a valgrind frame", () => {
+    expect(extractTerminalLinks("==12==    at 0x401136: f (src/w.c:3)")).toEqual([
+      { kind: "path", text: "src/w.c:3", start: 26, end: 35 },
     ]);
   });
 
@@ -518,6 +542,26 @@ describe("extractTerminalLinks", () => {
 
   it("leaves a gettext catalog name without a line message unlinked", () => {
     expect(extractTerminalLinks("see fr.po:8 for details")).toEqual([]);
+  });
+
+  it.each([
+    ["a.texi:6: unknown command `foo'", "a.texi:6"],
+    ["manual.texinfo:3: @xref reference to nonexistent node `Nowhere'", "manual.texinfo:3"],
+    ["a.txi:4: unmatched `@end itemize'", "a.txi:4"],
+  ])("opens the Texinfo manual in %j at its line", (line, text) => {
+    expect(extractTerminalLinks(line)).toEqual([
+      { kind: "path", text, start: 0, end: text.length },
+    ]);
+  });
+
+  it("leaves a Texinfo manual name without a line message unlinked", () => {
+    expect(extractTerminalLinks("see a.texi:6 for details")).toEqual([]);
+  });
+
+  it("opens the ninja build file at its line", () => {
+    expect(
+      extractTerminalLinks("ninja: error: build.ninja:4: expected '=', got identifier"),
+    ).toEqual([{ kind: "path", text: "build.ninja:4", start: 14, end: 27 }]);
   });
 
   it.each([
@@ -779,6 +823,75 @@ describe("extractTerminalLinks", () => {
       { kind: "path", text: target, start: prefix.length, end: prefix.length + frame.length },
     ]);
     expect(resolveTerminalLinkTarget(links[0]?.text ?? "", "/repo")).toBe(target);
+  });
+
+  it.each([
+    [
+      "    at load (/tmp/queue:old/source dir/index.js:14:6)",
+      [
+        [
+          "/tmp/queue:old/source dir/index.js:14:6",
+          13,
+          52,
+          "/tmp/queue:old/source",
+          "dir/index.js:14:6",
+        ],
+      ],
+    ],
+    [
+      "    at /tmp/a.js: see /tmp/b.js:3:4",
+      [
+        ["/tmp/a.js", 7, 16],
+        ["/tmp/b.js:3:4", 22, 35],
+      ],
+    ],
+    [
+      "    at file:///tmp/a.mjs:1:2 /tmp/b.js:3:4",
+      [
+        ["file:///tmp/a.mjs#L1C2", 7, 28],
+        ["/tmp/b.js:3:4", 29, 42],
+      ],
+    ],
+  ])(
+    "reads a colon in the Node stack frame %j as part of its path unless it ends one",
+    (line, links) => {
+      expect(
+        extractTerminalLinks(line).map((link) => [
+          link.text,
+          link.start,
+          link.end,
+          ...(link.inner ?? []).map((path) => path.text),
+        ]),
+      ).toEqual(links);
+    },
+  );
+
+  it.each([
+    ["\t", "/tmp/my app/internal/store.go:7", " +0x1d"],
+    ["        ", "/tmp/my app/internal/store.go:7", ""],
+    ["\t", "C:/Program Files/Go/src/runtime/panic.go:770", " +0x132"],
+  ])("opens the Go stack frame %j%s%s at its line", (prefix, frame, suffix) => {
+    const links = extractTerminalLinks(`${prefix}${frame}${suffix}`, "/tmp/my app/cmd/server");
+    expect(links.map(({ text, start, end }) => ({ text, start, end }))).toEqual([
+      { text: frame, start: prefix.length, end: prefix.length + frame.length },
+    ]);
+  });
+
+  it.each([["    /tmp/old.go -> /tmp/new.go:7", ["/tmp/old.go", "/tmp/new.go:7"]]])(
+    "keeps the paths inside the Go frame candidate %j as fallbacks",
+    (line, inner) => {
+      expect(
+        extractTerminalLinks(line).map((link) => (link.inner ?? []).map((path) => path.text)),
+      ).toEqual([inner]);
+    },
+  );
+
+  it("keeps a quoted path whole on an indented line that ends like a Go frame", () => {
+    expect(
+      extractTerminalLinks('    /usr/bin/code -g "/tmp/my app/a.go" /tmp/b.go:7', "/repo").map(
+        (link) => link.text,
+      ),
+    ).toEqual(["/usr/bin/code", "/tmp/my app/a.go", "/tmp/b.go:7"]);
   });
 
   it.each([
@@ -1163,6 +1276,21 @@ describe("extractTerminalLinks", () => {
     const start = line.indexOf(path);
     expect(extractTerminalLinks(line)).toEqual([
       { kind: "path", text, start, end: start + path.length },
+    ]);
+  });
+
+  it.each([
+    ["./deploy.ksh[4]: f: line 2: foo: not found", "./deploy.ksh[4]", "./deploy.ksh:4"],
+    ["/opt/app/run.ksh[12]: foo: not found", "/opt/app/run.ksh[12]", "/opt/app/run.ksh:12"],
+  ])("offers the line in ksh's bracketed location %j as the fallback", (line, text, fallback) => {
+    expect(extractTerminalLinks(line)).toEqual([
+      {
+        kind: "path",
+        text,
+        start: 0,
+        end: text.length,
+        fallback: { text: fallback, end: text.length },
+      },
     ]);
   });
 
