@@ -17,7 +17,9 @@ restarts never depend on npm cache eviction or a moving tag.
 ## Commit boundary and database rollback
 
 1. Record the pending update durably (atomic rename + fsync) before stopping the old child.
-2. Refuse the update if a database snapshot will not fit on disk. When cloning is unavailable,
+2. Decide whether the update needs a database snapshot. Skip it only when the target's
+   `__service-preflight` lists no migration the database lacks; a failed or missing check takes
+   one. Refuse the update if a needed snapshot will not fit on disk. When cloning is unavailable,
    the launcher can copy the main file under a WAL read transaction while the server runs. It
    copies the WAL after shutdown and checks that SQLite sees the same page count and latest event
    as the stopped database. A failed check falls back to an offline copy. Never overwrite a
@@ -26,18 +28,20 @@ restarts never depend on npm cache eviction or a moving tag.
    HTTP, and hold long-running roots at the activation gate before reporting `prepared`.
 4. Only after the launcher commits the new version durably and replies `committed` may the child
    release activation gates and accept work. A failed or timed-out trial stops and restores the
-   snapshot before booting the old version. Another process (a CLI command, a duplicate server, a
-   `sqlite3` session) can have the database open, and copying over files it holds corrupts the
-   restore. Copy in place under SQLite's exclusive lock. SQLite grants it only when no other
-   connection holds state for the database, and a connection that opens or first reads later
-   waits. That needs a copy into the same file: macOS `cp -c` replaces the file, so there a
-   connection opened earlier keeps the old one. If a process keeps the database open, restore
-   into a new file and rename it into place, so that process keeps the old files. Copy in place
-   without the lock only when nothing shows another process: SQLite cannot lock the file at all
-   (a full disk, not a database), or on Windows, where the lock is untested. Keep that snapshot
+   snapshot, if the update took one, before booting the old version. Another process (a CLI
+   command, a duplicate server, a `sqlite3` session) can have the database open, and copying over
+   files it holds corrupts the restore. Copy in place under SQLite's exclusive lock. SQLite grants
+   it only when no other connection holds state for the database, and a connection that opens or
+   first reads later waits. That needs a copy into the same file: macOS `cp -c` replaces the file,
+   so there a connection opened earlier keeps the old one. If a process keeps the database open,
+   restore into a new file and rename it into place, so that process keeps the old files. Copy in
+   place without the lock only when nothing shows another process: SQLite cannot lock the file at
+   all (a full disk, not a database), or on Windows, where the lock is untested. Keep that snapshot
    through service restarts in case the old version cannot open the restore. Mark it `.retained`
    only after recording the outcome.
-   The next valid update request reclaims it even if a reinstall cleared the update record.
+   The next valid update request reclaims it even if a reinstall cleared the update record. Without
+   a snapshot the trial's writes stay, the old version may not decode rows in a new format, and the
+   rollback reason ends in `:no-backup`.
 
 ## Client acknowledgement
 
