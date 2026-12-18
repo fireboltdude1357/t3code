@@ -23,7 +23,6 @@ const window = {
   resetsAt: "2026-09-05T12:10:00.000Z",
 } as const;
 const limits = { checkedAt, windows: [window] };
-const deepLink = "t3code-dev://settings/usage?tab=limits";
 function provider(overrides: Partial<ServerProvider> = {}): ServerProvider {
   return {
     instanceId: ProviderInstanceId.make("codex"),
@@ -54,7 +53,6 @@ describe("subscription widget snapshots", () => {
   it("uses provider data and its observation time without exposing account emails", () => {
     const snapshot = buildSubscriptionUsageSnapshot(
       presentations([provider({ displayName: "private@example.com" })]),
-      deepLink,
     );
     expect(snapshot.checkedAt).toBe(now);
     expect(snapshot.providers[0]).toMatchObject({
@@ -62,7 +60,6 @@ describe("subscription widget snapshots", () => {
       windows: [{ remaining: 60 }],
       expiresAt: now + 10 * 60_000,
     });
-    expect(snapshot.url).toBe(deepLink);
     expect(JSON.stringify(snapshot)).not.toContain("private@example.com");
   });
   it("uses the freshest copy of an account across environments before pooling", () => {
@@ -80,7 +77,7 @@ describe("subscription widget snapshots", () => {
         ],
       },
     });
-    const snapshot = buildSubscriptionUsageSnapshot(input, deepLink);
+    const snapshot = buildSubscriptionUsageSnapshot(input);
     expect(snapshot.providers[0]?.detail).toBe("Subscription remaining");
     expect(snapshot.providers[0]?.windows[0]?.remaining).toBe(20);
   });
@@ -128,7 +125,6 @@ describe("subscription widget snapshots", () => {
 
     const before = buildSubscriptionUsageSnapshot(
       makePresentations([initialProvider], [initialHub]),
-      deepLink,
     );
     expect(before.checkedAt).toBe(now);
     expect(before.providers.map((entry) => entry.expiresAt)).toEqual([
@@ -171,7 +167,6 @@ describe("subscription widget snapshots", () => {
 
     const after = buildSubscriptionUsageSnapshot(
       makePresentations(updatedProviders, updatedSources),
-      deepLink,
     );
     expect(after.checkedAt).toBe(tenMinutesLaterMs);
     expect(after.providers.map((entry) => entry.expiresAt)).toEqual([
