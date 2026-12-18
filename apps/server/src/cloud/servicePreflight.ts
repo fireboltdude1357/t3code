@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { recordedMigrations } from "../persistence/databaseMigrationHead.ts";
-import { checkMigrationHistory } from "../persistence/Migrations.ts";
+import { checkMigrationHistory, migrationManifest } from "../persistence/Migrations.ts";
 import type * as ProcessRunner from "../processRunner.ts";
 import {
   pinnedRuntimeCommand,
@@ -29,6 +29,8 @@ export type ServicePreflightResult =
       readonly version: string;
       /** The launcher protocol the server named; it accepts no other in reply. */
       readonly launcherProtocol: SupportedLauncherProtocol;
+      /** The launcher compares these with the database to decide whether the update needs a backup. */
+      readonly migrations?: typeof migrationManifest;
     }
   | {
       readonly status: "blocked";
@@ -70,7 +72,7 @@ export function runServicePreflight(input: {
   const { reason } = checkMigrationHistory(recorded);
   if (reason) return { status: "blocked", version, reason };
 
-  return { status: "ready", version, launcherProtocol };
+  return { status: "ready", version, launcherProtocol, migrations: migrationManifest };
 }
 
 function decodeServicePreflightResult(
