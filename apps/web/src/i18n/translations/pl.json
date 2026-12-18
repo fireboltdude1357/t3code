@@ -25438,5 +25438,13 @@
   "0a29678f5952bd2d": "prawy boczny panel diff zmiany przeglądarka zmiana rozmiaru rozmiar każdy wszystkie wątki",
   "b782e83d7a9d58a7": "Używaj jednej szerokości prawego panelu w każdym wątku. Po wyłączeniu każdy wątek zachowuje własną szerokość.",
   "73002d07c97d5cdf": "Przywróć domyślną wspólną szerokość panelu",
-  "7617d40445b3d64c": "Używaj tej samej szerokości prawego panelu w każdym wątku"
+  "7617d40445b3d64c": "Używaj tej samej szerokości prawego panelu w każdym wątku",
+  "74f17ae01b3c5212": "Unavailable machine",
+  "6e6ebe7b5468423d": "Where new projects and threads without a project start.",
+  "d63f4204b8084327": [["machine"], " isn't connected."],
+  "d76c0f530d2e26e0": [["machine"], " isn't connected, so new work starts on this device for now."],
+  "0d8b563b387f3e85": "Reset default machine to default",
+  "c53a265b6fc88071": "Default machine",
+  "038e4f6b5fc0bfb4": "Unavailable machine",
+  "dcd2d2eadff1586f": "environment server remote new project thread without project scratch"
 }
