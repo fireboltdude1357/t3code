@@ -1,4 +1,6 @@
 // Floating UI's safePolygon, which Base UI bundles but does not export, detached from its hover hooks.
+import { isNode } from "./domRealm";
+
 export type SafePolygonSide = "top" | "bottom" | "left" | "right";
 
 export interface SafePolygonRect {
@@ -76,8 +78,9 @@ function isInsideAxisAlignedRect(
   return pointX >= minX && pointX <= maxX && pointY >= minY && pointY <= maxY;
 }
 
+// The popped-out sidebar's nodes fail `instanceof Node` against this window's class.
 function containsTarget(container: HTMLElement, target: EventTarget | null) {
-  return target instanceof Node && container.contains(target);
+  return isNode(target) && container.contains(target);
 }
 
 export function isPointInSafePolygon(input: {
