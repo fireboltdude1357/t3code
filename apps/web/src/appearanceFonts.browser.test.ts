@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import "~/index.css";
 import { applyAppearanceFontVariables, hasAllLatinLetters } from "./appearanceFonts";
 import interFontUrl from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
-import symbolsFontUrl from "./terminal/ghostty/fonts/SymbolsNerdFontMono-Regular.woff2?url";
+import symbolsFontUrl from "../../../packages/terminal-ghostty/src/fonts/SymbolsNerdFontMono-Regular.woff2?url";
 
 // A face with no Latin glyphs and, by default, a deep descent.
 async function loadLopsidedSymbolsFont(
