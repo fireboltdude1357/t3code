@@ -2213,8 +2213,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .getHandoffItems(threadId, runIds)
       .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
 
-  // Only a thread that ran on several instances can hold a session another one compacted past,
-  // and a command read keeps every run of such a thread.
+  // Only a thread that ran on several instances can hold a session another one compacted past;
+  // provider-switching dispatches reload full history before reading it.
   const readProviderThreadsRetiredByCompaction = (
     projection: Pick<
       OrchestrationV2ThreadProjection,
@@ -2515,7 +2515,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const offerDelegatedCompletionDeliveries =
     /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
     Effect.fnUntraced(function* (threadId: ThreadId) {
-      const projection = yield* projectionStore.getThreadRecords(threadId, ["runs"]);
+      const projection = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+        delegatedDeliveriesOnly: true,
+      });
       for (const run of projection.runs) {
         if (
           run.delegatedCompletion?.delivery !== undefined &&
@@ -7680,6 +7682,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           createdAt: now,
           updatedAt: now,
         };
+        const awaitingReceipt =
+          messageInput.providerTurnId !== null &&
+          session.reportsSteerAcceptance &&
+          message.delegatedCompletion === undefined &&
+          message.notification === undefined;
         const turnItem: OrchestrationV2TurnItem = {
           createdBy: input.createdBy,
           creationSource: input.creationSource,
@@ -7698,10 +7705,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           nativeItemRef: null,
           parentItemId: null,
           ordinal: messageInput.ordinal ?? (yield* nextTurnItemOrdinal(input.projection)),
-          status: "completed",
+          status: awaitingReceipt ? "pending" : "completed",
           title: null,
           startedAt: now,
-          completedAt: now,
+          completedAt: awaitingReceipt ? null : now,
           updatedAt: now,
           type: "user_message",
           messageId: input.messageId,
@@ -8375,13 +8382,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {
             keepRunIds,
             keepMessageId: command.messageId,
-            ...(command.createdBy === "user" &&
-            command.dispatchMode.type === "start_immediately" &&
-            (command.deliveryIntent === undefined || command.deliveryIntent === "auto") &&
-            command.notification === undefined &&
-            keepRunIds.length === 0
-              ? { omitOlderCompletedRuns: true }
-              : {}),
+            omitOlderCompletedRuns: "dispatch",
           }
         : undefined,
     );
@@ -8429,15 +8430,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
-    const activeProviderInstanceId = projection.providerThreads.find(
-      (candidate) => candidate.id === projection.thread.activeProviderThreadId,
-    )?.providerInstanceId;
-    // Another provider is handed what ran since it last saw the thread, which can be older than
-    // the recent runs, so a provider switch reads the whole history.
+    const destination = command.modelSelection ?? projection.thread.modelSelection;
+    const queuedDestination =
+      command.modelSelection === undefined ? queueTailModelSelection(projection) : destination;
+    // A provider switch or a steer changing models can create a new native thread.
+    // Its handoff reaches back to the last delivery on that thread.
     if (
-      activeProviderInstanceId !== undefined &&
-      activeProviderInstanceId !==
-        (command.modelSelection ?? projection.thread.modelSelection).instanceId
+      command.idleCompaction === undefined &&
+      (projection.contextTransfers.some(
+        (transfer) => transfer.type === "fork" || transfer.type === "merge_back",
+      ) ||
+        [
+          dispatchProviderThread(projection, command, command.freshContext === true),
+          projection.providerThreads.find(
+            (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+          ),
+        ].some(
+          (provider) =>
+            provider !== undefined &&
+            (provider.providerInstanceId !== destination.instanceId ||
+              provider.providerInstanceId !== queuedDestination.instanceId),
+        ) ||
+        (command.notification === undefined &&
+          command.delegatedCompletion === undefined &&
+          projection.runs.some(
+            (run) => isActiveRun(run) && !modelSelectionsEqual(run.modelSelection, destination),
+          )))
     ) {
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
@@ -20367,7 +20385,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     hasUnsettledCheckpointCapture,
     hasUnreadSteer: Effect.fn("Orchestrator.hasUnreadSteer")(
       function* (threadId: ThreadId, messageId: MessageId) {
-        // The item starts completed. A provider that buffers the steer marks it pending during delivery.
+        // Some providers only report buffering once delivery starts.
         if ((yield* effectOutbox.listUnsettledSteerEffectIds(threadId, messageId)).length > 0) {
           return true;
         }
