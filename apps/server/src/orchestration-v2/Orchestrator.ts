@@ -7063,7 +7063,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     // Read under the source's lock; validate the modes copied here, not an earlier read.
     yield* refuseAboveDispatchModeLimit(command, command.sourceThreadId, sourceProjection.thread);
-    if (sourceProjection.thread.deletedAt !== null) {
+    // Voice Mode's side chat starts from a digest, so it can run a fast model without copying the
+    // parent's whole history or touching the parent's live provider session.
+    const voiceCompanion = command.sideChat === true && command.voiceCompanion === true;
+    const sourceRun = voiceCompanion
+      ? null
+      : runForSourcePoint(sourceProjection, command.sourcePoint);
+    const sourceDeleted = sourceProjection.thread.deletedAt !== null;
+    // A live fork still shows its deleted source's responses, so they can be forked from there.
+    if (
+      sourceDeleted &&
+      (command.sideChat === true ||
+        sourceRun === null ||
+        !(yield* projectionStore
+          .isRunShownByLiveFork(command.sourceThreadId, sourceRun.id)
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestratorProjectionError({ threadId: command.sourceThreadId, cause }),
+            ),
+          )))
+    ) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
@@ -7095,13 +7115,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
-    // Voice Mode's side chat starts from a digest, so it can run a fast model without copying the
-    // parent's whole history or touching the parent's live provider session.
-    const voiceCompanion = command.sideChat === true && command.voiceCompanion === true;
-    const sourceRun = voiceCompanion
-      ? null
-      : runForSourcePoint(sourceProjection, command.sourcePoint);
-
     // A side chat may open during the parent's first turn; it starts from a digest instead.
     if (
       sourceRun === null &&
@@ -7132,10 +7145,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }),
     );
     // A fork the user sees as its own thread stays with its source's group, and an ungrouped
-    // source joins a new one with it. A side chat does not, nor does a fork of a thread listed
-    // under another, whose group may be stale. The source's lock is held here.
+    // source joins a new one with it. A side chat does not, nor does a fork of a thread that is
+    // deleted or listed under another, whose group may be stale. The source's lock is held here.
     const groupsFork =
       command.sideChat !== true &&
+      !sourceDeleted &&
       canShareGroup(sourceProjection.thread) &&
       (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled;
     const sourceGroup = sourceProjection.thread.group ?? undefined;
@@ -19439,9 +19453,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         source === null ||
         target !== null ||
         (command.sideChat === true && source.lineage.sideChat === true);
-      return yield* skipsSourceLock
-        ? dispatch
-        : threadDispatch.withLock(command.sourceThreadId, dispatch);
+      if (skipsSourceLock) return yield* dispatch;
+      const locked = threadDispatch.withLock(command.sourceThreadId, dispatch);
+      // A deleted source keeps its files only for its live forks, so none may be deleted meanwhile.
+      return yield* command.sideChat === true ? locked : threadDispatch.withDeletionLock(locked);
     }
     if (
       command.type === "thread.delete" ||
