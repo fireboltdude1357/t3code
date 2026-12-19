@@ -17,6 +17,7 @@ import {
   type ThreadHistoryMeta,
   type ThreadSyncError,
 } from "@t3tools/client-runtime/state/threads";
+import { makeBotProjectKeysAtom } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   arrayElementsEqual,
   parseThreadKey,
@@ -42,7 +43,12 @@ import {
   allEnvironmentProjectSnapshotsReadyAtom,
   allEnvironmentShellsBootstrappedAtom,
 } from "./shell";
-import { environmentThreadDetails, environmentThreadShells, threadFamilies } from "./threads";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  olderSettledThreads,
+  threadFamilies,
+} from "./threads";
 import { waitForAtomValue } from "./waitForAtomValue";
 import { translatableError } from "@t3tools/client-runtime/errors";
 import {
@@ -121,6 +127,17 @@ export function useProjects(): ReadonlyArray<EnvironmentProject> {
  */
 export function useServerConfigs() {
   return useAtomValue(environmentPresentations.serverConfigsAtom);
+}
+
+const botProjectKeysAtom = makeBotProjectKeysAtom({
+  projectsAtom: environmentProjects.projectsAtom,
+  threadShellsAtom: environmentThreadShells.threadShellsAtom,
+  olderSettledAtom: olderSettledThreads.olderSettledAtom,
+});
+
+/** Projects only bots work in, as `environmentId:projectId` keys. */
+export function useBotProjectKeys(): ReadonlySet<string> {
+  return useAtomValue(botProjectKeysAtom);
 }
 
 /** Whether any connected environment is hiding tagged threads right now. */
