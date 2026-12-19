@@ -311,6 +311,42 @@ function hasMissingPendingQuestionCard(projection: OrchestrationV2ThreadProjecti
 }
 
 /**
+ * Fetches the latest page of a thread this client holds no state for and saves it. It never
+ * subscribes: the server counts a subscriber as a viewer and keeps the provider session loaded.
+ * `unheld` turns false once a reader takes the thread or its environment is removed.
+ */
+export const saveLatestThreadPage = Effect.fn("EnvironmentThreads.saveLatestThreadPage")(function* (
+  threadId: ThreadIdType,
+  unheld: () => boolean,
+  services: {
+    readonly cache: Persistence.EnvironmentCacheStore["Service"];
+    readonly snapshotLoader: ThreadSnapshotLoader.ThreadSnapshotLoader["Service"];
+    readonly historyGap: boolean;
+  },
+) {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  const session = yield* SubscriptionRef.get(supervisor.session);
+  const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+  if (Option.isNone(session) || Option.isNone(prepared)) return;
+  const config = yield* Effect.option(session.value.initialConfig);
+  // A server that does not page snapshots would answer with the whole thread.
+  if (!Option.exists(config, (value) => value.threadSnapshotPagination === true)) return;
+  const result = yield* services.snapshotLoader.load(
+    prepared.value,
+    threadId,
+    services.historyGap ? { historyGap: true } : undefined,
+  );
+  if (result._tag !== "present" || result.history === undefined) return;
+  const history = historyMetaFromSnapshot({ ...result.snapshot, ...result.history });
+  if (!shouldPersistThread(result.snapshot.projection, history)) return;
+  yield* services.cache.saveThreadIfNewer(
+    supervisor.target.environmentId,
+    snapshotToPersist(result.snapshot.snapshotSequence, result.snapshot.projection, history, true),
+    unheld,
+  );
+});
+
+/**
  * `shellEntry` is the environment shell's entry for this thread, or null while
  * the shell does not list it. A deleted state retries as soon as it lists one.
  */
@@ -1966,6 +2002,13 @@ export class EnvironmentThreads extends Context.Service<
     ) => Effect.Effect<ThreadHistoryController.ThreadHistoryLoadEarlierResult>;
     /** Asks the server about the open thread's pending background items and settles them. */
     readonly reconcilePendingWork: (ref: ScopedThreadRef) => Effect.Effect<void>;
+    /**
+     * Saves the latest page of a thread this client holds no state for, so opening it paints
+     * from the saved copy. A thread someone reads, or left within the resume TTL, is skipped:
+     * its resume snapshot seeds the next open, not the saved copy, and that reader saves
+     * without a sequence check when it leaves. Failures are logged.
+     */
+    readonly saveLatestPage: (ref: ScopedThreadRef) => Effect.Effect<void>;
   }
 >()("@t3tools/client-runtime/state/environmentThreads") {}
 
@@ -1974,6 +2017,9 @@ const make = Effect.gen(function* () {
   const historyController = yield* Effect.serviceOption(
     ThreadHistoryController.ThreadHistoryController,
   );
+  const cache = yield* Persistence.EnvironmentCacheStore;
+  const snapshotLoader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
+  const historyGap = yield* ClientCapabilities.TimelineHistoryGaps;
   const activeResumes = new Map<EnvironmentIdType, Map<string, ThreadResumeCache>>();
   const activeStateKeys = new Set<string>();
   // The latest reader's shell entry per thread, read each time a deleted thread waits for it.
@@ -2103,6 +2149,27 @@ const make = Effect.gen(function* () {
     reconcilePendingWork: Effect.fn("EnvironmentThreads.reconcilePendingWork")(function* (ref) {
       if (Option.isNone(historyController)) return;
       yield* historyController.value.reconcilePendingWork(ref.environmentId, ref.threadId);
+    }),
+    saveLatestPage: Effect.fn("EnvironmentThreads.saveLatestPage")(function* (ref) {
+      const key = threadKey(ref);
+      // A resume entry outlives its readers by the idle TTL, so it covers both.
+      const unheld = () =>
+        activeResumes.get(ref.environmentId)?.has(key) !== true &&
+        SubscriptionRef.getUnsafe(registry.entries).has(ref.environmentId);
+      // Without the history controller a client cannot page past a saved bounded window.
+      if (Option.isNone(historyController) || !unheld()) return;
+      yield* registry
+        .run(
+          ref.environmentId,
+          saveLatestThreadPage(ref.threadId, unheld, { cache, snapshotLoader, historyGap }),
+        )
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not save the thread's latest page.").pipe(
+              Effect.annotateLogs({ ...ref, ...safeErrorLogAttributes(error) }),
+            ),
+          ),
+        );
     }),
   });
 });
