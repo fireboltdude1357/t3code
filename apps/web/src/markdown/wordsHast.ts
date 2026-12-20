@@ -131,12 +131,17 @@ type RenderOptions = Omit<WordsRenderOptions, "frontmatter">;
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
-// Browsers can disable WebAssembly (JIT off by policy, CSP); renderToHtml then falls back below.
-try {
-  initWords(new WebAssembly.Module(wordsWasm));
-} catch {}
+let wordsInitAttempted = false;
 
 function renderToHtml(markdown: string, options: RenderOptions, fallback = markdown): Uint8Array {
+  // Compiled on the first render, not at startup. Browsers can disable WebAssembly (JIT off by
+  // policy, CSP); the render below then throws and falls back.
+  if (!wordsInitAttempted) {
+    wordsInitAttempted = true;
+    try {
+      initWords(new WebAssembly.Module(wordsWasm));
+    } catch {}
+  }
   try {
     return wordsRenderToHtml(markdown, options);
   } catch {
@@ -1248,6 +1253,8 @@ function mathWrapper(svg: Element): Element {
     tagName: "span",
     properties: {
       ...source,
+      // An inherited rtl direction misplaces and clips the SVG's glyphs.
+      dir: "ltr",
       ...(display
         ? {
             className: ["chat-markdown-math-display", "block", "px-0.5", ...MATH_SCROLL],
@@ -1257,8 +1264,6 @@ function mathWrapper(svg: Element): Element {
         : {
             // Fallback math fonts can overhang Words' SVG by ~0.2em, especially in headings.
             className: ["inline-block", "align-middle", "px-[0.25em]", ...MATH_SCROLL],
-            // An inherited rtl direction misplaces and clips the SVG's glyphs.
-            dir: "ltr",
             dataMarkdownMath: "inline",
             dataMarkdownCopy: `\\(${tex}\\)`,
           }),
@@ -1606,8 +1611,9 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
   const mathEnabled = options.math && !extensions.userMessage;
   const renderOptions: RenderOptions = {
     math: mathEnabled,
-    // llm-math's `\(…\)` and `\[…\]`, which agents write as often as `$`.
-    texDelimiters: mathEnabled,
+    // llm-math's `\(…\)` and `\[…\]`, which agents write as often as `$`. Forges read them as
+    // escaped brackets, so change request bodies keep them as text.
+    texDelimiters: mathEnabled && !extensions.changeRequest,
     autolinkBoundaries: true,
     // CommonMark's flanking rules leave `**文本。**后续` unclosed; this lets CJK emphasis close.
     cjk: true,
