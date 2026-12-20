@@ -58,8 +58,7 @@ export const makeCursorCredentialStore = Effect.fn("makeCursorCredentialStore")(
         credentials.get.pipe(
           Effect.flatMap(
             Option.match({
-              // @effect-diagnostics-next-line effectSucceedWithVoid:off - The SDK credential API requires undefined, not void.
-              onNone: () => Effect.succeed(undefined),
+              onNone: () => Effect.undefined,
               onSome: (bytes) =>
                 decodeCredentials(new TextDecoder().decode(bytes)).pipe(
                   Effect.orElseSucceed(() => undefined),
@@ -78,10 +77,11 @@ export const makeCursorCredentialStore = Effect.fn("makeCursorCredentialStore")(
         }).pipe(
           Effect.mapError(
             () =>
+              // oxlint-disable-next-line t3code/require-error-cause -- wire error; the encode failure can quote the credentials it rejected
               new ProviderSetupError({
                 instanceId,
                 operation: "credentials",
-                detail: "Cursor returned an unsupported credential format.",
+                detail: "Grok Build returned an unsupported credential format.",
               }),
           ),
           Effect.flatMap((encoded) => credentials.set(new TextEncoder().encode(encoded))),
