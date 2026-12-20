@@ -386,6 +386,15 @@ describe("DocumentText", () => {
           "The fee is $700.",
         ],
         [
+          "character-style",
+          String.raw`{\rtf1\ansi{\stylesheet{\*\cs7\b Emphasis;}{\*\cs8\v Hidden;}{\*\cs9\deleted Deleted;}` +
+            String.raw`{\*\cs10\sbasedon8\i Draft;}{\*\cs11\sbasedon10\v0 Published;}}` +
+            String.raw`Status: {\b\*\cs7 Ready{\cs10 comment}{\cs9 old}}{\*\cs8 draft{\cs7 note}{\cs11  to}}` +
+            String.raw`{\v0\cs10  send}{\deleted0\cs9  now}` +
+            String.raw`{\v{\*\cs7 hidden}}{\deleted{\*\cs7 deleted}}{\*\cs missing ID}{\*\csother7 unknown}.}`,
+          "Status: Ready to send now.",
+        ],
+        [
           "codepages",
           String.raw`{\rtf1\ansi\ansicpg1251 \'cf\'f0\'e8\'e2\'e5\'f2 {\ansicpg1252 \'e9} \'cc\'ee\'f1\'ea\'e2\'e0}`,
           "Привет é Москва",
@@ -438,6 +447,13 @@ describe("DocumentText", () => {
           String.raw`{\rtf1\ansi 10}{\super\insrsid1\charrsid1 \u8722\'2d}{\super 3}{, SO}{\sub 4}{\super 2\u8722\'2d}{, 10}{\super\loch\af59\hich\af59\dbch\af11\insrsid2490633\charrsid2490633 \loch\af59\dbch\af11\hich\f59 \u8722\'2d}{\super 6}{, 10}{\super\uc2\u8722\'81\'7c9}{, 10}{\super\uc0\u8722 7}{, x}{\super\u8722\'2dn}{, 10}{\super\uc0\u8722\'b5}{, 10}{\super\uc0\u8722\f0 3}{, 10}{\sub\uc0\u8722\b 3}{, 5 \u8722\'2d 3\par}`,
           "10⁻³, SO₄²⁻, 10⁻⁶, 10⁻⁹, 10⁻⁷, x−n, 10−µ, 10⁻³, 10₋₃, 5 − 3",
         ],
+        [
+          "libreoffice-symbol-font",
+          // LibreOffice writes Symbol-font text as U+F020 to U+F0FF; Wingdings, OpenSymbol and unmapped U+F080 keep theirs.
+          String.raw`{\rtf1\ansi\deff0{\fonttbl{\f0\froman\fprq2\fcharset0 Times New Roman;}{\f1\froman\fprq2\fcharset2{\*\panose 05050102010706020507}Symbol;}{\f5\fnil\fprq0\fcharset2 Symbol;}{\f6\fnil\fprq2\fcharset2 Wingdings;}{\f7\fnil\fprq2\fcharset2 OpenSymbol;}}` +
+            String.raw`{Angle }{\f5\u-3999\'3f}{ = 5}{\f1\u-3919\'b1}{2 \u-3999\'3f}{\f1\u-3968\'3f}{\f6\u-3999\'3f}{\f7\u-3999\'3f}\par }`,
+          "Angle \u03b1 = 5\u00b12 \uf061\uf080\uf061\uf061",
+        ],
       ] as const;
 
       for (const [name, source, expected] of cases) {
@@ -446,6 +462,16 @@ describe("DocumentText", () => {
         // Text cached before raised digits were kept is extracted again.
         if (name === "raised-and-lowered") NodeFS.writeFileSync(path + "-v8.txt", "Area 106 m");
         if (name === "dos-us") NodeFS.writeFileSync(path + "-v9.txt", "R‚sum‚ 10›");
+        if (name === "libreoffice-symbol-font") {
+          const stale = path + "-v11.txt";
+          NodeFS.writeFileSync(stale, "Angle \uf061 = 5\uf0b12 \uf061\uf061");
+          expect(attachmentStoragePaths(path)).toContain(stale);
+        }
+        if (name === "character-style") {
+          const stale = path + "-v10.txt";
+          NodeFS.writeFileSync(stale, "Status: .");
+          expect(attachmentStoragePaths(path)).toContain(stale);
+        }
         expect(yield* Effect.promise(() => extractDocumentText(path, ".rtf"))).toBe(expected);
         expect(yield* documents.ensure(path)).toBe(extractedTextPath(path));
         expect(NodeFS.readFileSync(extractedTextPath(path), "utf8")).toBe(expected);
