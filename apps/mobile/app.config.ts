@@ -295,11 +295,7 @@ const config: ExpoConfig = {
       `applinks:${HOSTED_APP_HOST}`,
     ],
     entitlements: {
-      // Only a fork app ID moves the group. Personal-team builds keep upstream's
-      // group so an update doesn't lose their saved connections.
-      "keychain-access-groups": [
-        `$(AppIdentifierPrefix)${appIdPrefix ? iosBundleIdentifier : variant.iosBundleIdentifier}`,
-      ],
+      "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
     },
     infoPlist: {
       UISupportedInterfaceOrientations: [
