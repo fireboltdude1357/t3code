@@ -1,6 +1,7 @@
 import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
 
 import {
+  botThreadId,
   type CommandId,
   type ProviderUserInputAnswers,
   type RuntimeRequestId,
@@ -9,6 +10,7 @@ import {
   type RunId,
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
+  threadOwnerBotName,
 } from "@t3tools/contracts";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
@@ -272,7 +274,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       (input) =>
         Effect.gen(function* () {
           const sourcePoint = input.sourcePoint ?? { type: "latest_stable" as const };
-          const { threads, projection } = yield* readThread(input.threadId);
+          const { threads, projection, caller } = yield* readThread(input.threadId);
           const commandId = yield* newCommandId();
           if (input.action === "merge_back") {
             const targetThreadId = yield* required(input.targetThreadId, "targetThreadId");
@@ -290,7 +292,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               .pipe(Effect.mapError(dispatchFailure));
             return { sequence: result.sequence, targetThreadId };
           }
-          const targetThreadId = ThreadId.make(`${commandId}:fork`);
+          // A fork a bot's thread makes is bot work too, like its launches.
+          const bot = caller === undefined ? null : threadOwnerBotName(caller);
+          const forkId = `${commandId}:fork`;
+          const targetThreadId = ThreadId.make(bot === null ? forkId : botThreadId(bot, forkId));
           const title = firstLineTitle(input.title);
           const result = yield* threads
             .dispatch({
