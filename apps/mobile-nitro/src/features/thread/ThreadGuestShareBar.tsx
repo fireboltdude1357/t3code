@@ -34,7 +34,7 @@ function guestShareAtom(ref: ScopedThreadRef) {
   let previous: ThreadGuestShare | null = null;
   return Atom.make((get) => {
     const next =
-      get(environmentThreadDetails.threadAtom(ref))?.projection.thread.guestShare ?? null;
+      get(environmentThreadDetails.quietThreadAtom(ref))?.projection.thread.guestShare ?? null;
     if (next === previous) return previous;
     if (JSON.stringify(next) !== JSON.stringify(previous)) previous = next;
     return previous;
@@ -119,7 +119,7 @@ export function ThreadGuestShareBar(props: {
         fontSize={12}
         color={theme.muted}
         numberOfLines={1}
-        iosRenderer="core-text"
+        iosRenderer="label"
         layout={{ flex: 1, minWidth: 0 }}
       >
         {expiredAt === share.expiresAt

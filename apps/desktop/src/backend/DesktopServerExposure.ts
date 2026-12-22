@@ -2,6 +2,7 @@ import {
   createAdvertisedEndpoint,
   type CreateAdvertisedEndpointInput,
 } from "@t3tools/shared/advertisedEndpoint";
+import { isBenchmarkingAddressHost } from "@t3tools/shared/hostClassification";
 import {
   DesktopServerExposureModeSchema,
   type AdvertisedEndpoint,
@@ -70,11 +71,12 @@ const normalizeOptionalHost = (value: string | undefined): string | undefined =>
 const isUsableLanIpv4Address = (address: string): boolean =>
   !address.startsWith("127.") &&
   !address.startsWith("169.254.") &&
+  !isBenchmarkingAddressHost(address) &&
   !isTailscaleIpv4Address(address);
 
 // Private bridges and VM adapters are fallbacks; host bridges can carry the real LAN address.
 const HOST_ONLY_INTERFACE =
-  /^(bridge\d|utun|ipsec|ppp|tun|tap|wg|docker|br-|veth|virbr|vmnet|vboxnet|VirtualBox|VMware)/;
+  /^(bridge\d|utun|ipsec|ppp|tun|tap|wg|docker|br-[0-9a-f]{12}$|veth|virbr|vmnet|vboxnet|VirtualBox|VMware)/;
 
 const isHttpsEndpointUrl = (value: string): boolean => {
   try {
@@ -101,8 +103,11 @@ const resolveLanAdvertisedHost = (
       )
       .map((address) => ({ name, address: address.address })),
   );
+  // An isolated `br-*` bridge can be listed before the NIC, so `br-*` is the last real choice.
   const preferred =
-    lanAddresses.find(({ name }) => !HOST_ONLY_INTERFACE.test(name)) ?? lanAddresses[0];
+    lanAddresses.find(({ name }) => !HOST_ONLY_INTERFACE.test(name) && !name.startsWith("br-")) ??
+    lanAddresses.find(({ name }) => !HOST_ONLY_INTERFACE.test(name)) ??
+    lanAddresses[0];
   return preferred?.address ?? null;
 };
 
@@ -306,8 +311,6 @@ interface RuntimeState {
 
 interface ResolvedRuntimeState {
   readonly state: RuntimeState;
-  // Only a manual switch refuses on this. A saved choice can load before Wi-Fi or Tailscale is up
-  // at login, so startup binds every interface and the address is advertised once it appears.
   readonly unavailable: boolean;
 }
 
@@ -507,6 +510,8 @@ export const make = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ port });
       const settings = yield* desktopSettings.get;
       const currentNetworkInterfaces = yield* readNetworkInterfaces;
+      // Binds every interface even before an address exists, so a network that connects after
+      // launch works without a restart.
       const resolved = resolveRuntimeState({
         requestedMode: withinPolicy(settings).serverExposureMode,
         settings: withinPolicy(settings),
