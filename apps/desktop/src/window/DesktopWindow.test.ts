@@ -150,7 +150,6 @@ function makeFakeBrowserWindow() {
     }),
     restore: vi.fn(),
     setBackgroundColor: vi.fn(),
-    setBounds: vi.fn(),
     setAutoHideCursor: vi.fn(),
     setBounds: vi.fn(),
     setFullScreen: vi.fn(),
