@@ -311,8 +311,6 @@ interface RuntimeState {
 
 interface ResolvedRuntimeState {
   readonly state: RuntimeState;
-  // Only a manual switch refuses on this. A saved choice can load before Wi-Fi or Tailscale is up
-  // at login, so startup binds every interface and the address is advertised once it appears.
   readonly unavailable: boolean;
 }
 
@@ -512,6 +510,8 @@ export const make = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ port });
       const settings = yield* desktopSettings.get;
       const currentNetworkInterfaces = yield* readNetworkInterfaces;
+      // Binds every interface even before an address exists, so a network that connects after
+      // launch works without a restart.
       const resolved = resolveRuntimeState({
         requestedMode: withinPolicy(settings).serverExposureMode,
         settings: withinPolicy(settings),

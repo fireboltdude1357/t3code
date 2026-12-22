@@ -152,25 +152,26 @@ const withHarness = <A, E, R>(
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)), Effect.scoped);
 
 describe("DesktopServerExposure", () => {
-  it.effect("keeps a saved network choice when it starts before any network address", () =>
-    withHarness(
-      emptyNetworkInterfaces,
+  it.effect("serves a network that connects after launch without a restart", () => {
+    const networkInterfaces: Record<string, DesktopNetworkInterfaces.NetworkInterfaces[string]> =
+      {};
+    return withHarness(
+      networkInterfaces,
       Effect.gen(function* () {
         const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
         const settings = yield* DesktopAppSettings.DesktopAppSettings;
-
         yield* settings.setServerExposureMode("network-accessible");
+        yield* serverExposure.configureFromSettings({ port: 4173 });
+        assert.equal((yield* serverExposure.backendConfig).bindHost, "0.0.0.0");
 
-        const state = yield* serverExposure.configureFromSettings({ port: 4173 });
+        Object.assign(networkInterfaces, lanNetworkInterfaces);
+
+        const state = yield* serverExposure.getState;
         assert.equal(state.mode, "network-accessible");
-        assert.equal(state.endpointUrl, null);
-
-        const backendConfig = yield* serverExposure.backendConfig;
-        assert.equal(backendConfig.bindHost, "0.0.0.0");
-        assert.equal(backendConfig.httpBaseUrl.href, "http://127.0.0.1:4173/");
+        assert.equal(state.endpointUrl, "http://192.168.1.20:4173");
       }),
-    ),
-  );
+    );
+  });
 
   it.effect("starts local-only, Serve off, when a managed policy keeps clients local", () =>
     withHarness(
