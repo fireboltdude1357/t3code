@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { ResourceTelemetryProcess } from "@t3tools/contracts";
+import type { ResourceTelemetryProcess } from "@t3tools/contracts/resourceTelemetry";
 
 import * as ProcessGroupMetrics from "./ProcessGroupMetrics.ts";
 import { trackSpawnHostPid } from "../process/spawnHostProcess.ts";
