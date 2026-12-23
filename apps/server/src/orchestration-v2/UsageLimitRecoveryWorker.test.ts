@@ -218,7 +218,11 @@ it.effect.each([
                 installed: true,
                 version: null,
                 status: "ready",
-                auth: { status: "authenticated", type: "customEndpoint" },
+                auth: {
+                  status: "authenticated",
+                  type: "customEndpoint",
+                  endpoint: "http://127.0.0.1:18418",
+                },
                 checkedAt,
                 models: [],
                 slashCommands: [],
@@ -284,7 +288,10 @@ it.effect.each([
           yield* Fiber.join(running);
           return threadId;
         });
-        const endTurn = Effect.fnUntraced(function* (threadId: ThreadId, resetAt?: string) {
+        const endTurn = Effect.fnUntraced(function* (
+          threadId: ThreadId,
+          { resetAt, outputTokens = 20 }: { resetAt?: string; outputTokens?: number } = {},
+        ) {
           const { turn, events } = turns.find((entry) => entry.turn.threadId === threadId)!;
           const providerTurn = (yield* orchestrator.getThreadProjection(threadId))
             .providerTurns[0]!;
@@ -294,6 +301,20 @@ it.effect.each([
               event.payload.id === turn.runId &&
               event.payload.completedAt !== null,
           );
+          yield* Queue.offer(events, {
+            type: "provider_turn.updated",
+            driver,
+            providerTurn: {
+              ...providerTurn,
+              turnTokenUsage: {
+                usageScope: "main_agent",
+                usageStatus: "complete",
+                hasSubagents: false,
+                inputTokens: 100,
+                outputTokens,
+              },
+            },
+          });
           yield* Queue.offer(events, {
             type: "turn.terminal",
             driver,
@@ -345,7 +366,7 @@ it.effect.each([
         yield* worker.drain();
         yield* Fiber.join(limitedRunning);
         const resetAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 105 }));
-        yield* endTurn(limited, resetAt);
+        yield* endTurn(limited, { resetAt, outputTokens: 0 });
         yield* worker.drain();
 
         const waiting = yield* delegate("waiting");
@@ -367,8 +388,9 @@ it.effect.each([
         const refused = yield* startThread("refused");
         yield* TestClock.adjust("1 minute");
         // The limit is reported again while "older" runs, so that turn's reply does not disprove it.
-        yield* endTurn(refused, resetAt);
+        yield* endTurn(refused, { resetAt, outputTokens: 0 });
         yield* endTurn(older);
+        yield* endTurn(yield* startThread("local command"), { outputTokens: 0 });
         yield* TestClock.adjust("1 minute");
         assert.isFalse(yield* Deferred.isDone(admitted));
 

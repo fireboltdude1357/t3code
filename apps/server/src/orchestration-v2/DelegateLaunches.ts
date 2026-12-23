@@ -935,9 +935,15 @@ const make = Effect.gen(function* () {
         const end = Date.parse(resetAt);
         const id = windowId ?? model;
         const held = account.modelResets.get(id);
+        const newest = Math.max(at, held?.at ?? 0);
         if (end > Math.max(now, held?.reset ?? 0))
-          account.modelResets.set(id, { model: windowId ? { id } : model, reset: end, at, auth });
-        else if (held && end > now && at > held.at) account.modelResets.set(id, { ...held, at });
+          account.modelResets.set(id, {
+            model: windowId ? { id } : model,
+            reset: end,
+            at: newest,
+            auth,
+          });
+        else if (held && end > now) account.modelResets.set(id, { ...held, at: newest });
       }
       if (current) reconcileModels(account, current, now, at);
       if (!checkQuota) return yield* signal;
@@ -945,8 +951,6 @@ const make = Effect.gen(function* () {
       if (quota) {
         const previous = account.quota;
         if (!previous || quota.reset > previous.reset) account.quota = quota;
-        else if (quota.reset && quota.at > previous.at)
-          account.quota = { ...previous, at: quota.at };
         else if (!previous.reset && !quota.reset) {
           account.quota = {
             ...(previous.at > quota.at ? previous : quota),
@@ -957,6 +961,9 @@ const make = Effect.gen(function* () {
             probeUntil: Math.max(previous.probeUntil ?? 0, quota.probeUntil ?? 0),
           };
         }
+        // Reports can arrive out of order or without a reset; the hold stays as new as the latest.
+        if (previous && account.quota)
+          account.quota = { ...account.quota, at: Math.max(previous.at, quota.at) };
       }
       if (!restoring || quota?.reset) limit(account, now, until);
       else if (quota) account.pressure = transition(account.pressure, now, { type: "probe" });
@@ -976,17 +983,15 @@ const make = Effect.gen(function* () {
         return;
       }
     }),
-    // An endpoint that cannot report usage never confirms a refill, so a reply is the only sign
-    // that its limit cleared early.
+    // A custom endpoint without usage windows never confirms a refill, so a reply is the only
+    // sign that its limit cleared early.
     served: Effect.fn("DelegateLaunches.served")(function* (instanceId, model, startedAt) {
       if (!accounts.size || !providers) return;
       const { key } = yield* accountKey(instanceId);
       const account = accounts.get(launchKey(key, model));
       if (!account) return;
-      const usage = (yield* providers.getProviders).find(
-        (provider) => provider.instanceId === instanceId,
-      )?.usageLimits;
-      if (usage?.unavailable?.reason !== "unsupported" || usage.windows.length) return;
+      const provider = (yield* providers.getProviders).find((p) => p.instanceId === instanceId);
+      if (!provider?.auth.endpoint || provider.usageLimits?.windows.length) return;
       const now = yield* Clock.currentTimeMillis;
       for (const [id, hold] of account.modelResets) {
         if (hold.at >= startedAt || !holdLimitsModel(id, hold, model)) continue;

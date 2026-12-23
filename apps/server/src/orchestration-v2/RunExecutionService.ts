@@ -2373,8 +2373,8 @@ export const layer: Layer.Layer<
             yield* Ref.set(rootTerminalSeen, true);
             yield* launches.finish(input.attempt.id, event.status === "completed");
             const rootTurn = yield* Ref.get(latestRootProviderTurn);
-            // A local command such as /rename completes without asking the provider.
-            if (event.status === "completed" && !rootTurn?.turnTokenUsage?.localCommand) {
+            // Local commands and absorbed wakes also complete, but without any output tokens.
+            if (event.status === "completed" && rootTurn?.turnTokenUsage?.outputTokens) {
               yield* launches.served(
                 input.run.providerInstanceId,
                 input.run.modelSelection.model,
