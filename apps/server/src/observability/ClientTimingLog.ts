@@ -1,4 +1,5 @@
-import type { AuthSessionId, ClientTimingReport } from "@t3tools/contracts";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import type { ClientTimingReport } from "@t3tools/contracts/clientDiagnostics";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeAsyncRotatingFileSink } from "@t3tools/shared/logging";
 import * as Context from "effect/Context";

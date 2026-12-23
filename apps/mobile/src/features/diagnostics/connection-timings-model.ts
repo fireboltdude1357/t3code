@@ -1,4 +1,4 @@
-import type { ClientTimingRecord } from "@t3tools/contracts";
+import type { ClientTimingRecord } from "@t3tools/contracts/clientDiagnostics";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
