@@ -271,8 +271,11 @@ import {
   outlineGroupId,
   outlineSection,
   SidebarThreadGroup,
+  type ThreadGroupHeadingProject,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
+import { resolveThreadGroupHeadingItems } from "./sidebar/threadGroupHeadingItems";
+import type { ProjectFaviconProject } from "./ProjectFavicon";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -962,6 +965,13 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
       }),
     ),
   );
+  const logicalProjectKeyByKey = new Map(
+    projectGroups.flatMap((group) =>
+      group.memberProjectRefs.map(
+        (ref) => [`${ref.environmentId}:${ref.projectId}`, group.projectKey] as const,
+      ),
+    ),
+  );
   return {
     environments,
     projects,
@@ -972,7 +982,40 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
     projectByKey,
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
+    logicalProjectKeyByKey,
   };
+}
+
+const NO_HEADING_PROJECTS: readonly ThreadGroupHeadingProject[] = [];
+const NO_FALLBACK_PROJECTS: readonly ProjectFaviconProject[] = [];
+
+/** Each member's project once, in member order. One repository on two machines counts once. */
+function threadGroupHeadingProjects(
+  members: ReadonlyArray<Pick<SidebarThreadSummary, "environmentId" | "projectId">>,
+  lookups: Pick<
+    ReturnType<typeof useSidebarLookups>,
+    | "projectByKey"
+    | "projectDisplayNameByKey"
+    | "projectIconFallbacksByKey"
+    | "logicalProjectKeyByKey"
+  >,
+) {
+  const seen = new Set<string>();
+  const projects: ThreadGroupHeadingProject[] = [];
+  for (const member of members) {
+    const key = `${member.environmentId}:${member.projectId}` as const;
+    const logicalKey = lookups.logicalProjectKeyByKey.get(key) ?? key;
+    const project = lookups.projectByKey.get(key);
+    if (seen.has(logicalKey) || project === undefined) continue;
+    seen.add(logicalKey);
+    projects.push({
+      key,
+      name: lookups.projectDisplayNameByKey.get(key) ?? project.title,
+      project,
+      fallbackProjects: lookups.projectIconFallbacksByKey.get(key) ?? NO_FALLBACK_PROJECTS,
+    });
+  }
+  return projects;
 }
 
 function canOperateThreads(
@@ -1033,6 +1076,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectByKey,
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
+    logicalProjectKeyByKey,
   } = useSidebarLookups(excludedEnvironmentIds);
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
@@ -1114,6 +1158,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const groupTintEnabled = useClientSettings((settings) => settings.sidebarThreadGroupTint);
+  const headingItems = resolveThreadGroupHeadingItems(
+    useClientSettings((settings) => settings.sidebarThreadGroupItems),
+  );
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -4171,6 +4218,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             key={outline.id}
                             outline={outline}
                             tint={groupTintEnabled ? groupIconColor(outline.group.icon) : undefined}
+                            items={headingItems}
+                            projects={
+                              headingItems.projectIcons
+                                ? threadGroupHeadingProjects(outline.members, {
+                                    projectByKey,
+                                    projectDisplayNameByKey,
+                                    projectIconFallbacksByKey,
+                                    logicalProjectKeyByKey,
+                                  })
+                                : NO_HEADING_PROJECTS
+                            }
                             canEdit={canOperateThreads(outline.members)}
                             canSettle={canOperateThreads(outline.members, true)}
                             canPin={
