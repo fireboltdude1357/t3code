@@ -1,4 +1,4 @@
-import { SIDEBAR_POPOUT_MIN_SIZE } from "@t3tools/contracts";
+import { SIDEBAR_POPOUT_MIN_SIZE } from "@t3tools/contracts/ipc";
 import * as Schema from "effect/Schema";
 
 export const SidebarPopoutBounds = Schema.Struct({
