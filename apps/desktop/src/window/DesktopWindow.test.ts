@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { DesktopSnapShotId, SIDEBAR_POPOUT_FRAME_NAME } from "@t3tools/contracts";
+import { DesktopSnapShotId, SIDEBAR_POPOUT_FRAME_NAME } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";

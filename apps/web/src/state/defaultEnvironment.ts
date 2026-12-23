@@ -1,4 +1,5 @@
-import type { ClientSettings, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ClientSettings } from "@t3tools/contracts/settings";
 
 import { getClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { appAtomRegistry } from "../rpc/atomRegistry";

@@ -14,12 +14,12 @@ import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
 import {
-  type DatabaseMigrationProgress,
   type DesktopSnapShotEvent,
-  DEFAULT_CLIENT_SETTINGS,
   SIDEBAR_POPOUT_FRAME_NAME,
   SIDEBAR_POPOUT_MIN_SIZE,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
+import type { DatabaseMigrationProgress } from "@t3tools/contracts/server";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopClerk from "../app/DesktopClerk.ts";
