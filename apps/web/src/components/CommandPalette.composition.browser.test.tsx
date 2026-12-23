@@ -164,6 +164,7 @@ vi.mock("../state/entities", async (original) => ({
   usePaletteThreadShells: () => [],
   readVisibleThreadShells: () => [],
   useHiddenThreadKeys: () => new Set(),
+  useBotProjectKeys: () => new Set(),
   useAnyEnvironmentHiding: () => false,
   useEnvironmentThreadRefs: () => [],
   useServerConfigs: () => new Map(),
