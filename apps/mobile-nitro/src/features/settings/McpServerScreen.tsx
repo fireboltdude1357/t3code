@@ -2,8 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   draftProblemCopy,
   draftProblemSection,
+  EVERY_AGENT_NOTE,
   keepsSavedValue,
   newVariableDraft,
+  PROJECT_AGENTS_NOTE,
   STARTUP_HINT,
   STARTUP_LABEL,
   transportHasStoredSecrets,
@@ -184,7 +186,9 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
               ? m(msg("Every agent gets it from T3 Code. The agent's own config stays as it is."))
               : several
                 ? m(msg("Every agent on the environments you choose gets it."))
-                : m(msg("Every agent in this environment gets it.")),
+                : m(
+                    mode.kind === "edit" && mode.projectId ? PROJECT_AGENTS_NOTE : EVERY_AGENT_NOTE,
+                  ),
             ...(mode.kind === "copy" && transportHasStoredSecrets(mode.transport)
               ? [
                   m(
@@ -427,10 +431,20 @@ function VariableForm(props: { readonly editor: Editor; readonly variable: McpVa
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const { editor, variable } = props;
-  const { problem: found } = editorTargets(editor, useAllToolsEnvironments());
+  const targets = editorTargets(editor, useAllToolsEnvironments());
+  // The form's details can become fixed while this page is open.
+  const { fixed } = targets;
+  const note = toolFormFixedNote(targets);
+  const fixedNote = !fixed
+    ? undefined
+    : note !== null
+      ? m(note)
+      : targets.complete
+        ? m(msg({ context: "an environment a form was saved on" })`Saved`)
+        : toolFormEnvironmentProblem(targets, editor.attempted, m);
   const http = editor.draft.kind === "http";
   const saved = keepsSavedValue(variable);
-  const problem = editor.attempted ? found : undefined;
+  const problem = editor.attempted ? targets.problem : undefined;
   const editorId = editor.id;
   const variableId = variable.id;
   useEffect(() => () => dropBlankVariable(editorId, variableId), [editorId, variableId]);
@@ -455,12 +469,13 @@ function VariableForm(props: { readonly editor: Editor; readonly variable: McpVa
               ? m(draftProblemCopy(problem))
               : undefined
           }
-          footer={m(VARIABLE_REFERENCE_HINT)}
+          footer={fixedNote ?? m(VARIABLE_REFERENCE_HINT)}
         >
           <FieldRow
             label={m(msg("Name"))}
             defaultValue={variable.name}
             verbatim
+            disabled={fixed}
             // oxlint-disable-next-line t3code/no-untranslated-copy -- example names, which stay English
             placeholder={http ? "Authorization" : "API_KEY"}
             onChange={(name) => change({ name })}
@@ -470,6 +485,7 @@ function VariableForm(props: { readonly editor: Editor; readonly variable: McpVa
             defaultValue={variable.value}
             verbatim
             secret={variable.sensitive}
+            disabled={fixed}
             stored={saved}
             onChange={(value) => change({ value })}
           />
@@ -477,7 +493,7 @@ function VariableForm(props: { readonly editor: Editor; readonly variable: McpVa
             title={m(msg("Secret"))}
             value={variable.sensitive}
             // A saved secret becomes plain text only once its value is typed again.
-            disabled={saved}
+            disabled={saved || fixed}
             onChange={(sensitive) => change({ sensitive })}
           />
         </GroupedSection>
@@ -485,6 +501,7 @@ function VariableForm(props: { readonly editor: Editor; readonly variable: McpVa
           <ActionRow
             icon="trash"
             destructive
+            disabled={fixed}
             title={http ? m(msg("Remove header")) : m(msg("Remove variable"))}
             onPress={() => {
               navigation.goBack();
