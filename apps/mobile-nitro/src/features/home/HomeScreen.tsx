@@ -56,6 +56,7 @@ import {
   buildBoringProjectFolderScopes,
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
+  homeThreadGroupHeadingLookups,
   resolveHomeProjectFilterScope,
   resolveProjectFolderNewThreadProject,
   sortHomeProjectScopes,
@@ -65,6 +66,8 @@ import {
 import {
   pickableProjectGroups,
   sameProjects,
+  threadGroupHeadingProjects,
+  threadGroupHeadingProjectsEqual,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { createThreadRowProviderInstanceResolver } from "@t3tools/client-runtime/state/thread-provider-instance";
 import {
@@ -396,6 +399,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
   chips: (left, right) => left.key === right.key,
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
+    threadGroupHeadingProjectsEqual(left.data.projects, right.data.projects) &&
     left.data.sharedWakeLabelText === right.data.sharedWakeLabelText &&
     left.data.canEdit === right.data.canEdit &&
     left.data.canPin === right.data.canPin &&
@@ -1205,6 +1209,13 @@ function ChatsContent() {
     () => homeProjectIconFallbacksByKey(projectScopes),
     [projectScopes],
   );
+  const headingProjectLookups = useMemo(
+    () =>
+      preferences.threadGroupProjectIcons
+        ? homeThreadGroupHeadingLookups(projectScopes, projectByKey, projectIconFallbacksByKey)
+        : null,
+    [preferences.threadGroupProjectIcons, projectScopes, projectByKey, projectIconFallbacksByKey],
+  );
   const rowSearchQuery = threadSearch.query;
   const providersByEnvironmentId = listEnvironments.providersByEnvironmentId;
   // One resolver per provider list, so rows keep equal contexts until the providers change.
@@ -1480,6 +1491,10 @@ function ChatsContent() {
           key: entry.key,
           data: {
             heading: entry.heading,
+            projects:
+              headingProjectLookups === null
+                ? null
+                : threadGroupHeadingProjects(entry.heading.projectRefs, headingProjectLookups),
             sharedWakeLabelText: entry.sharedWakeLabelText,
             ...threadGroupHeadingPermissions({
               heading: entry.heading,
@@ -1630,6 +1645,7 @@ function ChatsContent() {
     labelByEnvironmentId,
     machineByEnvironmentId,
     projectIconFallbacksByKey,
+    headingProjectLookups,
     operateScopes,
     listEnvironments,
     settlementEnvironmentIds,
