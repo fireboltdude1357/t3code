@@ -1,4 +1,4 @@
-import type { ClientSettings } from "@t3tools/contracts";
+import type { ClientSettings } from "@t3tools/contracts/settings";
 import { T, useGT } from "gt-react";
 
 import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
