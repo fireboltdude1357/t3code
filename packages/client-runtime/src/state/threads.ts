@@ -1,8 +1,8 @@
 import type {
   EnvironmentId as EnvironmentIdType,
-  ScopedThreadRef,
   ThreadId as ThreadIdType,
 } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Atom from "effect/reactivity/Atom";
