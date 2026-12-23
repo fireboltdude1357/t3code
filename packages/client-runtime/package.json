@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./access-matrix": "./src/accessMatrix.ts",
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
     "./mobile-thread-title": "./src/mobileThreadTitle.ts",
     "./list-format": "./src/listFormat.ts",
@@ -60,6 +61,7 @@
     "./provider-secret-forms": "./src/providerSecretForms.ts",
     "./provider-settings-form": "./src/providerSettingsForm.ts",
     "./provider-status": "./src/providerStatus.ts",
+    "./providers-matrix": "./src/providersMatrix.ts",
     "./secret-request": "./src/secretRequest.ts",
     "./feedback-request": "./src/feedbackRequest.ts",
     "./handoff-request": "./src/handoffRequest.ts",
@@ -84,6 +86,7 @@
     "./connect-device-notices": "./src/connectDeviceNotices.ts",
     "./host-pressure-dismissals": "./src/hostPressureDismissals.ts",
     "./host-storage": "./src/hostStorage.ts",
+    "./app-store": "./src/appStore.ts",
     "./github-star-prompt": "./src/githubStarPrompt.ts",
     "./environment": "./src/environment/index.ts",
     "./markdown-images": "./src/markdownImages.ts",
