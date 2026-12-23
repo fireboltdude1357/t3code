@@ -4966,6 +4966,24 @@ function claudeFileChangeText(output: ClaudeNativeToolOutput): string {
         );
 }
 
+const isClaudeCommandResult = Schema.is(
+  Schema.Struct({
+    stdout: Schema.String,
+    persistedOutputSize: Schema.optional(Schema.Int),
+    persistedOutputPath: Schema.optional(Schema.String),
+  }),
+);
+
+function claudeSavedOutput(output: ClaudeNativeToolOutput) {
+  if (output.type !== "structured_tool_use_result" || !isClaudeCommandResult(output.value)) {
+    return {};
+  }
+  const { stdout, persistedOutputSize: size, persistedOutputPath: path } = output.value;
+  if (size !== undefined && size <= Buffer.byteLength(stdout)) return {};
+  if (path?.trim()) return { savedOutputPath: path };
+  return size !== undefined ? { savedOutputPath: null } : {};
+}
+
 function claudeCommandOutputText(output: ClaudeNativeToolOutput): string {
   const value = claudeNativeToolOutputValue(output);
   if (typeof value === "object" && value !== null) {
@@ -9008,6 +9026,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   type: "command_execution",
                   input: commandInputFromClaudeTool(input.toolName, input.toolInput, input.status),
                   ...commandDescription(nativeToolInput),
+                  ...claudeSavedOutput(input.output),
                   ...(outputText.length === 0 ? {} : { output: outputText }),
                   ...(exitCode === undefined ? {} : { exitCode }),
                 }
@@ -16076,8 +16095,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               (yield* owedWakeTasksForNativeThread(nativeThreadId)).length > 0)
               ? existing.queryPolicyKey
               : openedQueryPolicyKey;
-          const promptSuggestions =
-            canSuggestPrompt(turnInput) && (yield* promptSuggestionsEnabled);
+          const promptSuggestionsSetting = yield* promptSuggestionsEnabled;
+          const promptSuggestions = canSuggestPrompt(turnInput) && promptSuggestionsSetting;
           let replaceIdleProcess = false;
           if (
             !turnInput.resume &&
@@ -16096,9 +16115,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 nativeThreadId,
                 (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [],
               ));
-            // The SDK fixes suggestions at launch. Resume with the new option only when no work would be lost.
+            // The SDK fixes suggestions at launch. Resume with the new option only when no work
+            // would be lost, and keep a warm query enabled across automated wakes while the setting is on.
             if (
               existing.options.promptSuggestions !== promptSuggestions &&
+              (promptSuggestions || !promptSuggestionsSetting) &&
               !keepsWork &&
               !heldTurnNotificationsByNativeThread.has(nativeThreadId) &&
               !sessionCronsByNativeThread.has(nativeThreadId) &&
