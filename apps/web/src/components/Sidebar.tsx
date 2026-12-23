@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { isPointerEvent } from "../lib/domRealm";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
@@ -279,6 +280,7 @@ import {
 } from "./sidebar/SidebarThreadGroup";
 import { resolveThreadGroupHeadingItems } from "./sidebar/threadGroupHeadingItems";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { useInSidebarPopout } from "./sidebar/sidebarPopout";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
@@ -1235,6 +1237,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     readonly reach: number;
   } | null>(null);
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
+  // The composer is in the main window, whose coordinates and document the popout does not share.
+  const threadContextDragAvailable = !useInSidebarPopout();
   const contextDragKeyRef = useRef<string | null>(null);
   const folderMoveRowRef = useRef<HTMLElement | null>(null);
   const dragScrollRef = useRef<{
@@ -2220,7 +2224,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
     // Search results cannot reorder, so their context preview starts inside the list.
-    const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
+    const contextDrag =
+      threadContextDragAvailable &&
+      (searchResultsListRef.current !== null || pointerOutsideThreadList(point));
     const scroll = dragScrollRef.current;
     const updateDragState = () =>
       setDragState((current) =>
@@ -2270,7 +2276,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       return true;
     }
-    if (!pointerOutsideThreadList(point)) return false;
+    if (!threadContextDragAvailable || !pointerOutsideThreadList(point)) return false;
     restoreDragScroll();
     dropThreadContext(point, contextDragThreads());
     return true;
@@ -2521,8 +2527,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             )
           : 0),
       occurredAt: new Date().toISOString(),
-      activationY:
-        event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
+      activationY: isPointerEvent(event.activatorEvent) ? event.activatorEvent.clientY : null,
     });
   };
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
