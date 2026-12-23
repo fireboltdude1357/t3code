@@ -2,9 +2,11 @@ import {
   draftProblem,
   draftProblemCopy,
   draftProblemSection,
+  EVERY_AGENT_NOTE,
   isBlankVariable,
   keepsSavedValue,
   newVariableDraft,
+  PROJECT_AGENTS_NOTE,
   takenServerNames,
   VARIABLE_REFERENCE_HINT,
   STARTUP_HINT,
@@ -26,7 +28,6 @@ import {
   toolFormTargets,
   toolNames,
 } from "@t3tools/client-runtime/tools-matrix";
-import { configOf } from "@t3tools/client-runtime/tools-settings";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
@@ -128,11 +129,8 @@ export function McpServerSheet(props: {
       return;
     }
     setChoice(startToolFormSave(choice, chosen));
-    const outcome = await saveServerDraftTo(chosen, mode, draft, toolCommands, (id, name) =>
-      configOf(
-        appAtomRegistry.get(serverEnvironment.settingsValueAtom(id))?.mcpServers ?? {},
-        name,
-      ),
+    const outcome = await saveServerDraftTo(chosen, mode, draft, toolCommands, (id) =>
+      appAtomRegistry.get(serverEnvironment.settingsValueAtom(id)),
     );
     const next = settleToolFormSave(choice, draft, targets.reached, outcome);
     if (outcome.failed.length === 0 && waiting.length === 0) {
@@ -181,6 +179,10 @@ export function McpServerSheet(props: {
             <VariablePage
               variable={variable}
               http={http}
+              fixed={fixed}
+              fixedNote={
+                fixed ? (fixedNote === null ? environmentProblem : m(fixedNote)) : undefined
+              }
               problem={
                 problem?.field === "variable" && problem.id === variable.id
                   ? m(draftProblemCopy(problem))
@@ -231,7 +233,11 @@ export function McpServerSheet(props: {
                 ? gt`Every agent gets it from T3 Code. The agent's own config stays as it is.`
                 : listed.length > 1
                   ? gt`Every agent on the environments you choose gets it.`
-                  : gt`Every agent in this environment gets it.`,
+                  : m(
+                      mode.kind === "edit" && mode.projectId
+                        ? PROJECT_AGENTS_NOTE
+                        : EVERY_AGENT_NOTE,
+                    ),
               ...(mode.kind === "copy" && transportHasStoredSecrets(mode.transport)
                 ? [
                     gt`Secrets stay on the environment that has them, so enter them again for this one.`,
@@ -458,22 +464,30 @@ export function McpServerSheet(props: {
 function VariablePage(props: {
   readonly variable: McpVariableDraft;
   readonly http: boolean;
+  /** The form's details can become fixed while this page is open. */
+  readonly fixed: boolean;
+  readonly fixedNote: string | undefined;
   readonly problem: string | undefined;
   readonly onChange: (patch: Partial<McpVariableDraft>) => void;
   readonly onRemove: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { variable, http } = props;
+  const { variable, http, fixed, fixedNote } = props;
   const saved = keepsSavedValue(variable);
   return (
     <SheetFormScrollView>
-      <ListSection separated problem={props.problem} footer={m(VARIABLE_REFERENCE_HINT)}>
+      <ListSection
+        separated
+        problem={props.problem}
+        footer={fixedNote ?? m(VARIABLE_REFERENCE_HINT)}
+      >
         <ListInputRow
           label={gt`Name`}
           accessibilityLabel={http ? gt`Header name` : gt`Variable name`}
           value={variable.name}
           keyboard="verbatim"
+          disabled={fixed}
           // oxlint-disable-next-line t3code/no-untranslated-copy -- example names, which stay English
           placeholder={http ? "Authorization" : "API_KEY"}
           onChangeText={(name) => props.onChange({ name })}
@@ -488,6 +502,7 @@ function VariablePage(props: {
           value={variable.value}
           keyboard="verbatim"
           secret={variable.sensitive}
+          disabled={fixed}
           stored={saved}
           onChangeText={(value) => props.onChange({ value })}
         />
@@ -495,7 +510,7 @@ function VariablePage(props: {
           label={gt`Secret`}
           value={variable.sensitive}
           // A saved secret becomes plain text only once its value is typed again.
-          disabled={saved}
+          disabled={saved || fixed}
           onValueChange={(sensitive) => props.onChange({ sensitive })}
         />
       </ListSection>
@@ -503,6 +518,7 @@ function VariablePage(props: {
         <ListActionRow
           icon="trash"
           tone="danger"
+          disabled={fixed}
           label={http ? gt`Remove header` : gt`Remove variable`}
           onPress={props.onRemove}
         />
