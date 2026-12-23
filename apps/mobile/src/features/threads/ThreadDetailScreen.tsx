@@ -262,6 +262,7 @@ import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import { ReadAloudBar } from "../read-aloud/ReadAloudBar";
+import { ThreadVoiceMiniBar } from "../thread-voice/ThreadVoiceMiniBar";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
 import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
@@ -362,6 +363,7 @@ export interface ThreadDetailScreenProps {
   readonly onResumeQueue: (() => Promise<void>) | null;
   readonly missingWorkspace?: ReturnType<typeof useMissingWorkspace>;
   readonly offersSideChat: boolean;
+  readonly onOpenVoiceMode?: () => void;
   readonly onSendMessage: (
     followUp?: ActiveTurnComposerAction,
     beforeDispatch?: (
@@ -2181,6 +2183,7 @@ function ThreadDetailBody(
                         />
                       </Animated.View>
                     ) : null}
+                    <ThreadVoiceMiniBar />
                     <ReadAloudBar
                       environmentId={props.environmentId}
                       threadId={props.selectedThread.id}
@@ -2330,6 +2333,9 @@ function ThreadDetailBody(
                             }
                           : {})}
                         offersSideChat={props.offersSideChat && canRunThreadCommand}
+                        {...(props.onOpenVoiceMode
+                          ? { onOpenVoiceMode: props.onOpenVoiceMode }
+                          : {})}
                         serverConfig={props.serverConfig}
                         queueCount={props.selectedThreadQueueCount}
                         activeThreadBusy={props.activeThreadBusy}
