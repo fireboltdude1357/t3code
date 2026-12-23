@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 import type * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -15,6 +16,7 @@ import {
   type SpawnHostEvent,
   type SpawnHostSpawnRequest,
 } from "./spawnHostProcess.ts";
+import * as SpawnWorker from "./SpawnWorker.ts";
 
 // A second host keeps launches moving while one is blocked inside native spawn.
 const MAX_HOSTS = 2;
@@ -318,3 +320,13 @@ export const layer = Layer.unwrap(
     return layerHost(invocation.command, selfInvocationArgs(invocation, [SPAWN_HOST_COMMAND]));
   }),
 );
+
+/**
+ * The server's spawner. ProcessLauncher wraps it, so on Linux SpawnHost spawns only when the
+ * launcher cannot start. Other platforms use SpawnWorker.
+ */
+export const layerServer = Layer.unwrap(
+  Effect.map(HostProcess.Platform, (platform) =>
+    platform === "linux" ? layer : SpawnWorker.layerServer,
+  ),
+).pipe(Layer.provide(NodeServices.layer));
