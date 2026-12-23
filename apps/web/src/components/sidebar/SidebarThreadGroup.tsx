@@ -1,5 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { ThreadGroupHeadingProjects } from "@t3tools/client-runtime/state/project-grouping";
 import {
   threadGroupPinnable,
   threadGroupPullRequestCount,
@@ -43,7 +44,7 @@ import {
 } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
-import { ProjectFavicon, type ProjectFaviconProject, ThreadGroupIcon } from "../ProjectFavicon";
+import { ProjectFavicon, ThreadGroupIcon } from "../ProjectFavicon";
 import { projectIconTintClassName } from "../../projectIconColors";
 import {
   animateSidebarLayoutChanges,
@@ -242,15 +243,6 @@ export function useSidebarOutlines(input: {
   };
 }
 
-export interface ThreadGroupHeadingProject {
-  readonly key: string;
-  readonly name: string;
-  readonly project: ProjectFaviconProject;
-  readonly fallbackProjects: ReadonlyArray<ProjectFaviconProject>;
-}
-
-const MAX_HEADING_PROJECT_ICONS = 3;
-
 /** Lays out a heading's content; the sidebar's button and the settings preview both use it. */
 export const THREAD_GROUP_HEADING_CLASS_NAME =
   "flex min-w-0 items-center gap-2 rounded-md ps-1.5 pe-2.5 text-left text-sm font-medium";
@@ -260,7 +252,7 @@ export function ThreadGroupHeadingContent(props: {
   group: { readonly name: string; readonly icon?: ThreadGroup["icon"] | undefined };
   collapsed: boolean;
   items: ThreadGroupHeadingVisibility;
-  projects: readonly ThreadGroupHeadingProject[];
+  projects: ThreadGroupHeadingProjects | null;
   wakeAt: string | null;
   /** The pull request count to show, or null for none. */
   pullRequests: string | null;
@@ -274,8 +266,7 @@ export function ThreadGroupHeadingContent(props: {
   const gt = useGT();
   const { group, items } = props;
   const [cutOffName, setCutOffName] = useState<string | null>(null);
-  const shownProjects = items.projectIcons ? props.projects : [];
-  const moreProjects = shownProjects.length - MAX_HEADING_PROJECT_ICONS;
+  const projects = items.projectIcons ? props.projects : null;
   return (
     <>
       <ChevronDownIcon
@@ -303,9 +294,9 @@ export function ThreadGroupHeadingContent(props: {
       >
         {group.name}
       </SharedTooltipTrigger>
-      {shownProjects.length > 0 ? (
+      {projects ? (
         <span className="flex shrink-0 items-center gap-0.5">
-          {shownProjects.slice(0, MAX_HEADING_PROJECT_ICONS).map((entry) => (
+          {projects.shown.map((entry) => (
             <ProjectFavicon
               key={entry.key}
               project={entry.project}
@@ -313,15 +304,13 @@ export function ThreadGroupHeadingContent(props: {
               className="size-4 shrink-0"
             />
           ))}
-          {moreProjects > 0 ? (
+          {projects.hiddenCount > 0 ? (
             <span
               aria-hidden
               className="text-xs font-normal text-secondary-label tabular-nums"
-            >{`+${moreProjects}`}</span>
+            >{`+${projects.hiddenCount}`}</span>
           ) : null}
-          <span className="sr-only">
-            {gt`Projects: ${{ names: shownProjects.map((entry) => entry.name).join(", ") }}`}
-          </span>
+          <span className="sr-only">{gt`Projects: ${{ names: projects.names }}`}</span>
         </span>
       ) : null}
       {props.wakeAt ? (
@@ -383,8 +372,8 @@ export function SidebarThreadGroup(props: {
   onNewThread: (projectRef: ScopedProjectRef) => void;
   tint: ProjectIconColor | undefined;
   items: ThreadGroupHeadingVisibility;
-  /** The members' distinct projects, in member order. Read only when project icons show. */
-  projects: readonly ThreadGroupHeadingProject[];
+  /** Null while project icons are off. */
+  projects: ThreadGroupHeadingProjects | null;
 }) {
   const gt = useGT();
   const { group, active, collapsed, members, id, section } = props.outline;

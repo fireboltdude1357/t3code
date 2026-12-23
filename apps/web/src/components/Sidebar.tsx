@@ -126,6 +126,7 @@ import {
   isSubfolderOfRepositoryGroup,
   pickableProjectGroups,
   selectProjectGroupingSettings,
+  threadGroupHeadingProjects,
 } from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectPickerEntries,
@@ -275,11 +276,9 @@ import {
   outlineGroupId,
   outlineSection,
   SidebarThreadGroup,
-  type ThreadGroupHeadingProject,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
 import { resolveThreadGroupHeadingItems } from "./sidebar/threadGroupHeadingItems";
-import type { ProjectFaviconProject } from "./ProjectFavicon";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { useInSidebarPopout } from "./sidebar/sidebarPopout";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
@@ -1013,38 +1012,6 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
     projectIconFallbacksByKey,
     logicalProjectKeyByKey,
   };
-}
-
-const NO_HEADING_PROJECTS: readonly ThreadGroupHeadingProject[] = [];
-const NO_FALLBACK_PROJECTS: readonly ProjectFaviconProject[] = [];
-
-/** Each member's project once, in member order. One repository on two machines counts once. */
-function threadGroupHeadingProjects(
-  members: ReadonlyArray<Pick<SidebarThreadSummary, "environmentId" | "projectId">>,
-  lookups: Pick<
-    ReturnType<typeof useSidebarLookups>,
-    | "projectByKey"
-    | "projectDisplayNameByKey"
-    | "projectIconFallbacksByKey"
-    | "logicalProjectKeyByKey"
-  >,
-) {
-  const seen = new Set<string>();
-  const projects: ThreadGroupHeadingProject[] = [];
-  for (const member of members) {
-    const key = `${member.environmentId}:${member.projectId}` as const;
-    const logicalKey = lookups.logicalProjectKeyByKey.get(key) ?? key;
-    const project = lookups.projectByKey.get(key);
-    if (seen.has(logicalKey) || project === undefined) continue;
-    seen.add(logicalKey);
-    projects.push({
-      key,
-      name: lookups.projectDisplayNameByKey.get(key) ?? project.title,
-      project,
-      fallbackProjects: lookups.projectIconFallbacksByKey.get(key) ?? NO_FALLBACK_PROJECTS,
-    });
-  }
-  return projects;
 }
 
 function canOperateThreads(
@@ -4307,7 +4274,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                     projectIconFallbacksByKey,
                                     logicalProjectKeyByKey,
                                   })
-                                : NO_HEADING_PROJECTS
+                                : null
                             }
                             canEdit={canOperateThreads(outline.members)}
                             canSettle={canOperateThreads(outline.members, true)}

@@ -67,6 +67,7 @@ import {
   previewThreads,
   seededPreviewRandom,
 } from "@t3tools/client-runtime/thread-row-preview-threads";
+import { threadGroupHeadingProjects } from "@t3tools/client-runtime/state/project-grouping";
 
 import { cn } from "~/lib/utils";
 import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
@@ -942,22 +943,24 @@ function GroupHeadingChoice() {
   const [width] = useState(readSidebarWidth);
   const [now] = useState(() => Date.now());
   if (environmentId === null) return null;
-  const projects = [
-    ...new Map(
-      previewThreads({
-        environmentId,
-        providerInstanceId: ProviderInstanceId.make("codex"),
-        resolve: m,
-        now,
-        random: null,
-      }).map(({ project }) => [project.id, project]),
-    ).values(),
-  ].map((project) => ({
-    key: project.id,
-    name: project.title,
-    project,
-    fallbackProjects: [],
-  }));
+  const samples = previewThreads({
+    environmentId,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    resolve: m,
+    now,
+    random: null,
+  });
+  const projects = threadGroupHeadingProjects(
+    samples.map(({ thread }) => thread),
+    {
+      projectByKey: new Map(
+        samples.map(({ project }) => [`${project.environmentId}:${project.id}`, project]),
+      ),
+      logicalProjectKeyByKey: new Map(),
+      projectDisplayNameByKey: new Map(),
+      projectIconFallbacksByKey: new Map(),
+    },
+  );
   return (
     <section className="flex flex-col gap-2">
       <span className="text-xs text-muted-foreground">

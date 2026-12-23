@@ -56,6 +56,7 @@ import {
   buildBoringProjectFolderScopes,
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
+  homeThreadGroupHeadingLookups,
   resolveHomeProjectFilterScope,
   resolveProjectFolderNewThreadProject,
   sortHomeProjectScopes,
@@ -65,6 +66,8 @@ import {
 import {
   pickableProjectGroups,
   sameProjects,
+  threadGroupHeadingProjects,
+  threadGroupHeadingProjectsEqual,
 } from "@t3tools/client-runtime/state/project-grouping";
 import { createThreadRowProviderInstanceResolver } from "@t3tools/client-runtime/state/thread-provider-instance";
 import {
@@ -260,6 +263,9 @@ type Rows = {
   empty: { readonly title: string; readonly detail: string };
 };
 
+// An iOS bottom toolbar also takes touches about 20 points above itself, which covered the shelf header there.
+const LIST_END_GAP = Platform.OS === "ios" ? 38 : 16;
+
 const SHELF_PREFERENCE = {
   working: "threadListWorkingShelfExpanded",
   snoozed: "threadListSnoozedShelfExpanded",
@@ -396,6 +402,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
   chips: (left, right) => left.key === right.key,
   group: (left, right) =>
     threadGroupHeadingsEqual(left.data.heading, right.data.heading) &&
+    threadGroupHeadingProjectsEqual(left.data.projects, right.data.projects) &&
     left.data.sharedWakeLabelText === right.data.sharedWakeLabelText &&
     left.data.canEdit === right.data.canEdit &&
     left.data.canPin === right.data.canPin &&
@@ -1205,6 +1212,13 @@ function ChatsContent() {
     () => homeProjectIconFallbacksByKey(projectScopes),
     [projectScopes],
   );
+  const headingProjectLookups = useMemo(
+    () =>
+      preferences.threadGroupProjectIcons
+        ? homeThreadGroupHeadingLookups(projectScopes, projectByKey, projectIconFallbacksByKey)
+        : null,
+    [preferences.threadGroupProjectIcons, projectScopes, projectByKey, projectIconFallbacksByKey],
+  );
   const rowSearchQuery = threadSearch.query;
   const providersByEnvironmentId = listEnvironments.providersByEnvironmentId;
   // One resolver per provider list, so rows keep equal contexts until the providers change.
@@ -1391,7 +1405,7 @@ function ChatsContent() {
     ...(Platform.OS === "ios" && mightFitShelves ? ["top" as const] : []),
   ).top;
   const bottomInset = useBottomInset();
-  const listBottomPadding = useListBottomPadding(16, noticeClearance);
+  const listBottomPadding = useListBottomPadding(LIST_END_GAP, noticeClearance);
   const listHeight =
     height -
     listBottomPadding -
@@ -1480,6 +1494,10 @@ function ChatsContent() {
           key: entry.key,
           data: {
             heading: entry.heading,
+            projects:
+              headingProjectLookups === null
+                ? null
+                : threadGroupHeadingProjects(entry.heading.projectRefs, headingProjectLookups),
             sharedWakeLabelText: entry.sharedWakeLabelText,
             ...threadGroupHeadingPermissions({
               heading: entry.heading,
@@ -1630,6 +1648,7 @@ function ChatsContent() {
     labelByEnvironmentId,
     machineByEnvironmentId,
     projectIconFallbacksByKey,
+    headingProjectLookups,
     operateScopes,
     listEnvironments,
     settlementEnvironmentIds,
