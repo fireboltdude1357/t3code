@@ -2,6 +2,7 @@ export {
   buildHomeProjectScopes,
   findHomeProjectScope,
   homeProjectIconFallbacksByKey,
+  homeThreadGroupHeadingLookups,
   resolveHomeProjectFilterScope,
   sortHomeProjectScopes,
   type HomeProjectScope,
