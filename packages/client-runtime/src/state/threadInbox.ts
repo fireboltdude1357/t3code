@@ -1,12 +1,7 @@
 // oxlint-disable effecttsgo/global-timers -- Shelf placement timers run in web and native clients, outside an Effect runtime.
-import {
-  threadBotName,
-  threadOwnerBotName,
-  type BotName,
-  type EnvironmentId,
-} from "@t3tools/contracts";
-
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { threadBotName, threadOwnerBotName, type BotName } from "@t3tools/contracts/botThreads";
+import * as Atom from "effect/reactivity/Atom";
 
 import { threadRuntimeIsActive, type EnvironmentThreadShell } from "./models.ts";
 import type { OlderSettled } from "./olderSettledThreads.ts";
