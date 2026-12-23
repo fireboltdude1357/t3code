@@ -378,6 +378,8 @@ export function CommandPalette(props: {
           "row height",
           "group headings",
           "project icons",
+          gt`Group headings`,
+          gt`Project icons`,
         ],
         run: () => openSettings(navigation, "SettingsThreadRows"),
       },

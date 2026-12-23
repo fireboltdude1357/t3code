@@ -444,6 +444,8 @@ function OpenCommandPaletteContent() {
           "row height",
           "group headings",
           "project icons",
+          m(msg("Group headings")),
+          m(msg("Project icons")),
         ],
         run: () => openAppLink({ kind: "settings", screen: { name: "ThreadRows" } }),
       },

@@ -394,7 +394,11 @@ export function ThreadGroupHeader(props: {
         <MenuOverlay
           items={overflowMenuItems}
           onSelect={handleMenuAction}
-          accessibilityTitle={m(msg`Group actions for ${{ name: heading.group.name }}`)}
+          // Nitro Text and View carry no accessibility label, so this button names the projects.
+          accessibilityTitle={[
+            m(msg`Group actions for ${{ name: heading.group.name }}`),
+            ...(projects === null ? [] : [m(msg`Projects: ${{ names: projects.names }}`)]),
+          ].join(", ")}
         />
       </View>
     </View>
