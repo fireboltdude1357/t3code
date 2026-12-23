@@ -192,7 +192,12 @@ it.each(["app"])(
       );
       NodeFS.writeFileSync(
         NodePath.join(producer, `${archive}.asar/apps/server/dist/server-fixture.mjs`),
-        "export const answer = 43;",
+        "export { shared } from './server-shared.mjs'; export const answer = 43;",
+      );
+      // A shared chunk the bundler also named `server`.
+      NodeFS.writeFileSync(
+        NodePath.join(producer, `${archive}.asar/apps/server/dist/server-shared.mjs`),
+        "export const shared = 44;",
       );
       run(
         `import {generatePreparedServerCache} from ${JSON.stringify(helper)}; await generatePreparedServerCache(${JSON.stringify(producer)});`,
