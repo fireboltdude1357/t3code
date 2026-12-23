@@ -993,9 +993,16 @@ const make = Effect.gen(function* () {
       const provider = (yield* providers.getProviders).find((p) => p.instanceId === instanceId);
       if (!provider?.auth.endpoint || provider.usageLimits?.windows.length) return;
       const now = yield* Clock.currentTimeMillis;
-      for (const [id, hold] of account.modelResets) {
-        if (hold.at >= startedAt || !holdLimitsModel(id, hold, model)) continue;
-        account.modelResets.delete(id);
+      // The limited run may have named this model by an alias.
+      const { slug = model, aliases = [] } =
+        provider.models.find((entry) => entry.slug === model || entry.aliases?.includes(model)) ??
+        {};
+      const names = [slug, ...aliases];
+      const holds = [...account.modelResets].filter(([id, hold]) =>
+        names.some((name) => holdLimitsModel(id, hold, name)),
+      );
+      if (holds.length && holds.every(([, hold]) => hold.at < startedAt)) {
+        for (const [id] of holds) account.modelResets.delete(id);
         limit(account, now);
       }
       if (account.quota && account.quota.at < startedAt) {
