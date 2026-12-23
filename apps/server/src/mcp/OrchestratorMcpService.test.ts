@@ -41,6 +41,7 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
+  threadBotName,
 } from "@t3tools/contracts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
@@ -1648,6 +1649,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
+        lineage: { rootThreadId: parentThreadId, parentThreadId: null, relationshipToParent: null },
       },
       runs: [
         makeRun({
@@ -2583,6 +2585,86 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           ),
         );
       }),
+  );
+
+  it.effect("marks threads a bot's thread creates as that bot's, stable across retries", () =>
+    Effect.gen(function* () {
+      for (const [callerId, expectedBot] of [
+        [ThreadId.make("bot:warden:parent"), "warden"],
+        [parentThreadId, null],
+      ] as const) {
+        const parent = parentProjection([]);
+        const createdIds: Array<ThreadId> = [];
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const callerScope: McpInvocationScope = {
+            ...scope,
+            thread: {
+              threadId: callerId,
+              providerSessionId: "provider-session:mcp-providers",
+              providerInstanceId: codexInstanceId,
+            },
+          };
+          const create = service.createThreads(callerScope, {
+            threads: [{}],
+            clientRequestId: "create-threads-bot",
+          });
+          const first = yield* create;
+          const retry = yield* create;
+          const [createdId] = createdIds;
+          assert.equal(threadBotName(createdId!), expectedBot, callerId);
+          assert.equal(first.threads[0]?.threadId, createdId);
+          assert.equal(retry.threads[0]?.threadId, createdId);
+        }).pipe(
+          Effect.provide(
+            layerOrchestratorMcp({
+              providers: [
+                providerSnapshot({
+                  instanceId: codexInstanceId,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-5.4",
+                }),
+              ],
+              adapterInstanceIds: [codexInstanceId],
+              wrapThreads: (real) =>
+                ThreadManagementService.ThreadManagementService.of({
+                  ...real,
+                  assertProviderInstanceEnabled: () => Effect.void,
+                  hasReceipt: () => Effect.succeed(false),
+                  getThreadRecords: (threadId) =>
+                    Effect.succeed(
+                      threadId === callerId
+                        ? {
+                            ...parent,
+                            thread: {
+                              ...parent.thread,
+                              id: callerId,
+                              lineage: {
+                                rootThreadId: callerId,
+                                parentThreadId: null,
+                                relationshipToParent: null,
+                              },
+                            },
+                          }
+                        : {
+                            ...childProjection,
+                            thread: {
+                              ...childProjection.thread,
+                              modelSelection: parent.thread.modelSelection,
+                            },
+                          },
+                    ),
+                  dispatch: (command) =>
+                    Effect.sync(() => {
+                      if (command.type === "thread.create") createdIds.push(command.threadId);
+                      return emptyDispatchResult;
+                    }),
+                }),
+            }),
+          ),
+        );
+      }
+    }),
   );
 
   it.effect("re-probes a signed-out provider before reporting it unable to run a child task", () =>

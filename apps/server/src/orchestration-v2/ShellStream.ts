@@ -9,10 +9,10 @@ import type {
   OrchestrationV2ThreadShellSnapshot,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2StoredEvent,
-  ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 import {
+  countOlderSettledByProject,
   isListedThreadLineage,
   isLiveSubagentShell,
   isMovedThreadId,
@@ -268,14 +268,14 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
     }
   }
   const olderSettledBeforeMs = newestSettledCutMs(rows);
-  const counts = new Map<ProjectId, number>();
+  const older: Array<ShellTrimRow> = [];
   const nestedSubagentAncestorIds = new Set<string>();
   for (const row of rows) {
     if (
       olderSettledBeforeMs !== undefined &&
       isOlderSettledThreadShell(row, olderSettledBeforeMs)
     ) {
-      counts.set(row.projectId, (counts.get(row.projectId) ?? 0) + 1);
+      older.push(row);
     }
     if (row.lineage.relationshipToParent === "subagent" && subagentParentIds.has(row.id)) {
       if (row.lineage.parentThreadId) nestedSubagentAncestorIds.add(row.lineage.parentThreadId);
@@ -287,7 +287,7 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
     remoteTaskParentIds,
     nestedSubagentAncestorIds,
     olderSettledBeforeMs,
-    olderSettledCounts: Array.from(counts, ([projectId, count]) => ({ projectId, count })),
+    olderSettledCounts: countOlderSettledByProject(older),
   };
 }
 
