@@ -253,9 +253,13 @@ it.effect.each([
                   ),
               ),
             );
-        const turnRunning = watch(
-          (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-        );
+        const turnRunning = (threadId: ThreadId) =>
+          watch(
+            (event) =>
+              event.type === "provider-turn.updated" &&
+              event.threadId === threadId &&
+              event.payload.status === "running",
+          );
         const startThread = Effect.fnUntraced(function* (name: string) {
           const threadId = ThreadId.make(`thread:${name}`);
           yield* orchestrator.dispatch({
@@ -272,7 +276,7 @@ it.effect.each([
             createdBy: "user",
             creationSource: "web",
           });
-          const running = yield* turnRunning;
+          const running = yield* turnRunning(threadId);
           yield* orchestrator.dispatch({
             type: "message.dispatch",
             commandId: CommandId.make(`start:${name}`),
@@ -361,8 +365,8 @@ it.effect.each([
           return subagents.find((task) => task.prompt === name)!.childThreadId!;
         });
 
-        const limitedRunning = yield* turnRunning;
         const limited = yield* delegate("limited");
+        const limitedRunning = yield* turnRunning(limited);
         yield* worker.drain();
         yield* Fiber.join(limitedRunning);
         const resetAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 105 }));
@@ -390,6 +394,7 @@ it.effect.each([
         // The limit is reported again while "older" runs, so that turn's reply does not disprove it.
         yield* endTurn(refused, { resetAt, outputTokens: 0 });
         yield* endTurn(older);
+        yield* TestClock.adjust("1 minute");
         yield* endTurn(yield* startThread("local command"), { outputTokens: 0 });
         yield* TestClock.adjust("1 minute");
         assert.isFalse(yield* Deferred.isDone(admitted));
