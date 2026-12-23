@@ -12023,5 +12023,13 @@
   "a51bc05af73b61af": ["이 계정이 로그인된 ", ["provider"], " 구성 폴더를 입력하세요."],
   "64de83dfff7365ff": "사용자 지정 바이너리 경로를 포함한 저장된 설정이 제거됩니다. 또한 꺼집니다.",
   "9b48dee535176302": ["선택한 프로젝트의 체크아웃이 ", ["environment"], "에 없습니다."],
-  "80fc2800a419891f": "이 프로젝트의 일부 체크아웃에서는 켜져 있고 다른 곳에서는 꺼져 있습니다."
+  "80fc2800a419891f": "이 프로젝트의 일부 체크아웃에서는 켜져 있고 다른 곳에서는 꺼져 있습니다.",
+  "74f17ae01b3c5212": "Unavailable machine",
+  "6e6ebe7b5468423d": "Where new projects and threads without a project start.",
+  "d63f4204b8084327": [["machine"], " isn't connected."],
+  "d76c0f530d2e26e0": [["machine"], " isn't connected, so new work starts on this device for now."],
+  "0d8b563b387f3e85": "Reset default machine to default",
+  "c53a265b6fc88071": "Default machine",
+  "038e4f6b5fc0bfb4": "Unavailable machine",
+  "dcd2d2eadff1586f": "environment server remote new project thread without project scratch"
 }
