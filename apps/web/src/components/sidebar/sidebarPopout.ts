@@ -1,4 +1,4 @@
-import { SIDEBAR_POPOUT_FRAME_NAME } from "@t3tools/contracts";
+import { SIDEBAR_POPOUT_FRAME_NAME } from "@t3tools/contracts/ipc";
 import { useLocation } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { getMessages, msg } from "gt-react";

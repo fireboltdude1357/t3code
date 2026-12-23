@@ -1,4 +1,4 @@
-import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts";
+import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts/ipc";
 
 import { focusedSidebarPopoutWindow } from "./components/sidebar/sidebarPopoutState";
 import { useThreadPopoutStore } from "./threadPopoutStore";
