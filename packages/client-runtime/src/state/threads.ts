@@ -1,11 +1,12 @@
 import type {
   EnvironmentId as EnvironmentIdType,
-  ScopedThreadRef,
   ThreadId as ThreadIdType,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { parseThreadKey, threadKey } from "./entities.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
