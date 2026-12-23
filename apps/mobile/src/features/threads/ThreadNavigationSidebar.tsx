@@ -88,7 +88,11 @@ import { useThreadListActions } from "../home/useThreadListActions";
 import { useFabScroll } from "../home/FabScrollContext";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColumn";
-import { useThreadRowLayout, useThreadSwipes } from "./thread-row-layout";
+import {
+  useThreadGroupHeadingLookups,
+  useThreadRowLayout,
+  useThreadSwipes,
+} from "./thread-row-layout";
 import {
   renderThreadListProjectFolderRow,
   ThreadListGroupHeader,
@@ -302,6 +306,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     }
     return map;
   }, [projects]);
+  const headingProjectLookups = useThreadGroupHeadingLookups(
+    projectScopes,
+    projectByKey,
+    projectIconFallbacksByKey,
+  );
 
   const [noticeClearance, setNoticeClearance] = useState(0);
   const [settledVisibleCount, setSettledVisibleCount] = useState(THREAD_LIST_SETTLED_INITIAL_COUNT);
@@ -522,6 +531,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     folderScopeByKey,
     projectByKey,
     projectIconFallbacksByKey,
+    headingProjectLookups,
     projectTitleByProjectKey,
     environmentLabelsById,
     providersByEnvironmentId,
@@ -688,6 +698,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         return (
           <ThreadListGroupHeader
             heading={item.heading}
+            projectLookups={headingProjectLookups}
             sharedWakeLabelText={item.sharedWakeLabelText}
             {...threadGroupHeadingPermissions({
               heading: item.heading,

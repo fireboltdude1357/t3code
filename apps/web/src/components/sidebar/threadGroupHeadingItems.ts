@@ -4,7 +4,7 @@ import { msg } from "gt-react";
 // Ids are stored in client settings, so never rename one.
 export const THREAD_GROUP_HEADING_ITEMS = [
   { id: "groupIcon", label: msg("Group icon"), defaultVisible: true },
-  { id: "projectIcons", label: msg("Project icons"), defaultVisible: false },
+  { id: "projectIcons", label: msg("Project icons"), defaultVisible: true },
   { id: "pullRequests", label: msg("Pull requests"), defaultVisible: true },
   { id: "count", label: msg("Thread count"), defaultVisible: true },
 ] as const;

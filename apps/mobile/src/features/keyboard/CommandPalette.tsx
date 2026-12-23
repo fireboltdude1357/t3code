@@ -376,6 +376,8 @@ export function CommandPalette(props: {
           "worktree",
           "environment",
           "row height",
+          "group headings",
+          "project icons",
         ],
         run: () => openSettings(navigation, "SettingsThreadRows"),
       },

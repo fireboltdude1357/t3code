@@ -442,6 +442,8 @@ function OpenCommandPaletteContent() {
           "worktree",
           "environment",
           "row height",
+          "group headings",
+          "project icons",
         ],
         run: () => openAppLink({ kind: "settings", screen: { name: "ThreadRows" } }),
       },
