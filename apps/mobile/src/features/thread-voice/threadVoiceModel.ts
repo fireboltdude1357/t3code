@@ -3,13 +3,9 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import type { VoiceInputPhase } from "@t3tools/client-runtime/voice-input";
-import type {
-  EnvironmentId,
-  MessageId,
-  OrchestrationV2ConversationMessage,
-  ReadAloudSettings,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
+import type { ReadAloudSettings } from "@t3tools/contracts/readAloud";
 
 export type ThreadVoiceParent = {
   readonly environmentId: EnvironmentId;

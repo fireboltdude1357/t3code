@@ -1,9 +1,9 @@
 import { expect, it, vi } from "vite-plus/test";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_READ_ALOUD_SETTINGS,
-  EnvironmentId,
   type SpeechSynthesisCatalog,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/readAloud";
 import { readAloudTapAtShown } from "@t3tools/shared/read-aloud";
 import { PrimaryConnectionTarget, type PreparedConnection } from "./connection/model.ts";
 import {
