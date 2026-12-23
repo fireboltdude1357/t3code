@@ -1,4 +1,5 @@
-import { DEFAULT_READ_ALOUD_SETTINGS, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_READ_ALOUD_SETTINGS } from "@t3tools/contracts/readAloud";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

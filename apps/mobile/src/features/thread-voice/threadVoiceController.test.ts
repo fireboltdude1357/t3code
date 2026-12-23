@@ -1,12 +1,7 @@
 import type { ReadAloudState } from "@t3tools/client-runtime/read-aloud";
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
-import {
-  DEFAULT_READ_ALOUD_SETTINGS,
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-  type ReadAloudSettings,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_READ_ALOUD_SETTINGS, type ReadAloudSettings } from "@t3tools/contracts/readAloud";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { VoiceInputTarget } from "../voice-input/voiceInputSession";
