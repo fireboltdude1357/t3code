@@ -159,13 +159,15 @@ export async function generatePreparedServerCache(resourcesInput: string): Promi
   if (clis.length > 1) throw new Error("Ambiguous bundled CLI entry");
   const cli = clis[0];
   if (!cli) throw new Error("Missing bundled server CLI");
+  // A shared chunk can also take the name `server` (contracts' `server` module does), so warm
+  // every one. The CLI loads the server dynamically; importing its declarative layers does not
+  // launch them.
   const servers = files.filter((file) => /^server-.*\.mjs$/.test(file));
-  if (servers.length > 1) throw new Error("Ambiguous bundled server entry");
-  const server = servers[0];
-  if (!server) throw new Error("Missing bundled server entry");
+  if (servers.length === 0) throw new Error("Missing bundled server entry");
   await import(NodeURL.pathToFileURL(NodePath.join(dist, cli)).href);
-  // The CLI loads the server dynamically; importing its declarative layers does not launch them.
-  await import(NodeURL.pathToFileURL(NodePath.join(dist, server)).href);
+  for (const server of servers) {
+    await import(NodeURL.pathToFileURL(NodePath.join(dist, server)).href);
+  }
   NodeModule.flushCompileCache();
   const active = NodeModule.getCompileCacheDir()!;
   const entries = files
@@ -176,7 +178,9 @@ export async function generatePreparedServerCache(resourcesInput: string): Promi
       NodeFS.copyFileSync(NodePath.join(active, key), NodePath.join(prepared, key));
       return [{ module: `${archive}/apps/server/dist/${file}`, file: key }];
     });
-  if (![cli, server].every((file) => entries.some((entry) => entry.module.endsWith(`/${file}`))))
+  if (
+    ![cli, ...servers].every((file) => entries.some((entry) => entry.module.endsWith(`/${file}`)))
+  )
     throw new Error("Packaged engine cache key format is unsupported");
   NodeFS.writeFileSync(
     NodePath.join(prepared, "manifest.json"),
