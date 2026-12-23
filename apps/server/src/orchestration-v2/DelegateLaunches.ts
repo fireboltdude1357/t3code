@@ -312,19 +312,16 @@ function limit(account: Account, now: number, until = now) {
   });
 }
 
-function modelBlocked({ modelResets }: Account, model: string | undefined) {
+function holdLimitsModel(id: string, { model: window }: QuotaHold, model: string) {
   return (
-    model &&
-    modelResets.size &&
-    (modelResets.has(model) ||
-      modelResets
-        .values()
-        .some(
-          ({ model: window }) =>
-            typeof window === "object" &&
-            (window.modelIds?.includes(model) ?? windowLimitsModel(window, model)),
-        ))
+    id === model ||
+    (typeof window === "object" &&
+      (window.modelIds?.includes(model) ?? windowLimitsModel(window, model)))
   );
+}
+
+function modelBlocked({ modelResets }: Account, model: string | undefined) {
+  return model && modelResets.entries().some(([id, hold]) => holdLimitsModel(id, hold, model));
 }
 
 function nextJob(account: Account, waiting: ReadonlySet<string>) {
@@ -387,7 +384,7 @@ export class DelegateLaunches extends Context.Service<
       },
     ) => Effect.Effect<void>;
     readonly finish: (attemptId: RunAttemptId, succeeded: boolean) => Effect.Effect<void>;
-    /** Lift limits reported before `startedAt`, once a turn started since then has completed. */
+    /** A turn that started at `startedAt` got its reply, so limits reported before it are over. */
     readonly served: (
       instanceId: ProviderInstanceId,
       model: string,
@@ -937,8 +934,10 @@ const make = Effect.gen(function* () {
         const { model, resetAt, windowId } = modelCooldown;
         const end = Date.parse(resetAt);
         const id = windowId ?? model;
-        if (end > Math.max(now, account.modelResets.get(id)?.reset ?? 0))
+        const held = account.modelResets.get(id);
+        if (end > Math.max(now, held?.reset ?? 0))
           account.modelResets.set(id, { model: windowId ? { id } : model, reset: end, at, auth });
+        else if (held && end > now && at > held.at) account.modelResets.set(id, { ...held, at });
       }
       if (current) reconcileModels(account, current, now, at);
       if (!checkQuota) return yield* signal;
@@ -946,6 +945,8 @@ const make = Effect.gen(function* () {
       if (quota) {
         const previous = account.quota;
         if (!previous || quota.reset > previous.reset) account.quota = quota;
+        else if (quota.reset && quota.at > previous.at)
+          account.quota = { ...previous, at: quota.at };
         else if (!previous.reset && !quota.reset) {
           account.quota = {
             ...(previous.at > quota.at ? previous : quota),
@@ -975,16 +976,21 @@ const make = Effect.gen(function* () {
         return;
       }
     }),
-    // A custom endpoint reports no usage, so its reply is the only sign that a limit cleared early.
+    // An endpoint that cannot report usage never confirms a refill, so a reply is the only sign
+    // that its limit cleared early.
     served: Effect.fn("DelegateLaunches.served")(function* (instanceId, model, startedAt) {
-      if (!accounts.size) return;
+      if (!accounts.size || !providers) return;
       const { key } = yield* accountKey(instanceId);
       const account = accounts.get(launchKey(key, model));
       if (!account) return;
+      const usage = (yield* providers.getProviders).find(
+        (provider) => provider.instanceId === instanceId,
+      )?.usageLimits;
+      if (usage?.unavailable?.reason !== "unsupported" || usage.windows.length) return;
       const now = yield* Clock.currentTimeMillis;
-      const cooldown = account.modelResets.get(model);
-      if (cooldown && cooldown.at < startedAt) {
-        account.modelResets.delete(model);
+      for (const [id, hold] of account.modelResets) {
+        if (hold.at >= startedAt || !holdLimitsModel(id, hold, model)) continue;
+        account.modelResets.delete(id);
         limit(account, now);
       }
       if (account.quota && account.quota.at < startedAt) {

@@ -12,6 +12,7 @@ import {
   type OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -28,6 +29,7 @@ import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
@@ -171,169 +173,214 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
   }),
 );
 
-it.effect("a completed turn starts a delegated child that a stale account limit held back", () =>
-  Effect.gen(function* () {
-    const driver = ProviderDriverKind.make("claudeAgent");
-    const instanceId = ProviderInstanceId.make("claudeAgent");
-    const modelSelection = { instanceId, model: "claude-test" };
-    const cwd = yield* checkpointWorkspace("stale-account-limit");
-    const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
-    const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
-      instanceId,
-      driver,
-      model: modelSelection.model,
-      cwd,
-      capabilities: ClaudeProviderCapabilities,
-      turns,
-    });
-    const layerTest = McpToolkitSupport.makeMcpTestBaseLayer({
-      prefix: "t3-stale-account-limit-",
-      name: "stale-account-limit",
-      adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
-      settings: {},
-      environmentDescriptor: descriptorOf(
-        EnvironmentId.make("environment:stale-account-limit"),
-        "Stale Account Limit",
-      ),
-    });
-
-    yield* Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-        eventSink
-          .latestSequence()
-          .pipe(
-            Effect.flatMap((afterSequence) =>
-              orchestrator
-                .streamDomainEventsFrom(afterSequence)
-                .pipe(Stream.filter(predicate), Stream.take(1), Stream.runDrain, Effect.forkScoped),
-            ),
-          );
-      const turnRunning = watch(
-        (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-      );
-      const startThread = Effect.fnUntraced(function* (name: string) {
-        const threadId = ThreadId.make(`thread:${name}`);
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make(`create:${name}`),
-          threadId,
-          projectId: ProjectId.make("project:stale-account-limit"),
-          title: name,
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: cwd,
-          createdBy: "user",
-          creationSource: "web",
-        });
-        const running = yield* turnRunning;
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`start:${name}`),
-          threadId,
-          messageId: MessageId.make(`message:${name}`),
-          text: name,
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
-          createdBy: "user",
-          creationSource: "web",
-        });
-        yield* worker.drain();
-        yield* Fiber.join(running);
-        return threadId;
+it.effect.each([
+  { scope: "account", windowId: null },
+  { scope: "weekly Opus", windowId: "seven_day_opus" },
+] as const)(
+  "a reply starts a delegated child that a stale $scope limit held back",
+  ({ windowId }) =>
+    Effect.gen(function* () {
+      const driver = ProviderDriverKind.make("claudeAgent");
+      const instanceId = ProviderInstanceId.make("claudeAgent");
+      const modelSelection = { instanceId, model: "claude-opus-5-6" };
+      const cwd = yield* checkpointWorkspace("stale-account-limit");
+      const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+      const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
+        instanceId,
+        driver,
+        model: modelSelection.model,
+        cwd,
+        capabilities: ClaudeProviderCapabilities,
+        turns,
       });
-      const endTurn = Effect.fnUntraced(function* (
-        threadId: ThreadId,
-        failure?: Extract<
-          ProviderAdapter.ProviderAdapterEvent,
-          { type: "turn.terminal"; status: "failed" }
-        >["failure"],
-      ) {
-        const { turn, events } = turns.find((entry) => entry.turn.threadId === threadId)!;
-        const providerTurn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
-        const ended = yield* watch(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === turn.runId &&
-            event.payload.completedAt !== null,
+      const layerTest = McpToolkitSupport.makeMcpTestBaseLayer({
+        prefix: "t3-stale-account-limit-",
+        name: "stale-account-limit",
+        adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
+        settings: {},
+        environmentDescriptor: descriptorOf(
+          EnvironmentId.make("environment:stale-account-limit"),
+          "Stale Account Limit",
+        ),
+      });
+
+      const checkedAt = DateTime.formatIso(yield* DateTime.now);
+      const layerProviders = Layer.effect(
+        ProviderRegistry.ProviderRegistry,
+        Effect.map(ProviderRegistry.ProviderRegistry, (base) =>
+          ProviderRegistry.ProviderRegistry.of({
+            ...base,
+            getProviders: Effect.succeed([
+              {
+                instanceId,
+                driver,
+                enabled: true,
+                installed: true,
+                version: null,
+                status: "ready",
+                auth: { status: "authenticated", type: "customEndpoint" },
+                checkedAt,
+                models: [],
+                slashCommands: [],
+                skills: [],
+                usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" }),
+              },
+            ]),
+          }),
+        ),
+      ).pipe(Layer.provide(ProviderRegistry.layerEmpty));
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+          eventSink
+            .latestSequence()
+            .pipe(
+              Effect.flatMap((afterSequence) =>
+                orchestrator
+                  .streamDomainEventsFrom(afterSequence)
+                  .pipe(
+                    Stream.filter(predicate),
+                    Stream.take(1),
+                    Stream.runDrain,
+                    Effect.forkScoped,
+                  ),
+              ),
+            );
+        const turnRunning = watch(
+          (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
         );
-        yield* Queue.offer(events, {
-          type: "turn.terminal",
-          driver,
-          providerThreadId: providerTurn.providerThreadId,
-          providerTurnId: providerTurn.id,
-          runOrdinal: turn.runOrdinal,
-          threadDisposition: "reusable",
-          ...(failure
-            ? { status: "failed", failure, failureItemOrdinal: 1 }
-            : { status: "completed", failure: null }),
+        const startThread = Effect.fnUntraced(function* (name: string) {
+          const threadId = ThreadId.make(`thread:${name}`);
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`create:${name}`),
+            threadId,
+            projectId: ProjectId.make("project:stale-account-limit"),
+            title: name,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const running = yield* turnRunning;
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`start:${name}`),
+            threadId,
+            messageId: MessageId.make(`message:${name}`),
+            text: name,
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* worker.drain();
+          yield* Fiber.join(running);
+          return threadId;
         });
-        yield* Fiber.join(ended);
-      });
-
-      const parentThreadId = yield* startThread("parent");
-      const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
-      const delegate = Effect.fnUntraced(function* (name: string) {
-        yield* orchestrator.dispatch({
-          type: "delegated_task.request",
-          commandId: CommandId.make(`delegate:${name}`),
-          parentThreadId,
-          parentRunId: parentRun.id,
-          parentNodeId: parentRun.rootNodeId!,
-          task: name,
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          completionWake: "always",
-          createdBy: "agent",
-          creationSource: "mcp",
+        const endTurn = Effect.fnUntraced(function* (threadId: ThreadId, resetAt?: string) {
+          const { turn, events } = turns.find((entry) => entry.turn.threadId === threadId)!;
+          const providerTurn = (yield* orchestrator.getThreadProjection(threadId))
+            .providerTurns[0]!;
+          const ended = yield* watch(
+            (event) =>
+              event.type === "run.updated" &&
+              event.payload.id === turn.runId &&
+              event.payload.completedAt !== null,
+          );
+          yield* Queue.offer(events, {
+            type: "turn.terminal",
+            driver,
+            providerThreadId: providerTurn.providerThreadId,
+            providerTurnId: providerTurn.id,
+            runOrdinal: turn.runOrdinal,
+            threadDisposition: "reusable",
+            ...(resetAt
+              ? {
+                  status: "failed",
+                  failureItemOrdinal: 1,
+                  failure: {
+                    class: "usage_limit",
+                    message: "This request would exceed your account's rate limit.",
+                    code: null,
+                    retryable: null,
+                    resetAt,
+                  },
+                  ...(windowId && { modelCooldown: { resetAt, windowId } }),
+                }
+              : { status: "completed", failure: null }),
+          });
+          yield* Fiber.join(ended);
         });
-        const { subagents } = yield* orchestrator.getThreadProjection(parentThreadId);
-        return subagents.find((task) => task.prompt === name)!.childThreadId!;
-      });
 
-      const limitedRunning = yield* turnRunning;
-      const limited = yield* delegate("limited");
-      yield* worker.drain();
-      yield* Fiber.join(limitedRunning);
-      const now = yield* DateTime.now;
-      yield* endTurn(limited, {
-        class: "usage_limit",
-        message: "This request would exceed your account's rate limit.",
-        code: null,
-        retryable: null,
-        resetAt: DateTime.formatIso(DateTime.add(now, { hours: 105 })),
-      });
-      yield* worker.drain();
+        const parentThreadId = yield* startThread("parent");
+        const parentRun = (yield* orchestrator.getThreadProjection(parentThreadId)).runs[0]!;
+        const delegate = Effect.fnUntraced(function* (name: string) {
+          yield* orchestrator.dispatch({
+            type: "delegated_task.request",
+            commandId: CommandId.make(`delegate:${name}`),
+            parentThreadId,
+            parentRunId: parentRun.id,
+            parentNodeId: parentRun.rootNodeId!,
+            task: name,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            completionWake: "always",
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+          const { subagents } = yield* orchestrator.getThreadProjection(parentThreadId);
+          return subagents.find((task) => task.prompt === name)!.childThreadId!;
+        });
 
-      const waiting = yield* delegate("waiting");
-      const parked = yield* Deferred.make<void>();
-      const start = yield* worker
-        .runOnce({ launchSlot: { capacity: 1, release: Deferred.succeed(parked, undefined) } })
-        .pipe(Effect.forkScoped);
-      yield* Deferred.await(parked);
-      yield* TestClock.adjust("1 hour");
-      const waitingStarted = () => turns.some((entry) => entry.turn.threadId === waiting);
-      assert.isFalse(waitingStarted());
+        const limitedRunning = yield* turnRunning;
+        const limited = yield* delegate("limited");
+        yield* worker.drain();
+        yield* Fiber.join(limitedRunning);
+        const resetAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 105 }));
+        yield* endTurn(limited, resetAt);
+        yield* worker.drain();
 
-      const working = yield* startThread("working");
-      // The parent's turn began before the limit, so its reply says nothing about it.
-      yield* endTurn(parentThreadId);
-      yield* TestClock.adjust("1 minute");
-      assert.isFalse(waitingStarted());
-      yield* endTurn(working);
-      yield* TestClock.adjust("1 minute");
-      // Bounded, so a child that stays parked fails the assertion instead of hanging the test.
-      yield* Fiber.join(start).pipe(
-        Effect.raceFirst(TestClock.withLive(Effect.sleep("10 seconds"))),
-      );
-      assert.isTrue(waitingStarted());
-    }).pipe(Effect.provide(layerTest));
-  }),
+        const waiting = yield* delegate("waiting");
+        const parked = yield* Deferred.make<void>();
+        const admitted = yield* Deferred.make<void>();
+        const start = yield* worker
+          .runOnce({
+            launchSlot: {
+              capacity: 1,
+              release: Deferred.succeed(parked, undefined),
+              setResendWaiting: (held) =>
+                held ? Effect.void : Deferred.succeed(admitted, undefined),
+            },
+          })
+          .pipe(Effect.forkScoped);
+        yield* Deferred.await(parked);
+        yield* TestClock.adjust("1 hour");
+        const older = yield* startThread("older");
+        const refused = yield* startThread("refused");
+        yield* TestClock.adjust("1 minute");
+        // The limit is reported again while "older" runs, so that turn's reply does not disprove it.
+        yield* endTurn(refused, resetAt);
+        yield* endTurn(older);
+        yield* TestClock.adjust("1 minute");
+        assert.isFalse(yield* Deferred.isDone(admitted));
+
+        yield* endTurn(yield* startThread("newer"));
+        yield* TestClock.adjust("1 minute");
+        // Bounded, so a child that stays parked fails the assertion instead of hanging the test.
+        yield* Fiber.join(start).pipe(
+          Effect.raceFirst(TestClock.withLive(Effect.sleep("10 seconds"))),
+        );
+        assert.isTrue(turns.some((entry) => entry.turn.threadId === waiting));
+      }).pipe(Effect.provide(layerTest.pipe(Layer.provide(layerProviders))));
+    }),
 );
 
 const HOUR_MS = 60 * 60 * 1000;

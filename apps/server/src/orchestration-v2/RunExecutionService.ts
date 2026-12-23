@@ -2372,7 +2372,9 @@ export const layer: Layer.Layer<
           if (event.type === "turn.terminal") {
             yield* Ref.set(rootTerminalSeen, true);
             yield* launches.finish(input.attempt.id, event.status === "completed");
-            if (event.status === "completed") {
+            const rootTurn = yield* Ref.get(latestRootProviderTurn);
+            // A local command such as /rename completes without asking the provider.
+            if (event.status === "completed" && !rootTurn?.turnTokenUsage?.localCommand) {
               yield* launches.served(
                 input.run.providerInstanceId,
                 input.run.modelSelection.model,
