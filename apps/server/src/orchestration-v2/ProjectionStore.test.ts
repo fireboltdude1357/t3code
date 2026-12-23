@@ -166,6 +166,7 @@ const assertShellIndexCoversShells = Effect.fnUntraced(function* () {
       .pipe(Effect.withTracer(tracer));
     assert.deepEqual(targeted.threads.map(awareness), [awareness(shell)]);
     assert.deepEqual(targeted.threads[0]?.archivedAt, shell.archivedAt);
+    assert.equal(targeted.threads[0]?.runningSubagentCount, shell.runningSubagentCount ?? 0);
   }
   assert.isFalse(statements.some((statement) => /COUNT\(\*\)|GROUP BY/i.test(statement)));
   // The relay reads this per thread event; the event log is not awareness state.
@@ -7866,7 +7867,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
 
       // A page can cut through a timestamp tie whose ids sort differently in SQLite and JS.
       const childId = ThreadId.make("thread:sql-project-shell:a-Z");
-      for (const id of [childId, ThreadId.make("thread:sql-project-shell:side")]) {
+      const stepId = ThreadId.make("thread:sql-project-shell:step");
+      for (const id of [childId, ThreadId.make("thread:sql-project-shell:side"), stepId]) {
         yield* projectionStore.apply(
           threadCreatedEvent(
             `event:${id}:created`,
@@ -7876,7 +7878,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
                 parentThreadId: activeThreadId,
                 rootThreadId: activeThreadId,
                 relationshipToParent: id === childId ? "subagent" : "fork",
-                sideChat: id !== childId,
+                sideChat: id !== childId && id !== stepId,
+                workflowStep: id === stepId,
               },
             }),
           ),
@@ -7891,6 +7894,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           expected.slice(cursor, cursor + 1),
         );
       }
+      // Later tests in this shared store expect only listed threads in awareness snapshots.
+      yield* sql`UPDATE orchestration_v2_projection_threads SET deleted_at = ${now} WHERE thread_id = ${stepId}`;
     }),
   );
 
