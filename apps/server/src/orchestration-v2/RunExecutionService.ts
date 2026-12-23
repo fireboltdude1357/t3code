@@ -28,6 +28,7 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -1467,6 +1468,7 @@ export const layer: Layer.Layer<
           }),
         );
         const rootTerminalSeen = yield* Ref.make(false);
+        const turnRequestedAt = yield* Clock.currentTimeMillis;
         const rootRunFinalized = yield* Ref.make(false);
         const providerThreadOwnerLost = yield* Ref.make(false);
         const pendingBackgroundProviderTurns = new Set<ProviderTurnId>();
@@ -2370,6 +2372,13 @@ export const layer: Layer.Layer<
           if (event.type === "turn.terminal") {
             yield* Ref.set(rootTerminalSeen, true);
             yield* launches.finish(input.attempt.id, event.status === "completed");
+            if (event.status === "completed") {
+              yield* launches.served(
+                input.run.providerInstanceId,
+                input.run.modelSelection.model,
+                turnRequestedAt,
+              );
+            }
             yield* finalizeRootRun(event);
           }
           if (event.type === "background_work.updated") {

@@ -387,6 +387,12 @@ export class DelegateLaunches extends Context.Service<
       },
     ) => Effect.Effect<void>;
     readonly finish: (attemptId: RunAttemptId, succeeded: boolean) => Effect.Effect<void>;
+    /** Lift limits reported before `startedAt`, once a turn started since then has completed. */
+    readonly served: (
+      instanceId: ProviderInstanceId,
+      model: string,
+      startedAt: number,
+    ) => Effect.Effect<void>;
   }
 >()("t3/orchestration-v2/DelegateLaunches") {}
 
@@ -968,6 +974,24 @@ const make = Effect.gen(function* () {
         yield* signal;
         return;
       }
+    }),
+    // A custom endpoint reports no usage, so its reply is the only sign that a limit cleared early.
+    served: Effect.fn("DelegateLaunches.served")(function* (instanceId, model, startedAt) {
+      if (!accounts.size) return;
+      const { key } = yield* accountKey(instanceId);
+      const account = accounts.get(launchKey(key, model));
+      if (!account) return;
+      const now = yield* Clock.currentTimeMillis;
+      const cooldown = account.modelResets.get(model);
+      if (cooldown && cooldown.at < startedAt) {
+        account.modelResets.delete(model);
+        limit(account, now);
+      }
+      if (account.quota && account.quota.at < startedAt) {
+        delete account.quota;
+        account.pressure = transition(account.pressure, now, { type: "quota-opened" });
+      }
+      yield* signal;
     }),
   });
 });
