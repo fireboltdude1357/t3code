@@ -24,10 +24,7 @@ import * as CloudflareApiPause from "./environments/CloudflareApiPause.ts";
 import * as RelayConfiguration from "./Config.ts";
 import * as DatabaseHealth from "./databaseHealth.ts";
 import * as RelayDb from "./db.ts";
-import {
-  MANAGED_ENDPOINT_ZONE_OWNER_STAGE,
-  RELAY_WORKER_OBSERVABILITY,
-} from "./deploymentConfig.ts";
+import { RELAY_WORKER_OBSERVABILITY } from "./deploymentConfig.ts";
 import * as HostRequests from "./environments/HostRequests.ts";
 import * as ManagedEndpointProvider from "./environments/ManagedEndpointProvider.ts";
 import * as ManagedEndpointReleaseQueue from "./environments/ManagedEndpointReleaseQueue.ts";
@@ -77,7 +74,7 @@ export const layer = Api.make(
     Effect.orDie,
   ),
   Effect.gen(function* () {
-    const { relayPublicOrigin, stage, relayApiZoneName } = yield* RelayDeploymentConfig;
+    const { relayPublicOrigin, stage } = yield* RelayDeploymentConfig;
     const apnsDeliveryQueue = yield* RelayApnsDeliveryQueue;
     const apnsDeliveryDeadLetterQueue = yield* RelayApnsDeliveryDeadLetterQueue;
     const fcmDeliveryQueue = yield* RelayFcmDeliveryQueue;
@@ -224,21 +221,6 @@ export const layer = Api.make(
 
     const alchemyRuntimeContext: Alchemy.BaseRuntimeContext = yield* Cloudflare.Worker;
 
-    // Every stage sends from the production subdomain; only production owns it.
-    const accountEmailSender = AccountEmails.accountEmailSender(relayApiZoneName);
-    if (stage === MANAGED_ENDPOINT_ZONE_OWNER_STAGE) {
-      yield* Cloudflare.Email.SendingSubdomain("AccountEmailDomain", {
-        zoneId: relayApiZone.zoneId,
-        name: accountEmailSender.domain,
-        previewEnabled: false,
-      });
-    }
-    const accountEmail = yield* Cloudflare.Email.Send(
-      yield* Cloudflare.Email.SendEmail("ACCOUNT_EMAIL", {
-        allowedSenderAddresses: [accountEmailSender.address],
-      }),
-    );
-
     const loadSettings = Effect.gen(function* () {
       return RelayConfiguration.RelayConfiguration.of({
         relayIssuer: relayPublicOrigin,
@@ -341,12 +323,9 @@ export const layer = Api.make(
         ),
       }),
     );
-    const layerAccountEmails = AccountEmails.layer({
-      from: accountEmailSender.address,
-      send: (message) =>
-        accountEmail
-          .send(message)
-          .pipe(Effect.provideService(Alchemy.RuntimeContext, alchemyRuntimeContext)),
+    // The fork's Cloudflare token has no Email Sending access, so deletions finish without a notice.
+    const layerAccountEmails = Layer.succeed(AccountEmails.AccountEmails, {
+      sendDeletionNotice: Effect.fn("relay.account_emails.skip_deletion_notice")(() => Effect.void),
     });
 
     const layerRuntime = RelayRuntime.layerRelayRuntime.pipe(
@@ -591,7 +570,6 @@ export const layer = Api.make(
         Layer.provideMerge(Cloudflare.Workers.RateLimitBinding),
         Layer.provideMerge(Cloudflare.Workers.VersionMetadataBinding),
         Layer.provideMerge(Cloudflare.R2.ReadBucketBinding),
-        Layer.provideMerge(Cloudflare.Email.SendBinding),
         Layer.provideMerge(HookInboxObject.layer),
         // Disable the duplicate runtime span; ours applies route/header/token redaction and rejects sender traceparent.
         Layer.provideMerge(
