@@ -1970,6 +1970,13 @@ it.effect.each([
 it.effect.each([
   { resume: "native resume", supportsNativeResume: true, minutes: 2 },
   { resume: "native resume and a viewer", supportsNativeResume: true, viewed: true, minutes: 8 },
+  {
+    resume: "native resume, its own process and a viewer",
+    supportsNativeResume: true,
+    shared: false,
+    viewed: true,
+    minutes: 8,
+  },
   { resume: "no native resume", supportsNativeResume: false, minutes: 30 },
   {
     resume: "turn resume but no restart resume",
@@ -1986,11 +1993,22 @@ it.effect.each([
   },
 ])(
   "ProviderSessionManagerV2 releases an idle session with $resume after $minutes minutes",
-  ({ supportsNativeResume, canResumeAfterRestart, runtimeIdleTimeoutMs, viewed, minutes }) =>
+  ({
+    supportsNativeResume,
+    canResumeAfterRestart,
+    runtimeIdleTimeoutMs,
+    shared = true,
+    viewed,
+    minutes,
+  }) =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
       const capabilities = {
         ...CodexCapabilities,
+        sessions: {
+          ...CodexCapabilities.sessions,
+          supportsMultipleProviderThreadsPerSession: shared,
+        },
         turns: { ...CodexCapabilities.turns, supportsNativeResume },
       };
       yield* Effect.gen(function* () {
@@ -2031,7 +2049,10 @@ it.effect.each([
           Option.isSome(yield* manager.get(providerSessionId, { touchActivity: false })),
         );
         if (viewed) {
-          assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ["before-clear"]);
+          assert.deepEqual(
+            (yield* Ref.get(state)).unloadedNativeThreadIds,
+            shared ? ["before-clear"] : [],
+          );
         }
         yield* TestClock.adjust("1 second");
         assert.isFalse(yield* manager.isLive(providerSessionId));
