@@ -14,6 +14,7 @@ import {
   isSubfolderOfRepositoryGroup,
   memberIconFallbacks,
   pickableProjectGroups,
+  projectDisplayNamesByKey,
   resolveScratchProjectScopeKey,
   type ThreadGroupHeadingProjectLookups,
 } from "./projectGrouping.ts";
@@ -119,6 +120,20 @@ export function homeThreadGroupHeadingLookups(
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
   };
+}
+
+export function homeProjectDisplayNamesByKey(
+  projects: ReadonlyArray<EnvironmentProject>,
+  scopes: ReadonlyArray<HomeProjectScope>,
+) {
+  return projectDisplayNamesByKey(
+    projects,
+    scopes.map((scope) => ({
+      key: scope.key,
+      label: scope.title,
+      memberProjectRefs: scope.projectRefs,
+    })),
+  );
 }
 
 /** The scope the thread list's project filter shows; an archived or unknown key shows all projects. */
