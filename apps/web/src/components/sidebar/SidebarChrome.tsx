@@ -410,8 +410,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
         </>
       )}
       {placement === "sidebar" ? <SidebarThreadUndoNotice /> : null}
-      <SidebarUpdatePill />
       <SidebarHostPressureWarning />
+      <SidebarUpdatePill />
     </SidebarMenu>
   );
 });
