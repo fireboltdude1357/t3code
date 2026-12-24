@@ -13,6 +13,7 @@ import {
   BUILD_MIGRATION_HEAD,
   checkMigrationHistory,
   LATEST_DEADLINE_BREAKING_MIGRATION_ID,
+  migrationManifest,
 } from "../persistence/Migrations.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { bootServiceUnitPath } from "./bootService.ts";
@@ -56,6 +57,8 @@ export type ServicePreflightResult =
       readonly version: string;
       /** The launcher protocol the server named; it accepts no other in reply. */
       readonly launcherProtocol: SupportedLauncherProtocol;
+      /** The launcher compares these with the database to decide whether the update needs a backup. */
+      readonly migrations?: typeof migrationManifest;
     }
   | {
       readonly status: "blocked";
@@ -155,7 +158,7 @@ export function runServicePreflight(input: {
   if (reason) return { status: "blocked", version, reason };
 
   if (trial === undefined || latest >= BUILD_MIGRATION_HEAD) {
-    return { status: "ready", version, launcherProtocol };
+    return { status: "ready", version, launcherProtocol, migrations: migrationManifest };
   }
   const { launcherVersion, lastUpdate, liveBytes } = trial;
   const runLocally = [
@@ -208,7 +211,7 @@ export function runServicePreflight(input: {
     };
   }
 
-  return { status: "ready", version, launcherProtocol };
+  return { status: "ready", version, launcherProtocol, migrations: migrationManifest };
 }
 
 /** The version of the launcher process whose server runs this command: undefined when the caller is
