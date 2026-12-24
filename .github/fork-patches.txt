@@ -24,6 +24,8 @@ event-history-retention  patch/event-history-retention  pingdotgg/t3code#28144
 spawn-host  patch/spawn-host  pingdotgg/t3code#30209
 widget-opens-app  patch/widget-opens-app
 relay-db-size  patch/relay-db-size
+# relay-state-passphrase seals the live relay's Alchemy state. Before dropping it, deploy once with
+# passphraseEncryption({ disable: true }), or the next deploy can't read that state.
 relay-state-passphrase  patch/relay-state-passphrase
 relay-no-account-email  patch/relay-no-account-email
 interface-font-metrics  patch/interface-font-metrics
