@@ -1,7 +1,7 @@
-import * as AWS from "@alchemy.run/aws";
 // oxlint-disable effecttsgo/layer-merge-all-with-dependencies -- Alchemy provider helpers expose framework-owned any requirements.
 import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
+import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
 import * as Axiom from "@alchemy.run/axiom";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Drizzle from "@alchemy.run/drizzle";
@@ -29,10 +29,8 @@ export default Alchemy.Stack(
       Planetscale.providers(),
       PreviewTunnelSweepProvider(),
     ),
-    // Secrets are sealed client-side under infra/state-key's KMS key before they reach the store.
-    state: Cloudflare.state().pipe(
-      Layer.provide(AWS.stateEncryption({ kmsKeyId: "alias/t3code-alchemy-state" })),
-    ),
+    // Secrets are sealed client-side with ALCHEMY_STATE_PASSPHRASE; the fork has no AWS account for infra/state-key.
+    state: Cloudflare.state().pipe(Layer.provide(Layer.orDie(passphraseEncryption()))),
   },
   Effect.gen(function* () {
     const { stage } = yield* Alchemy.Stack;
