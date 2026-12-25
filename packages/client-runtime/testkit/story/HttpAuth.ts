@@ -26,6 +26,7 @@ import * as Queue from "effect/Queue";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import * as Tracer from "effect/Tracer";
 
 import { DpopConnectionCredential } from "../../src/connection/catalog.ts";
 import {
@@ -244,6 +245,7 @@ type CallStarts = {
   readonly relayConnectStart: number;
   readonly proofStart: number;
   readonly fetchCalls: ReadonlyArray<ObservedFetchCall>;
+  readonly spans: ReadonlyArray<Tracer.NativeSpan>;
 };
 
 const snapshotCall = (
@@ -263,6 +265,7 @@ const snapshotCall = (
     relayConnects: state.relay.connectCalls.slice(starts.relayConnectStart),
     dpopProofs: state.dpopSigner.proofs.slice(starts.proofStart),
     fetchCalls: starts.fetchCalls,
+    spans: starts.spans,
   };
 };
 
@@ -377,6 +380,19 @@ const makeObservedFetchLayer = (state: ClientStoryState) => {
   };
 };
 
+// Records every span the call opens, so stories can check the trace a request continues.
+const makeRecordingTracer = () => {
+  const spans: Array<Tracer.NativeSpan> = [];
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options);
+      spans.push(span);
+      return span;
+    },
+  });
+  return { spans, tracer };
+};
+
 const extractDpopToken = (authorizationHeader: string | undefined) => {
   expect(authorizationHeader?.startsWith("DPoP ")).toBe(true);
   return authorizationHeader!.slice("DPoP ".length);
@@ -451,11 +467,13 @@ const buildCallSpec = Effect.fn("HttpAuthStory.buildCallSpec")(function* (
   options: FetchOptions,
 ) {
   const observed = makeObservedFetchLayer(state);
+  const recording = makeRecordingTracer();
   const starts: CallStarts = {
     hostReqStart: state.host(host).httpRequests.length,
     relayConnectStart: state.relay.connectCalls.length,
     proofStart: state.dpopSigner.proofs.length,
     fetchCalls: observed.fetchCalls,
+    spans: recording.spans,
   };
   const runInRuntime = <A, E, R>(
     eff: Effect.Effect<A, E, R>,
@@ -523,7 +541,7 @@ const buildCallSpec = Effect.fn("HttpAuthStory.buildCallSpec")(function* (
       ...(options.threadId === undefined ? {} : { threadId: options.threadId }),
       ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
     })
-    .pipe(Effect.provide(observed.httpLayer));
+    .pipe(Effect.provide(observed.httpLayer), Effect.withTracer(recording.tracer));
   const effect: Effect.Effect<Exit.Exit<unknown, unknown>> =
     options.inRegistry === true
       ? runInRuntime(state.registry().run(host.environmentId, baseEffect))
@@ -877,6 +895,13 @@ export const HttpAuth = {
         );
       }
       if (kind === "thread-history") expect(url.searchParams.get("cursor")).toBe("older-page");
+      // Diagnostics report this span's trace, so it must be the one the environment continues.
+      const span = call.spans.find(
+        (s) => s.name === "clientRuntime.state.executeAuthenticatedEnvironmentHttpRequest",
+      );
+      expect(req.headers.traceparent?.split("-")[1]).toBe(span?.traceId);
+      expect(span?.attributes.get("http.path")).toBe(url.pathname);
+      expect(span?.attributes.get("environment.id")).toBe(host.environmentId);
       assertDpopProofs(state.dpopSigner.proofs, [req], loader.method);
       expect(getStaleRelayPrepared(ctx, host).httpAuthorization).toMatchObject({
         accessToken: "expired-token",
