@@ -1,5 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { ThreadGroupHeadingProjects } from "@t3tools/client-runtime/state/project-grouping";
 import {
   threadGroupPinnable,
   threadGroupPullRequestCount,
@@ -46,7 +47,7 @@ import {
 } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
-import { ThreadGroupIcon } from "../ProjectFavicon";
+import { ProjectFavicon, ThreadGroupIcon } from "../ProjectFavicon";
 import { projectIconTintClassName } from "../../projectIconColors";
 import {
   animateSidebarLayoutChanges,
@@ -64,6 +65,7 @@ import {
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import type { ThreadGroupHeadingVisibility } from "./threadGroupHeadingItems";
 import {
   Menu,
   MenuItem,
@@ -243,6 +245,113 @@ export function useSidebarOutlines(input: {
   };
 }
 
+/** Lays out a heading's content; the sidebar's button and the settings preview both use it. */
+export const THREAD_GROUP_HEADING_CLASS_NAME =
+  "flex min-w-0 items-center gap-2 rounded-md ps-1.5 pe-2.5 text-left text-sm font-medium";
+
+/** What a group heading shows. The sidebar's heading and the settings preview both draw it. */
+export function ThreadGroupHeadingContent(props: {
+  group: { readonly name: string; readonly icon?: ThreadGroup["icon"] | undefined };
+  collapsed: boolean;
+  items: ThreadGroupHeadingVisibility;
+  projects: ThreadGroupHeadingProjects | null;
+  wakeAt: string | null;
+  /** The pull request count to show, or null for none. */
+  pullRequests: string | null;
+  count: string;
+  /** The most urgent member status of a collapsed group, shown in the count's place. */
+  status: ReturnType<typeof resolveThreadStatusPresentation> | null;
+  tooltipDisabled: boolean;
+  /** The menu button covers the count. */
+  countHidden: boolean;
+}) {
+  const gt = useGT();
+  const { group, items } = props;
+  const [cutOffName, setCutOffName] = useState<string | null>(null);
+  const projects = items.projectIcons ? props.projects : null;
+  return (
+    <>
+      <ChevronDownIcon
+        className={cn("size-3 shrink-0 text-icon-muted", props.collapsed && "-rotate-90")}
+      />
+      {items.groupIcon && group.icon ? (
+        <ThreadGroupIcon icon={group.icon} className="size-4 shrink-0" />
+      ) : null}
+      <SharedTooltipTrigger
+        render={
+          <span
+            ref={(name) => {
+              if (name === null) return;
+              return observeResize(name, () =>
+                setCutOffName(name.scrollWidth > name.clientWidth ? group.name : null),
+              );
+            }}
+            className="min-w-0 flex-1 truncate"
+            dir={textDirection(group.name)}
+          />
+        }
+        label={group.name}
+        align="start"
+        disabled={cutOffName !== group.name || props.tooltipDisabled}
+      >
+        {group.name}
+      </SharedTooltipTrigger>
+      {projects ? (
+        <span className="flex shrink-0 items-center gap-0.5">
+          {projects.shown.map((entry) => (
+            <ProjectFavicon
+              key={entry.key}
+              project={entry.project}
+              fallbackProjects={entry.fallbackProjects}
+              className="size-4 shrink-0"
+            />
+          ))}
+          {projects.hiddenCount > 0 ? (
+            <span
+              aria-hidden
+              className="text-xs font-normal text-secondary-label tabular-nums"
+            >{`+${projects.hiddenCount}`}</span>
+          ) : null}
+          <span className="sr-only">{gt`Projects: ${{ names: projects.names }}`}</span>
+        </span>
+      ) : null}
+      {props.wakeAt ? (
+        <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
+          <ClockIcon className="size-3" />
+          <SnoozeWakeLabel snoozedUntil={props.wakeAt} />
+        </span>
+      ) : null}
+      {items.pullRequests && props.pullRequests !== null ? (
+        <span className="flex shrink-0 items-center gap-0.5 text-xs font-normal text-secondary-label tabular-nums">
+          <PullRequestGlyph.pullRequest aria-hidden className="size-3" />
+          <span aria-hidden>{props.pullRequests}</span>
+          <span className="sr-only">{gt`Pull requests: ${{ count: props.pullRequests }}`}</span>
+        </span>
+      ) : null}
+      <span
+        className={cn(
+          "flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
+          props.countHidden && "not-any-pointer-coarse:opacity-0",
+        )}
+      >
+        {props.status ? (
+          <>
+            <TopStatusIcon
+              icon={props.status.icon}
+              className={
+                props.status.icon === "waiting" ? "text-info-foreground" : props.status.className
+              }
+            />
+            <span className="sr-only">{props.status.label}</span>
+          </>
+        ) : items.count ? (
+          props.count
+        ) : null}
+      </span>
+    </>
+  );
+}
+
 export function SidebarThreadGroup(props: {
   outline: Outline;
   canEdit: boolean;
@@ -264,6 +373,9 @@ export function SidebarThreadGroup(props: {
   newThreadDestinations: () => readonly ThreadGroupDestination[];
   onNewThread: (projectRef: ScopedProjectRef) => void;
   tint: ProjectIconColor | undefined;
+  items: ThreadGroupHeadingVisibility;
+  /** Null while project icons are off. */
+  projects: ThreadGroupHeadingProjects | null;
 }) {
   const gt = useGT();
   const { group, active, collapsed, members, id, section } = props.outline;
@@ -311,7 +423,6 @@ export function SidebarThreadGroup(props: {
     setDestinations(props.newThreadDestinations());
     if (!snoozed) setPresets(resolveSnoozePresets(now, props.timestampFormat, environmentId, m));
   };
-  const sharedWake = props.outline.sharedWakeAt;
   const localLastVisitedAtById = useUiStateStore((state) =>
     collapsed ? state.threadLastVisitedAtById : null,
   );
@@ -322,13 +433,11 @@ export function SidebarThreadGroup(props: {
     ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
     : null;
   const pullRequestCount = threadGroupPullRequestCount(members);
-  const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
   const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
     disabled: props.draggable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,
   });
-  const [cutOffName, setCutOffName] = useState<string | null>(null);
   const dragging = isDragging && !props.contextDrag;
   const offset = dragging ? (transform?.y ?? 0) : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the lifted heading's offset to its member rows, so they move in the same frame
@@ -391,70 +500,28 @@ export function SidebarThreadGroup(props: {
         aria-expanded={!collapsed}
         onClick={props.onToggle}
         className={cn(
+          THREAD_GROUP_HEADING_CLASS_NAME,
           // The count ends where the rows' status icons end. A touch screen shows the menu button beside it.
-          "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-1.5 pe-2.5 any-pointer-coarse:pe-9 text-left text-sm font-medium outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "h-full flex-1 cursor-pointer any-pointer-coarse:pe-9 outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           active
             ? "text-sidebar-foreground"
             : "text-sidebar-foreground/75 hover:text-sidebar-foreground",
         )}
       >
-        <ChevronDownIcon
-          className={cn("size-3 shrink-0 text-icon-muted", collapsed && "-rotate-90")}
-        />
-        {group.icon ? <ThreadGroupIcon icon={group.icon} className="size-4 shrink-0" /> : null}
-        <SharedTooltipTrigger
-          render={
-            <span
-              ref={(name) => {
-                if (name === null) return;
-                return observeResize(name, () =>
-                  setCutOffName(name.scrollWidth > name.clientWidth ? group.name : null),
-                );
-              }}
-              className="min-w-0 flex-1 truncate"
-              dir={textDirection(group.name)}
-            />
+        <ThreadGroupHeadingContent
+          group={group}
+          collapsed={collapsed}
+          items={props.items}
+          projects={props.projects}
+          wakeAt={props.outline.sharedWakeAt}
+          pullRequests={
+            pullRequestCount > 0 ? `${pullRequestCount}${props.outline.partial ? "+" : ""}` : null
           }
-          label={group.name}
-          align="start"
-          disabled={cutOffName !== group.name || isDragging || menuOpen}
-        >
-          {group.name}
-        </SharedTooltipTrigger>
-        {sharedWake ? (
-          <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-info-foreground">
-            <ClockIcon className="size-3" />
-            <SnoozeWakeLabel snoozedUntil={sharedWake} />
-          </span>
-        ) : null}
-        {pullRequestCount > 0 ? (
-          <span className="flex shrink-0 items-center gap-0.5 text-xs font-normal text-secondary-label tabular-nums">
-            <PullRequestGlyph.pullRequest aria-hidden className="size-3" />
-            <span aria-hidden>{pullRequestLabel}</span>
-            <span className="sr-only">{gt`Pull requests: ${{ count: pullRequestLabel }}`}</span>
-          </span>
-        ) : null}
-        <span
-          className={cn(
-            "flex min-w-3 justify-center text-xs font-normal text-secondary-label tabular-nums not-any-pointer-coarse:group-has-[[data-sidebar-action-for]:focus-visible]/thread-group:opacity-0 not-any-pointer-coarse:group-any-hover/thread-group:opacity-0",
-            menuOpen && "not-any-pointer-coarse:opacity-0",
-          )}
-        >
-          {status ? (
-            <>
-              <TopStatusIcon
-                icon={status.icon}
-                className={status.icon === "waiting" ? "text-info-foreground" : status.className}
-              />
-              <span className="sr-only">{status.label}</span>
-            </>
-          ) : (
-            <>
-              {members.length}
-              {props.outline.partial ? "+" : null}
-            </>
-          )}
-        </span>
+          count={`${members.length}${props.outline.partial ? "+" : ""}`}
+          status={status}
+          tooltipDisabled={isDragging || menuOpen}
+          countHidden={menuOpen}
+        />
       </button>
       <Menu
         open={menuOpen}
