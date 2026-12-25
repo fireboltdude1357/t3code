@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -63,6 +64,9 @@ const ElectronWindowCreateOptions = Schema.Struct({
     webviewTag: Schema.NullOr(Schema.Boolean),
   }),
 });
+
+// Normally milliseconds. A hung page never answers, and quitting must not wait for it.
+const MAIN_WINDOW_CLOSE_TIMEOUT = Duration.seconds(1);
 
 const ElectronWindowOperation = Schema.Literals([
   "list-windows",
@@ -127,6 +131,7 @@ export class ElectronWindow extends Context.Service<
     readonly prepareReveal: (window: Electron.BrowserWindow) => Effect.Effect<boolean>;
     readonly reveal: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly sendAll: (channel: string, ...args: readonly unknown[]) => Effect.Effect<void>;
+    /** Closes the main window first, so its page can save what it still holds. */
     readonly destroyAll: Effect.Effect<void>;
     readonly syncAllAppearance: <E, R>(
       sync: (
@@ -186,6 +191,16 @@ export const make = Effect.gen(function* () {
       return Option.none<Electron.BrowserWindow>();
     }
     return main;
+  });
+
+  // `destroy()` skips `beforeunload`, where the page saves pending drafts.
+  const closeMain = Effect.gen(function* () {
+    const main = yield* liveMain;
+    if (Option.isNone(main)) return;
+    yield* Effect.callback<void>((resume) => {
+      main.value.once("closed", () => resume(Effect.void));
+      main.value.close();
+    }).pipe(Effect.timeoutOption(MAIN_WINDOW_CLOSE_TIMEOUT));
   });
 
   const currentMainOrFirst = Effect.gen(function* () {
@@ -387,9 +402,12 @@ export const make = Effect.gen(function* () {
         }
       }),
     destroyAll: Effect.gen(function* () {
-      let firstFailure: Cause.Cause<never> | undefined;
-      // Main first: the popout's unload handlers live in main's renderer, and a detached main
-      // can no longer run them to record the sidebar as docked.
+      const closed = yield* Effect.exit(closeMain);
+      let firstFailure: Cause.Cause<never> | undefined = Exit.isFailure(closed)
+        ? closed.cause
+        : undefined;
+      // Main first, if it outlived the close: the popout's unload handlers live in main's
+      // renderer, and a detached main can no longer run them to record the sidebar as docked.
       const main = Option.getOrNull(yield* liveMain);
       const windows = yield* listWindows;
       const ordered =
