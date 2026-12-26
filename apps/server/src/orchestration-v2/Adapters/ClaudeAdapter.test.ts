@@ -7914,6 +7914,76 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("measures streamed context from the delta's last sampling pass", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Continue.");
+      const zeroUsage = {
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      };
+      const pass = (input_tokens: number) => ({
+        type: "message",
+        input_tokens,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+        output_tokens: 1_000,
+      });
+      yield* h.claude.emitAll([
+        F.streamDelta({
+          type: "message_start",
+          message: { id: "msg_tool_loop", usage: { ...zeroUsage, input_tokens: 60_000 } },
+        }),
+        // A server-side tool loop sums every pass into the top-level counts.
+        F.streamDelta({
+          type: "message_delta",
+          delta: { stop_reason: "end_turn", stop_sequence: null },
+          usage: {
+            ...zeroUsage,
+            input_tokens: 122_000,
+            output_tokens: 2_000,
+            iterations: [pass(60_000), pass(62_000)],
+          },
+        }),
+        F.result({ result: "Done." }),
+      ]);
+      assert.equal((yield* h.awaitTerminal(1)).status, "completed");
+      const usedTokens = h.harness
+        .eventsOf("provider_turn.updated")
+        .flatMap((e) => (e.providerTurn.tokenUsage ? [e.providerTurn.tokenUsage.usedTokens] : []));
+      assert.deepEqual(usedTokens, [60_000, 63_000]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps the prompt cache TTL when a later response only reads the cache", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Keep going");
+      const cacheUsage = (written1h: number, read: number) => ({
+        input_tokens: 1,
+        output_tokens: 1,
+        cache_creation_input_tokens: written1h,
+        cache_read_input_tokens: read,
+        cache_creation: { ephemeral_1h_input_tokens: written1h, ephemeral_5m_input_tokens: 0 },
+      });
+      yield* h.claude.emitAll([
+        F.assistantText("Working.", { usage: cacheUsage(4_000, 0) }),
+        F.assistantText("Working.", { usage: cacheUsage(0, 4_000) }),
+        F.result({ result: "Done." }),
+      ]);
+      yield* h.awaitTerminal(1);
+      const usages = h.harness
+        .eventsOf("provider_turn.updated")
+        .flatMap((e) =>
+          e.providerTurn.tokenUsage?.cachedInputTokens === 4_000 ? [e.providerTurn.tokenUsage] : [],
+        );
+      assert.lengthOf(usages, 1);
+      assert.strictEqual(usages[0]?.promptCacheTtlMs, 60 * 60_000);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect(
     "runs native compaction and keeps its context watermark separate from billed usage",
     () =>
