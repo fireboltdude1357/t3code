@@ -4,6 +4,7 @@ import {
   groupRowsEqual,
   type ThreadGroupRow,
   adjacentGroupMembers,
+  placePinnedGroups,
   threadGroupIcons,
   threadGroupCollapsed,
   threadGroups,
@@ -443,21 +444,25 @@ export function getThreadListOrderedSection(input: {
   const visible = filterVisibleThreadListThreads(input.threads, {
     delegatedUnderParent: input.delegatedUnderParent,
   });
-  const threads = visible.filter((thread) => {
+  const pinned: EnvironmentThreadShell[] = [];
+  const active: EnvironmentThreadShell[] = [];
+  for (const thread of visible) {
     const snoozed = effectiveSnoozed(thread, { now: input.now });
     const settled =
       thread.settledOverride === "settled" &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
-    // Bot shelf rows have no slot in the inbox, so moves skip them.
-    return (
-      resolveThreadListSection({
-        snoozed,
-        settled,
-        pinned: thread.pinnedAt != null,
-        bot: botShelfName(thread) !== null,
-      }) === input.section
-    );
-  });
+    const section = resolveThreadListSection({
+      snoozed,
+      settled,
+      pinned: thread.pinnedAt != null,
+      bot: botShelfName(thread) !== null,
+    });
+    if (section === "pinned") pinned.push(thread);
+    else if (section === "active") active.push(thread);
+  }
+  // Unpinned members of a pinned group list under Pinned and hold no place of their own.
+  placePinnedGroups([...pinned], active);
+  const threads = input.section === "pinned" ? pinned : active;
   sortSectionsReusingLast ??= createMemoizedSectionThreadSorters<EnvironmentThreadShell>();
   const ordered =
     input.section === "pinned"
