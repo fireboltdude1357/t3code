@@ -7,6 +7,7 @@ import {
   type EnvironmentId,
   type RunId,
 } from "@t3tools/contracts/baseSchemas";
+import { botThreadId, threadOwnerBotName } from "@t3tools/contracts/botThreads";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   linkOriginIsFenced,
@@ -379,7 +380,15 @@ const launchesThread = McpToolAccess.startsThreads(
         input.clientRequestId === undefined
           ? yield* newCommandId()
           : yield* launchCommandId(scope.requestNamespace, input.clientRequestId);
-      const threadId = ThreadId.make(commandId);
+      // A bot's own threads launch more bot work, so the marker carries over
+      // unless the caller passes null for ordinary work.
+      const bot =
+        input.bot === undefined
+          ? caller === undefined
+            ? null
+            : threadOwnerBotName(caller)
+          : input.bot;
+      const threadId = ThreadId.make(bot === null ? commandId : botThreadId(bot, commandId));
       const messageId = MessageId.make(commandId);
       const attachments = input.attachments ?? [];
       if (input.generateTitle === true && !input.message?.trim() && attachments.length === 0)
