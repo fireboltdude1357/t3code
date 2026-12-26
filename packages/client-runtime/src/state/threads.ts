@@ -2,24 +2,39 @@ import type {
   EnvironmentId as EnvironmentIdType,
   ThreadId as ThreadIdType,
 } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { parseThreadKey, threadKey } from "./entities.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "./threadState.ts";
 
 export function createEnvironmentThreadStateAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentThreads.EnvironmentThreads | R, E>,
+  options: {
+    /** The environment shell's entry for a thread, or null while it is not listed. */
+    readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
+  },
 ) {
   const family = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     return runtime
       .atom(
-        Stream.unwrap(
-          Effect.map(EnvironmentThreads.EnvironmentThreads, (threads) => threads.changes(ref)),
-        ),
+        (get) =>
+          Stream.unwrap(
+            Effect.map(EnvironmentThreads.EnvironmentThreads, (threads) =>
+              // `get.stream` would keep each wait's subscription until the atom is
+              // disposed. `toStream` releases it when the wait ends.
+              threads.changes(
+                ref,
+                AtomRegistry.toStream(get.registry, options.threadShellAtom(ref)),
+              ),
+            ),
+          ),
         { initialValue: EMPTY_ENVIRONMENT_THREAD_STATE },
       )
       .pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-state:${key}`));
