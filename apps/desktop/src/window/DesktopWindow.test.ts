@@ -88,7 +88,6 @@ function makeFakeBrowserWindow() {
   let zoomLevel = 0;
   const webContents = {
     id: 1,
-    mainFrame: {},
     opener: null as unknown,
     session: {
       setPermissionRequestHandler: vi.fn(),
@@ -119,6 +118,7 @@ function makeFakeBrowserWindow() {
       webContentsListeners.set(eventName, listener);
     }),
     once: vi.fn<(eventName: string, listener: (...args: readonly unknown[]) => void) => void>(),
+    mainFrame: { isDestroyed: () => false, visibilityState: "visible" },
     openDevTools: vi.fn(),
     reload: vi.fn(),
     reloadIgnoringCache: vi.fn(),
