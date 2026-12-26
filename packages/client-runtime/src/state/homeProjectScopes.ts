@@ -11,10 +11,12 @@ import { mSource, type M } from "gt-i18n";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import {
   buildProjectGroups,
+  isSubfolderOfRepositoryGroup,
   memberIconFallbacks,
   pickableProjectGroups,
   projectDisplayNamesByKey,
   resolveScratchProjectScopeKey,
+  type ThreadGroupHeadingProjectLookups,
 } from "./projectGrouping.ts";
 import { getThreadSortTimestamp, toSortableTimestamp } from "./threadSort.ts";
 
@@ -91,6 +93,33 @@ export function homeProjectIconFallbacksByKey(scopes: ReadonlyArray<HomeProjectS
       }),
     ),
   );
+}
+
+/** What group headings read their projects from, grouped as the thread list's scopes are. */
+export function homeThreadGroupHeadingLookups(
+  scopes: ReadonlyArray<HomeProjectScope>,
+  projectByKey: ReadonlyMap<string, EnvironmentProject>,
+  projectIconFallbacksByKey: ReadonlyMap<string, ReadonlyArray<EnvironmentProject>>,
+): ThreadGroupHeadingProjectLookups {
+  const logicalProjectKeyByKey = new Map<string, string>();
+  const projectDisplayNameByKey = new Map<string, string>();
+  for (const scope of scopes) {
+    for (const ref of scope.projectRefs) {
+      const key = projectKey(ref.environmentId, ref.projectId);
+      const project = projectByKey.get(key);
+      logicalProjectKeyByKey.set(key, scope.key);
+      projectDisplayNameByKey.set(
+        key,
+        project && isSubfolderOfRepositoryGroup(scope.key, project) ? project.title : scope.title,
+      );
+    }
+  }
+  return {
+    projectByKey,
+    logicalProjectKeyByKey,
+    projectDisplayNameByKey,
+    projectIconFallbacksByKey,
+  };
 }
 
 export function homeProjectDisplayNamesByKey(
