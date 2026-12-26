@@ -108,10 +108,10 @@ file from the relay directory. Runtime secrets include Clerk, APNs, and optional
 the configured API and tunnel DNS zones as retained Cloudflare resources. Personal stages reference
 the production-owned zones.
 
-Secrets in the stack's Alchemy state are sealed with the KMS key from
-[`infra/state-key`](../state-key/README.md), so deploying or reading them needs AWS credentials
-allowed to use it: your AWS SSO session locally, and in CI the role named by each GitHub
-environment's `ALCHEMY_STATE_ROLE_ARN` variable.
+Secrets in the stack's Alchemy state are sealed with `ALCHEMY_STATE_PASSPHRASE`, so planning,
+deploying or reading them needs it. The fork uses this instead of upstream's AWS KMS key
+([`infra/state-key`](../state-key/README.md)). Losing the passphrase loses every sealed secret,
+including the cloud mint key that linked environments trust.
 
 The `prod` Alchemy stage owns the retained PlanetScale database and is the shared hosted relay for
 stable and nightly clients. Every other stage references that database and provisions an isolated
