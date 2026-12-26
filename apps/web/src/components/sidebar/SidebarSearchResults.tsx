@@ -1,5 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { threadProjectLabel } from "@t3tools/client-runtime/state/thread-inbox";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import { useGT } from "gt-react";
 import { ArrowUpLeftIcon } from "lucide-react";
@@ -153,7 +154,10 @@ export function SidebarThreadSearchResults({
             thread={thread}
             project={props.projectByKey.get(projectKey) ?? null}
             projectIconFallbacks={props.projectIconFallbacksByKey.get(projectKey)}
-            projectDisplayName={props.projectDisplayNameByKey.get(projectKey) ?? null}
+            projectDisplayName={threadProjectLabel(
+              thread,
+              props.projectDisplayNameByKey.get(projectKey) ?? null,
+            )}
             environmentLabel={props.environmentLabelById.get(thread.environmentId) ?? null}
             environmentMachine={props.environmentMachineById.get(thread.environmentId) ?? "server"}
             providerEntryByInstanceId={
