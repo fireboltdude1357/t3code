@@ -58,6 +58,7 @@ import * as EnvironmentTheme from "../src/environmentTheme.ts";
 import * as HomeWidgets from "../src/homeWidgets.ts";
 import * as GitWorkflowService from "../src/git/GitWorkflowService.ts";
 import * as Keybindings from "../src/keybindings.ts";
+import * as ClientTimingLog from "../src/observability/ClientTimingLog.ts";
 import * as EventLoopMonitor from "../src/observability/EventLoopMonitor.ts";
 import { CodexProviderCapabilities } from "../src/orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandOutputHub from "../src/orchestration-v2/CommandOutputHub.ts";
@@ -264,6 +265,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
   const stageBaseServices = Layer.mergeAll(
     Keybindings.layer,
     DocumentText.layer,
+    ClientTimingLog.layer,
     OrchestrationEventStore.layer,
     OrchestrationCommandReceipts.layer,
     ProjectStore.layer,
