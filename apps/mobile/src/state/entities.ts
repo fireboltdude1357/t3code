@@ -12,6 +12,7 @@ import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/envir
 import { allowsPreviewTunnel } from "@t3tools/contracts/managedPolicy";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { makeBotProjectKeysAtom } from "@t3tools/client-runtime/state/thread-inbox";
 import { quietThreadShellList } from "@t3tools/client-runtime/state/threads";
 import {
   guessThreadLinkRef,
@@ -29,7 +30,7 @@ import { msg, useGT, useMessages } from "gt-react-native";
 import { orchestrationEnvironment } from "./orchestration";
 import { environmentProjects } from "./projects";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
-import { environmentThreadDetails, environmentThreadShells } from "./threads";
+import { environmentThreadDetails, environmentThreadShells, olderSettledThreads } from "./threads";
 
 const EMPTY_PROJECT_ATOM = Atom.make<EnvironmentProject | null>(null).pipe(
   Atom.withLabel("mobile-project:empty"),
@@ -119,6 +120,17 @@ export function useProjects(): ReadonlyArray<EnvironmentProject> {
 
 export function useThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
   return useAtomValue(environmentThreadShells.threadShellsAtom);
+}
+
+const botProjectKeysAtom = makeBotProjectKeysAtom({
+  projectsAtom: environmentProjects.projectsAtom,
+  threadShellsAtom: environmentThreadShells.threadShellsAtom,
+  olderSettledAtom: olderSettledThreads.olderSettledAtom,
+});
+
+/** Projects only bots work in, as `environmentId:projectId` keys. */
+export function useBotProjectKeys(): ReadonlySet<string> {
+  return useAtomValue(botProjectKeysAtom);
 }
 
 /** Thread shells minus those the tag filter hides, for lists that show threads to the user. */

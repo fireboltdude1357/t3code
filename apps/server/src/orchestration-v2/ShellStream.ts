@@ -1,10 +1,11 @@
 import type { ApplicationStoredEvent } from "@t3tools/contracts/applicationEvent";
-import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type OrchestrationProjectShell,
   OrchestrationProjectShell as ProjectShellSchema,
 } from "@t3tools/contracts/orchestrationProject";
 import {
+  countOlderSettledByProject,
   type OrchestrationV2OlderSettledCount,
   type OrchestrationV2OlderSettledThreads,
   type OrchestrationV2ShellSnapshot,
@@ -293,14 +294,14 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
     }
   }
   const olderSettledBeforeMs = newestSettledCutMs(rows);
-  const counts = new Map<ProjectId, number>();
+  const older: Array<ShellTrimRow> = [];
   const nestedSubagentAncestorIds = new Set<string>();
   for (const row of rows) {
     if (
       olderSettledBeforeMs !== undefined &&
       isOlderSettledThreadShell(row, olderSettledBeforeMs)
     ) {
-      counts.set(row.projectId, (counts.get(row.projectId) ?? 0) + 1);
+      older.push(row);
     }
     if (row.lineage.relationshipToParent === "subagent" && subagentParentIds.has(row.id)) {
       if (row.lineage.parentThreadId) nestedSubagentAncestorIds.add(row.lineage.parentThreadId);
@@ -312,7 +313,7 @@ function shellTrimFacts(rows: ReadonlyArray<ShellTrimRow>): ShellTrimFacts {
     remoteTaskParentIds,
     nestedSubagentAncestorIds,
     olderSettledBeforeMs,
-    olderSettledCounts: Array.from(counts, ([projectId, count]) => ({ projectId, count })),
+    olderSettledCounts: countOlderSettledByProject(older),
   };
 }
 

@@ -2,6 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
+  botShelfName,
   sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
 } from "@t3tools/client-runtime/state/thread-inbox";
@@ -263,7 +264,14 @@ export function ThreadArrangementSheet() {
           ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt, threads)
           : active,
       snoozed: parked.filter((thread) => effectiveSnoozed(thread, { now })),
-      settled: sortSettledThreads(parked.filter((thread) => !effectiveSnoozed(thread, { now }))),
+      // Home does not list unsettled bot threads, so they have no arrangement.
+      settled: sortSettledThreads(
+        parked.filter(
+          (thread) =>
+            !effectiveSnoozed(thread, { now }) &&
+            (thread.settledOverride === "settled" || botShelfName(thread) === null),
+        ),
+      ),
     };
   }, [threads, now, pendingOrder, workingShelfEnabled, boringSidebarEnabled]);
 

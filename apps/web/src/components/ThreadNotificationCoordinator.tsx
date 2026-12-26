@@ -11,6 +11,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { botShelfName } from "@t3tools/client-runtime/state/thread-inbox";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
@@ -262,6 +263,8 @@ export function startThreadNotifications(
     m: MessageResolver,
   ) => {
     const { thread, status } = state;
+    // Bot threads notify only while they need the user; the Bots shelf shows the rest.
+    if (botShelfName(thread) !== null) return;
     if (
       !inProjectScope(environmentId, thread) ||
       registry
