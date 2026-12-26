@@ -60,6 +60,7 @@ import {
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
 import {
   applyOrchestrationV2ProjectionEvent,
   applyOrchestrationV2ThreadTextDelta,
@@ -368,9 +369,14 @@ export const saveLatestThreadPage = Effect.fn("EnvironmentThreads.saveLatestThre
   );
 });
 
+/**
+ * `shellEntry` is the environment shell's entry for this thread, or null while
+ * the shell does not list it. A deleted state retries as soon as it lists one.
+ */
 export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make")(function* (
   threadId: ThreadIdType,
   resumeCache?: ThreadResumeCache,
+  shellEntry: Stream.Stream<EnvironmentThreadShell | null> = Stream.never,
 ) {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
   const cache = yield* Persistence.EnvironmentCacheStore;
@@ -1774,6 +1780,22 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     );
   });
 
+  // A draft reserves its thread id before the server creates it, so a 404 can
+  // be premature. Resolves once the shell lists the thread with an entry other
+  // than `missed`, the one the last failed retry used, so a stale entry cannot
+  // retry more than once.
+  const awaitListed = Effect.fn("EnvironmentThreadState.awaitListed")(function* (
+    missed: EnvironmentThreadShell | null,
+  ) {
+    const entry = yield* shellEntry.pipe(
+      Stream.filter((entry) => entry !== null && entry !== missed),
+      Stream.runHead,
+    );
+    return Option.isSome(entry) ? entry.value : yield* Effect.never;
+  });
+  // The shell entry the last shell-driven retry used. It outlives resubscriptions.
+  let retriedWith: EnvironmentThreadShell | null = null;
+
   yield* markSynchronizing();
   let defectRetries = 0;
   const backOffAfterDefect = Effect.suspend(() => {
@@ -1866,18 +1888,34 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               break;
             }
             case "missing": {
-              if (recheckDeletion) return yield* Effect.never;
+              if (recheckDeletion) {
+                // Still deleted: ask again once the shell lists the thread.
+                retriedWith = yield* awaitListed(retriedWith);
+                yield* Queue.offer(resubscribes, undefined);
+                return yield* Effect.never;
+              }
               if (current.status !== "deleted") yield* setDeleted();
               // A 404 also means "not created yet". Only a delete event may outlive this mount.
               if (resumeCache?.owner === owner) resumeCache.snapshot = undefined;
-              yield* Effect.sleep(
-                subscriptionRetryDelay(THREAD_SUBSCRIPTION_RETRY_DELAY, httpMisses++),
+              // Ask again after the backoff, or as soon as the shell lists the thread.
+              yield* Effect.race(
+                Effect.sleep(subscriptionRetryDelay(THREAD_SUBSCRIPTION_RETRY_DELAY, httpMisses++)),
+                awaitListed(retriedWith).pipe(
+                  Effect.map((entry) => {
+                    retriedWith = entry;
+                  }),
+                ),
               );
               yield* Queue.offer(resubscribes, undefined);
               return yield* Effect.never;
             }
             case "unavailable": {
-              if (recheckDeletion) return yield* Effect.never;
+              if (recheckDeletion) {
+                // Still deleted: ask again once the shell lists the thread.
+                retriedWith = yield* awaitListed(retriedWith);
+                yield* Queue.offer(resubscribes, undefined);
+                return yield* Effect.never;
+              }
               break;
             }
           }
@@ -1982,8 +2020,15 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
 export class EnvironmentThreads extends Context.Service<
   EnvironmentThreads,
   {
-    /** The thread's state, then each change, for as long as the stream runs. */
-    readonly changes: (ref: ScopedThreadRef) => Stream.Stream<EnvironmentThreadState>;
+    /**
+     * The thread's state, then each change, for as long as the stream runs. `shellEntry` is the
+     * environment shell's entry for the thread, or null while unlisted; a deleted thread asks
+     * the server again as soon as it lists one.
+     */
+    readonly changes: (
+      ref: ScopedThreadRef,
+      shellEntry?: Stream.Stream<EnvironmentThreadShell | null>,
+    ) => Stream.Stream<EnvironmentThreadState>;
     /**
      * Loads the open thread's earlier history, or with `workAnchorId` that fold's deferred work
      * pages; through `throughEntryId`, loads until that entry. `detach` takes a far-back target's
@@ -2028,6 +2073,8 @@ const make = Effect.gen(function* () {
   const historyGap = yield* ClientCapabilities.TimelineHistoryGaps;
   const activeResumes = new Map<EnvironmentIdType, Map<string, ThreadResumeCache>>();
   const activeStateKeys = new Set<string>();
+  // The latest reader's shell entry per thread, read each time a deleted thread waits for it.
+  const shellEntries = new Map<string, Stream.Stream<EnvironmentThreadShell | null>>();
   // Keyed like the live syncs, and held by each one, so it lives the idle TTL past the last.
   const resumes = yield* RcMap.make({
     lookup: (key: string) =>
@@ -2093,7 +2140,11 @@ const make = Effect.gen(function* () {
       yield* followStreamInEnvironment(
         environmentId,
         Stream.unwrap(
-          makeEnvironmentThreadState(threadId, resume).pipe(Effect.map(SubscriptionRef.changes)),
+          makeEnvironmentThreadState(
+            threadId,
+            resume,
+            Stream.suspend(() => shellEntries.get(key) ?? Stream.never),
+          ).pipe(Effect.map(SubscriptionRef.changes)),
         ),
         {
           onRemoved: Stream.fromEffect(
@@ -2114,8 +2165,23 @@ const make = Effect.gen(function* () {
     idleTimeToLive: 0,
   });
   return EnvironmentThreads.of({
-    changes: (ref) =>
-      Stream.unwrap(Effect.map(RcMap.get(states, threadKey(ref)), SubscriptionRef.changes)),
+    changes: (ref, shellEntry) => {
+      const key = threadKey(ref);
+      const changes = Stream.unwrap(Effect.map(RcMap.get(states, key), SubscriptionRef.changes));
+      if (shellEntry === undefined) return changes;
+      return Stream.unwrap(
+        Effect.sync(() => {
+          shellEntries.set(key, shellEntry);
+          return changes;
+        }),
+      ).pipe(
+        Stream.ensuring(
+          Effect.sync(() => {
+            if (shellEntries.get(key) === shellEntry) shellEntries.delete(key);
+          }),
+        ),
+      );
+    },
     loadEarlier: Effect.fn("EnvironmentThreads.loadEarlier")(function* (ref, options) {
       if (Option.isNone(historyController)) return { _tag: "noop" } as const;
       return yield* historyController.value.loadEarlier(
