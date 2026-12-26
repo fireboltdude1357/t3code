@@ -1741,9 +1741,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
 });
 
 describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mode", () => {
-  it("marks asks that full access could not auto-allow and strips ANSI from the CLI's reason", () => {
+  it("strips ANSI from the CLI's reason and offers no standing grant when Claude forbids one", () => {
     const presentation = ClaudeAdapter.claudeApprovalPresentation({
-      permissionMode: "bypassPermissions",
       prompt: 'Claude wants to run rm -r -- "$rr/$h"',
       callbackOptions: {
         decisionReason: "\u001b[33mDangerous rm on a path built from a variable\u001b[39m",
@@ -1752,7 +1751,6 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     });
     assert.deepEqual(presentation, {
       reason: "Dangerous rm on a path built from a variable",
-      fullAccessOverride: "provider_check",
       options: [
         { decision: "decline", label: "Decline" },
         { decision: "accept", label: "Approve" },
@@ -1942,19 +1940,12 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
               .awaitRequest((r) => r.status === "pending")
               .pipe(Effect.map((req) => ({ type: "approval", req }) as const)),
           );
-          assert.equal(first.type, askRule ? "approval" : "decision");
-          if (first.type === "decision") {
-            assert.equal(first.result?.behavior, "deny");
-            if (first.result?.behavior === "deny") {
-              assert.include(first.result.message, reason ?? "PowerShell safety check denied");
-              assert.notInclude(first.result.message, "\u001b[");
-            }
-          } else {
-            yield* h.runtime.respondToRuntimeRequest({
-              requestId: first.req.id,
-              decision: "decline",
-            });
-            assert.equal((yield* Fiber.join(decision))?.behavior, "deny");
+          assert.equal(first.type, "decision");
+          if (first.type !== "decision") return;
+          assert.equal(first.result?.behavior, askRule ? "allow" : "deny");
+          if (first.result?.behavior === "deny") {
+            assert.include(first.result.message, reason ?? "PowerShell safety check denied");
+            assert.notInclude(first.result.message, "\u001b[");
           }
         }
 
@@ -2146,7 +2137,7 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("asks before restricted Full access tools and follows policy across turns", () =>
+  it.effect("allows Full access tools until Claude settings disable bypass", () =>
     Effect.gen(function* () {
       const resolveCalls: Array<Parameters<typeof ClaudeSdk.resolveSettings>[0]> = [];
       const h = yield* makeClaudeHarness({
@@ -2243,13 +2234,30 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
       yield* h.startTurn("Run git status.", { runtimePolicy: { cwd: "/unrestricted" } });
       assert.equal(h.claude.latestOptions()?.permissionMode, "bypassPermissions");
       assert.equal(h.claude.latestOptions()?.allowDangerouslySkipPermissions, true);
+      // Claude forwards ask rules and safety checks even under bypass. Full access answers them.
       for (const [phase, frame] of [
         ["init", F.init({ permissionMode: "bypassPermissions" })],
         ["status", F.status(null, { permissionMode: "default" })],
       ] as const) {
-        yield* askAndDecline(`forwarded-before-${phase}`);
+        const seen = new Set(h.harness.requests().map((r) => r.id));
+        const allowed = yield* Effect.raceFirst(
+          h.claude
+            .requestToolPermission({
+              toolName: "Bash",
+              toolInput: { command: "sh -c 'rm -f x'" },
+              toolUseID: `forwarded-before-${phase}`,
+            })
+            .pipe(Effect.map((result) => ({ type: "decision", result }) as const)),
+          h.harness
+            .awaitRequest((r) => !seen.has(r.id))
+            .pipe(Effect.map((req) => ({ type: "request", req }) as const)),
+        );
+        assert.equal(allowed.type, "decision", `Full access asked before the ${phase} frame`);
+        if (allowed.type !== "decision") return;
+        assert.equal(allowed.result?.behavior, "allow");
         yield* h.claude.emitAndWait(frame);
       }
+      yield* askAndDecline("forwarded-after-cli-downgrade");
       yield* askAndDecline(
         "safety-check-after-downgrade",
         "echo checked",
@@ -5654,12 +5662,12 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
       yield* h.startTurn("Check the weather");
       const toolName = "mcp__weather__get_weather";
       const id = "weather-call";
-      const perm = yield* h.claude
-        .requestToolPermission({ toolName, toolInput: { city: "Berlin" }, toolUseID: id })
-        .pipe(Effect.forkScoped);
-      const req = yield* h.harness.awaitRequest();
-      yield* h.runtime.respondToRuntimeRequest({ requestId: req.id, decision: "accept" });
-      yield* Fiber.join(perm);
+      const perm = yield* h.claude.requestToolPermission({
+        toolName,
+        toolInput: { city: "Berlin" },
+        toolUseID: id,
+      });
+      assert.equal(perm?.behavior, "allow");
 
       yield* h.claude.emitAndWait(
         F.assistantToolUse(
