@@ -12176,5 +12176,14 @@
   "bb1270b2126e33f3": ["在 ", ["count"], " 个环境上"],
   "7411bdeb7cecff5d": ["退出 ", ["environment"], " 上的其他所有客户端？"],
   "a3ba97233cdeb61c": ["退出 ", ["count"], " 个环境上的其他所有客户端？"],
-  "5effc6199cade99e": ["来自其他机器的关联将失效：", ["machines"], "。"]
+  "5effc6199cade99e": ["来自其他机器的关联将失效：", ["machines"], "。"],
+  "74f17ae01b3c5212": "Unavailable machine",
+  "6e6ebe7b5468423d": "Where new projects and threads without a project start.",
+  "d63f4204b8084327": [["machine"], " isn't connected."],
+  "d76c0f530d2e26e0": [["machine"], " isn't connected, so new work starts on this device for now."],
+  "0d8b563b387f3e85": "Reset default machine to default",
+  "c53a265b6fc88071": "Default machine",
+  "038e4f6b5fc0bfb4": "Unavailable machine",
+  "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
+  "415be9664d98e332": "此设备"
 }
