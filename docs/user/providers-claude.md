@@ -36,6 +36,7 @@ Add a second Claude instance with **Add provider** in **Settings → Providers**
   - **Before the cache expires (beta)**: Automatically sends `/compact` shortly before the cache expires while history is still cached (falls back to **When you return** if missed).
   - **Never**: Disables idle compaction prompts.
   - **Scheduled tasks**: After a task continues a thread, T3 Code sends `/compact` right away when the next scheduled run in the same conversation comes after the cache expires. Runs started by a webhook do not trigger this. **Never** turns this off.
+- **Compact before cache expires**: A separate setting in **Settings → Threads** that also covers Codex threads. It sends `/compact` to idle threads at or above the chosen context size (150k tokens by default) shortly before their cache runs out, keeps working across server restarts, and skips snoozed, settled, and archived threads.
 
 ## Steering, usage limits, and tasks
 
