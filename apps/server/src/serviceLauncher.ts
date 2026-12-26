@@ -7,6 +7,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
 import { acquireServiceSelectionLock } from "./cloud/serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./cloud/userManagerOom.ts";
@@ -53,6 +54,8 @@ const HANDOFF_DELAY_MS = 2_000;
 // The client stops listening after 30s. Leave time to persist the selection and send acceptance.
 const UPDATE_REPLY_TIMEOUT_MS = 30_000;
 const UPDATE_SELECTION_BUDGET_MS = UPDATE_REPLY_TIMEOUT_MS - 5_000;
+// Runs before selection, so it counts against UPDATE_SELECTION_BUDGET_MS.
+const MIGRATION_CHECK_TIMEOUT_MS = 10_000;
 /**
  * Restarts whenever the trial reports it is still migrating: migrations scale with the database,
  * and a missed window rolls back the database, so the next attempt would pay the same cost.
@@ -693,6 +696,66 @@ export async function databaseBackupBlocker(
   const needed = (await canClone(dbPath, backupRoot)) ? clonedBytes : fullCopyBytes;
   if (free >= needed) return undefined;
   return `Not enough free disk space to back up the database before updating: ${gb(needed)} GB needed, ${gb(free)} GB free. Free up disk space and try again. The server was not stopped.`;
+}
+
+const isMigrationEntry = (entry: unknown): entry is readonly [number, string] =>
+  Array.isArray(entry) &&
+  entry.length === 2 &&
+  typeof entry[0] === "number" &&
+  typeof entry[1] === "string";
+
+// Older targets omit their migrations from preflight; any failure here means "back up".
+async function targetAddsMigrations(
+  baseDir: string,
+  targetVersion: string,
+  dbPath: string,
+  environment: Readonly<NodeJS.ProcessEnv>,
+): Promise<boolean> {
+  try {
+    const { stdout } = await NodeUtil.promisify(NodeChildProcess.execFile)(
+      runtimePaths(baseDir, targetVersion).entryPath,
+      [
+        "__service-preflight",
+        "--database-path",
+        dbPath,
+        "--launcher-protocol",
+        String(SERVICE_LAUNCHER_PROTOCOL),
+      ],
+      { env: environment, timeout: MIGRATION_CHECK_TIMEOUT_MS, killSignal: "SIGKILL" },
+    );
+    const preflight: unknown = JSON.parse(stdout.trim());
+    const migrations =
+      typeof preflight === "object" && preflight !== null && "migrations" in preflight
+        ? preflight.migrations
+        : undefined;
+    if (
+      !Array.isArray(migrations) ||
+      migrations.length === 0 ||
+      !migrations.every(isMigrationEntry)
+    ) {
+      return true;
+    }
+
+    const database = new NodeSqlite.DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const applied = new Set(
+        database
+          .prepare("SELECT migration_id, name FROM effect_sql_migrations")
+          .all()
+          .map((row) => `${String(row.migration_id)}_${String(row.name)}`),
+      );
+      return migrations.some(([id, name]) => !applied.has(`${id}_${name}`));
+    } finally {
+      database.close();
+    }
+  } catch {
+    return true;
+  }
+}
+
+// A trial that ran without a backup leaves its writes behind, which the previous version may not decode.
+function trialRollbackReason(pending: PendingServiceUpdate, reason: string): string {
+  return pending.skipDatabaseBackup === true ? `${reason}:no-backup` : reason;
 }
 
 // fs.copyFile cannot be cancelled. Both files are closed before this rejects, as Windows cannot
@@ -1867,7 +1930,10 @@ export class Launcher {
   async #startTrial(pending: PendingServiceUpdate): Promise<void> {
     if (await this.#deferForDiskSpace(() => this.#startTrial(pending))) return;
     try {
-      await backupDatabaseOnce(this.#baseDir, pending, this.#stopSignal.signal);
+      // Without a backup, rollback keeps the trial's writes, which the previous version may not decode.
+      if (pending.skipDatabaseBackup !== true) {
+        await backupDatabaseOnce(this.#baseDir, pending, this.#stopSignal.signal);
+      }
     } catch (error) {
       // A stop aborts the copy and leaves the update pending for the next start.
       if (this.#stopRequested) return;
@@ -2025,15 +2091,19 @@ export class Launcher {
       await reject("The requested target runtime is missing or incomplete.");
       return;
     }
-    // Failed checks must refuse updates rather than stop the server with unknown backup capacity.
-    const backupBlocker = await databaseBackupBlocker(
+    const backupDatabase = await targetAddsMigrations(
       this.#baseDir,
+      message.targetVersion,
       message.dbPath,
-      this.#backupSpaceProbe,
-    ).catch(
-      (error: unknown) =>
-        `Could not check that the database backup fits before updating: ${error instanceof Error ? error.message : String(error)}. The server was not stopped.`,
+      this.#environment,
     );
+    // Failed checks must refuse updates rather than stop the server with unknown backup capacity.
+    const backupBlocker = backupDatabase
+      ? await databaseBackupBlocker(this.#baseDir, message.dbPath, this.#backupSpaceProbe).catch(
+          (error: unknown) =>
+            `Could not check that the database backup fits before updating: ${error instanceof Error ? error.message : String(error)}. The server was not stopped.`,
+        )
+      : undefined;
     if (!child.process.connected) return;
     if (backupBlocker !== undefined) {
       await reject(backupBlocker);
@@ -2046,6 +2116,7 @@ export class Launcher {
       targetVersion: message.targetVersion,
       dbPath: message.dbPath,
       status: "pending",
+      ...(backupDatabase ? {} : { skipDatabaseBackup: true }),
     };
     const next: ServiceState = { ...this.#state, update: pending };
     try {
@@ -2067,13 +2138,16 @@ export class Launcher {
     }
     this.#timer = undefined;
     // Anything thrown outside its own fallback still leaves the offline backup to run.
-    const finishOnlineBackup = await startOnlineDatabaseBackup(
-      this.#baseDir,
-      pending,
-      this.#stopSignal.signal,
-      (line) => this.#log(line),
-      this.#backupSpaceProbe,
-    ).catch(() => undefined);
+    const finishOnlineBackup =
+      pending.skipDatabaseBackup === true
+        ? undefined
+        : await startOnlineDatabaseBackup(
+            this.#baseDir,
+            pending,
+            this.#stopSignal.signal,
+            (line) => this.#log(line),
+            this.#backupSpaceProbe,
+          ).catch(() => undefined);
     this.#child = null;
     await this.#terminate(child.process);
     await finishOnlineBackup?.();
@@ -2089,7 +2163,12 @@ export class Launcher {
       pending.targetVersion !== child.version
     ) {
       if (child.role === "trial" && pending?.status === "pending") {
-        await this.#returnToPrevious(pending, "rolled-back", "invalid-prepared", child);
+        await this.#returnToPrevious(
+          pending,
+          "rolled-back",
+          trialRollbackReason(pending, "invalid-prepared"),
+          child,
+        );
         return;
       }
       throw new Error("Trial child reported prepared for an unexpected update.");
@@ -2168,7 +2247,12 @@ export class Launcher {
       return;
     }
     this.#timer = undefined;
-    await this.#returnToPrevious(pending, "rolled-back", "prepared-timeout", child);
+    await this.#returnToPrevious(
+      pending,
+      "rolled-back",
+      trialRollbackReason(pending, "prepared-timeout"),
+      child,
+    );
   }
 
   async #handleExit(
@@ -2191,7 +2275,7 @@ export class Launcher {
       await this.#returnToPrevious(
         pending,
         "rolled-back",
-        `candidate-exited:${String(code ?? signal ?? "unknown")}`,
+        trialRollbackReason(pending, `candidate-exited:${String(code ?? signal ?? "unknown")}`),
       );
       return;
     }
