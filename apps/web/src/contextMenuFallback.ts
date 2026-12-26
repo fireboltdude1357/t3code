@@ -2,6 +2,7 @@ import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc"
 import { type M, mSource, msg } from "gt-react";
 
 import { watchBack } from "./components/ui/open-popups";
+import { isHTMLElement, isNode } from "./lib/domRealm";
 import { trackSafePolygon, type SafePolygonSide } from "./lib/safePolygon";
 import { focusedThreadPopout } from "./threadPopoutStore";
 
@@ -189,7 +190,11 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
   ],
 };
 
-function createIconElement(name: string, tone: "neutral" | "destructive"): SVGSVGElement | null {
+function createIconElement(
+  document: Document,
+  name: string,
+  tone: "neutral" | "destructive",
+): SVGSVGElement | null {
   const paths = ICON_PATHS[name];
   if (!paths || typeof document.createElementNS !== "function") {
     return null;
@@ -233,9 +238,8 @@ function clampMenuPosition(
 }
 
 function isNodeWithinMenuStack(target: EventTarget | null, menuStack: readonly HTMLDivElement[]) {
-  // Not `instanceof Node`: a thread pop-out's own nodes belong to its window.
-  if (typeof Node !== "undefined" && target !== null && "nodeType" in target) {
-    return menuStack.some((menu) => menu.contains(target as Node));
+  if (isNode(target)) {
+    return menuStack.some((menu) => menu.contains(target));
   }
   if (!target || typeof target !== "object") {
     return false;
@@ -282,20 +286,20 @@ export function showContextMenuFallback<T extends string>(
   source?: ContextMenuSource,
   m: M = mSource,
   minWidth?: number,
+  menuDocument?: Document,
 ): Promise<T | null> {
   dismissContextMenu();
   return new Promise<T | null>((resolve) => {
     // A thread pop-out's chat runs in this page, so the globals name the main window.
+    // The popped-out sidebar passes its own document instead.
     const popout = focusedThreadPopout();
-    const view = popout?.window ?? window;
-    const ownerDocument = popout?.window.document ?? document;
+    const ownerDocument = menuDocument ?? popout?.window.document ?? document;
+    const view = ownerDocument.defaultView ?? window;
     let focusedElement = ownerDocument.activeElement;
     while (focusedElement?.shadowRoot?.activeElement) {
       focusedElement = focusedElement.shadowRoot.activeElement;
     }
-    // Not `instanceof HTMLElement`: markup parsed in a pop-out belongs to its window.
-    const previouslyFocusedElement =
-      focusedElement !== null && "focus" in focusedElement ? (focusedElement as HTMLElement) : null;
+    const previouslyFocusedElement = isHTMLElement(focusedElement) ? focusedElement : null;
     // The button that opened this menu reports it open and names it, like the app's other menus.
     const menuButton =
       previouslyFocusedElement?.getAttribute("aria-haspopup") === "menu"
@@ -464,7 +468,7 @@ export function showContextMenuFallback<T extends string>(
     ) => {
       closeMenusFromLevel(level);
 
-      const menu = document.createElement("div");
+      const menu = ownerDocument.createElement("div");
       menu.className =
         "dropdown-glass fixed z-[10000] min-w-32 max-w-sm overflow-hidden rounded-lg bg-clip-padding text-popover-foreground outline-none [-webkit-app-region:no-drag]";
       menu.style.cssText =
@@ -485,7 +489,7 @@ export function showContextMenuFallback<T extends string>(
       );
       menu.tabIndex = -1;
 
-      const inner = document.createElement("div");
+      const inner = ownerDocument.createElement("div");
       inner.className =
         "max-h-[calc(100vh-0.5rem)] min-w-0 max-w-sm overflow-y-auto overflow-x-hidden p-1";
       inner.style.cssText =
@@ -493,7 +497,7 @@ export function showContextMenuFallback<T extends string>(
 
       for (const item of entries) {
         if (item.separatorBefore === true && inner.children.length > 0) {
-          const separator = document.createElement("div");
+          const separator = ownerDocument.createElement("div");
           separator.className = "mx-2 my-1 h-px bg-border";
           separator.style.cssText =
             "height:1px;margin:0.25rem 0.5rem;background:var(--contrast-border);";
@@ -503,7 +507,7 @@ export function showContextMenuFallback<T extends string>(
         }
 
         if (item.header === true) {
-          const header = document.createElement("div");
+          const header = ownerDocument.createElement("div");
           header.className = "px-2 py-1.5 font-medium text-muted-foreground text-xs";
           header.textContent = item.label;
           inner.appendChild(header);
@@ -514,7 +518,7 @@ export function showContextMenuFallback<T extends string>(
         const isLeafDestructive =
           !hasChildren && (item.destructive === true || item.id === ("delete" as T));
 
-        const button = document.createElement("button");
+        const button = ownerDocument.createElement("button");
         button.type = "button";
         const isDisabled = item.disabled === true;
         button.disabled = isDisabled;
@@ -542,30 +546,34 @@ export function showContextMenuFallback<T extends string>(
         if (typeof item.checked === "boolean") {
           button.setAttribute("role", "menuitemradio");
           button.setAttribute("aria-checked", item.checked ? "true" : "false");
-          const check = item.checked ? createIconElement("check", "neutral") : null;
+          const check = item.checked ? createIconElement(ownerDocument, "check", "neutral") : null;
           if (check) {
             button.appendChild(check);
           } else {
-            const spacer = document.createElement("span");
+            const spacer = ownerDocument.createElement("span");
             spacer.className = "size-4.5 shrink-0 sm:size-4";
             spacer.style.cssText = "display:inline-block;width:1rem;height:1rem;flex-shrink:0;";
             spacer.setAttribute("aria-hidden", "true");
             button.appendChild(spacer);
           }
         } else if (typeof item.iconImage === "string") {
-          const image = document.createElement("img");
+          const image = ownerDocument.createElement("img");
           image.src = item.iconImage;
           image.alt = "";
           image.className = "size-4.5 shrink-0 sm:size-4";
           button.appendChild(image);
         } else if (typeof item.icon === "string") {
-          const icon = createIconElement(item.icon, isLeafDestructive ? "destructive" : "neutral");
+          const icon = createIconElement(
+            ownerDocument,
+            item.icon,
+            isLeafDestructive ? "destructive" : "neutral",
+          );
           if (icon) {
             button.appendChild(icon);
           }
         }
 
-        const label = document.createElement("span");
+        const label = ownerDocument.createElement("span");
         label.className = "min-w-0 flex-1 truncate";
         label.textContent = item.label;
         button.appendChild(label);
@@ -573,7 +581,7 @@ export function showContextMenuFallback<T extends string>(
         if (item.detail) {
           // The comma gives screen readers a pause between label and detail.
           button.setAttribute("aria-label", `${item.label}, ${item.detail}`);
-          const detail = document.createElement("span");
+          const detail = ownerDocument.createElement("span");
           detail.className = "ms-auto shrink-0 ps-4 text-muted-foreground text-xs";
           detail.style.cssText =
             "margin-inline-start:auto;flex-shrink:0;padding-inline-start:1rem;color:var(--contrast-muted-foreground);font-size:0.75rem;";
@@ -584,7 +592,7 @@ export function showContextMenuFallback<T extends string>(
         if (hasChildren) {
           button.setAttribute("aria-haspopup", "menu");
           button.setAttribute("aria-expanded", "false");
-          const chevron = createIconElement("chevron-right", "neutral");
+          const chevron = createIconElement(ownerDocument, "chevron-right", "neutral");
           if (chevron) {
             chevron.setAttribute(
               "class",
@@ -771,7 +779,7 @@ export function showContextMenuFallback<T extends string>(
       submenuTriggerStack[level] = parentTrigger;
       backWatchStack[level] = watchBack(() => closeMenu(level));
 
-      requestAnimationFrame(() => {
+      view.requestAnimationFrame(() => {
         if (!parentTrigger) {
           clampMenuPosition(menu, preferredLeft, preferredTop, view);
           return;
@@ -806,7 +814,7 @@ export function showContextMenuFallback<T extends string>(
     ownerDocument.addEventListener("focusin", onFocusIn);
     view.addEventListener("blur", onWindowBlur);
 
-    requestAnimationFrame(() => {
+    view.requestAnimationFrame(() => {
       canDismissFromPointer = true;
     });
   });

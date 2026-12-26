@@ -4,6 +4,8 @@ import { lazy, Suspense, useEffect } from "react";
 import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
 import { DialogWindow } from "./DialogWindow";
 import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
+import { useOpenSidebarPopoutRoot } from "./sidebar/sidebarPopoutState";
+import { PortalContainerContext } from "./ui/portal-container";
 
 const LazyCustomSnoozeDialog = lazy(() =>
   import("./CustomSnoozeDialog").then((module) => ({ default: module.CustomSnoozeDialog })),
@@ -16,14 +18,22 @@ const LazyUseInAnotherAppDialog = lazy(() =>
 
 export function CustomSnoozeDialogHost() {
   const request = useCustomSnoozeRequest((state) => state.request);
+  const container = useOpenSidebarPopoutRoot(request?.container ?? null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolves any pending snooze request promise with null when the dialog host unmounts
   useEffect(() => () => finishCustomSnooze(null), []);
   if (!request) return null;
+  const dialog = (
+    <Suspense fallback={null}>
+      <LazyCustomSnoozeDialog />
+    </Suspense>
+  );
   return (
     <DialogWindow onWindowClosed={() => finishCustomSnooze(null)}>
-      <Suspense fallback={null}>
-        <LazyCustomSnoozeDialog />
-      </Suspense>
+      {container ? (
+        <PortalContainerContext value={container}>{dialog}</PortalContainerContext>
+      ) : (
+        dialog
+      )}
     </DialogWindow>
   );
 }
