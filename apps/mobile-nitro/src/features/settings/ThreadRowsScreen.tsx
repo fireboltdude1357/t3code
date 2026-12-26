@@ -48,7 +48,7 @@ import { MenuOverlay, type MenuItem } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { threadCardLines } from "../home/ThreadListRow.tsx";
-import { SettingsPage } from "./controls.tsx";
+import { SettingsPage, ToggleRow } from "./controls.tsx";
 
 const SAMPLE_ENVIRONMENT_ID = EnvironmentId.make("thread-rows-sample");
 const FALLBACK_PROVIDER_INSTANCE_ID = ProviderInstanceId.make("codex");
@@ -207,7 +207,9 @@ export function ThreadRowsScreen() {
   ] as const;
   const layout = resolveSidebarRowLayout(preferences.threadRowLayout, MOBILE_DEFAULT_STORED_LAYOUT);
   const rowLayout = withoutSidebarRowItem(layout, "terminals");
-  const isDefault = isDefaultSidebarRowLayout(layout, MOBILE_DEFAULT_STORED_LAYOUT);
+  const isDefault =
+    preferences.threadGroupProjectIcons &&
+    isDefaultSidebarRowLayout(layout, MOBILE_DEFAULT_STORED_LAYOUT);
   const sameHeight = layout.keepLines.length > 0;
 
   const edit = (change: (current: SidebarRowLayout) => SidebarRowLayout) => {
@@ -600,6 +602,13 @@ export function ThreadRowsScreen() {
               />
             </View>
           </View>
+          <GroupedSection title={m(msg("Group headings"))}>
+            <ToggleRow
+              title={m(msg("Project icons"))}
+              value={preferences.threadGroupProjectIcons}
+              onChange={(value) => void savePreferences({ threadGroupProjectIcons: value })}
+            />
+          </GroupedSection>
           <Fragment>
             <Button
               label={m(msg("Reset to default"))}
@@ -612,6 +621,7 @@ export function ThreadRowsScreen() {
                     readPreferences().threadRowLayoutSetAt,
                     new Date().toISOString(),
                   ),
+                  threadGroupProjectIcons: true,
                 })
               }
             />

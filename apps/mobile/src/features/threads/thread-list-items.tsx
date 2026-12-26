@@ -91,7 +91,12 @@ import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ThreadGroupIcon, ThreadGroupTint } from "./ThreadGroupEditSheet";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
-import { groupIconFallbacks, sameProjects } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  groupIconFallbacks,
+  sameProjects,
+  threadGroupHeadingProjects,
+  type ThreadGroupHeadingProjectLookups,
+} from "@t3tools/client-runtime/state/project-grouping";
 import type {
   ProjectFolderDot,
   ThreadListGroupHeading,
@@ -784,6 +789,8 @@ export type ThreadGroupHeadingActions = Pick<
  */
 export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: {
   readonly heading: ThreadListGroupHeading;
+  /** Null while project icons are off. */
+  readonly projectLookups: ThreadGroupHeadingProjectLookups | null;
   readonly sharedWakeLabelText: string | undefined;
   /** Every machine under the heading lets this connection change its threads. */
   readonly canEdit: boolean;
@@ -822,6 +829,9 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
   );
   const countLabel = `${heading.count}${heading.partial ? "+" : ""}`;
   const pullRequestLabel = `${heading.pullRequestCount}${heading.partial ? "+" : ""}`;
+  const projects = props.projectLookups
+    ? threadGroupHeadingProjects(heading.projectRefs, props.projectLookups)
+    : null;
   const settled = heading.section === "settled";
   const snoozed = heading.section === "snoozed";
   const pinned = heading.section === "pinned";
@@ -946,6 +956,7 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
         other: part`${{ shown: countLabel }} threads`,
       },
     )}`,
+    ...(projects ? [gt`Projects: ${{ names: projects.names }}`] : []),
     ...(props.sharedWakeLabelText ? [props.sharedWakeLabelText] : []),
     ...(heading.pullRequestCount > 0 ? [gt`Pull requests: ${{ count: pullRequestLabel }}`] : []),
   ].join(", ");
@@ -1006,6 +1017,27 @@ export const ThreadListGroupHeader = memo(function ThreadListGroupHeader(props: 
           >
             {heading.group.name}
           </Text>
+          {projects ? (
+            <View className="shrink-0 flex-row items-center gap-0.5">
+              {projects.shown.map(({ key, project, fallbackProjects }) => (
+                <ProjectFavicon
+                  key={key}
+                  environmentId={project.environmentId}
+                  faviconPath={project.faviconPath}
+                  projectIcon={project.projectIcon}
+                  size={16}
+                  projectTitle={project.title}
+                  workspaceRoot={project.workspaceRoot}
+                  fallbackProjects={fallbackProjects}
+                />
+              ))}
+              {projects.hiddenCount > 0 ? (
+                <Text className={cn("text-xs tabular-nums", mutedText)}>
+                  {`+${projects.hiddenCount}`}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
           {heading.dot ? (
             <View className={cn("h-1.5 w-1.5 rounded-full", FOLDER_DOT_CLASS_NAME[heading.dot])} />
           ) : null}
