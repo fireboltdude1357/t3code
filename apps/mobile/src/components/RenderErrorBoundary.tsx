@@ -6,6 +6,7 @@ import { ScrollView, View } from "react-native";
 import { AppText as Text } from "./ui/AppText";
 import { Button } from "./ui/Button";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
+import { reportError } from "../lib/errorReporter";
 import { errorDetailsPreview } from "./RenderErrorBoundary.logic";
 
 interface RenderErrorBoundaryProps {
@@ -70,6 +71,10 @@ export class RenderErrorBoundary extends Component<
   override componentDidCatch(error: unknown, info: { componentStack?: string }) {
     // A caught render error never reaches Observe's global handler.
     Observe.reportError(error);
+    reportError(error, {
+      source: "render-error-boundary",
+      ...(info.componentStack ? { component_stack: info.componentStack } : {}),
+    });
     this.setState({ componentStack: info.componentStack });
   }
 
