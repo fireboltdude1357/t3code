@@ -2061,6 +2061,137 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  // regression: #18386
+  it.effect("asks for the user only while a call Claude Code blocked still stands", () =>
+    Effect.gen(function* () {
+      const block = [
+        F.assistantToolUse({ id: "deploy", name: "Bash", input: { command: "deploy" } }),
+        F.permissionDenied("Bash", "deploy", "Deploys to production"),
+        F.toolResult({ toolUseId: "deploy", content: "Denied.", isError: true }),
+      ];
+      const call = (name: string, input: Record<string, unknown>, isError = false) => [
+        F.assistantToolUse({ id: "next", name, input }),
+        F.toolResult({ toolUseId: "next", content: "Result.", isError }),
+      ];
+      const outcome = Effect.fnUntraced(function* (h: ClaudeHarness, terminals = 1) {
+        const terminal = yield* h.awaitTerminal(terminals);
+        const notices = new Map(
+          h.harness
+            .eventsOf("turn_item.updated")
+            .flatMap(({ turnItem }) =>
+              turnItem.type === "system_notice" ? [[turnItem.id, turnItem.level]] : [],
+            ),
+        );
+        assert(terminal.status === "completed");
+        const asks = terminal.permissionDenied === true;
+        return `${asks ? "asks" : "done"}: ${[...notices.values()].join(", ")}`;
+      });
+
+      const send = "mcp__t3-code__send_to_user";
+      for (const [next, expected] of [
+        // Telling the user about the block is not a way past it.
+        [call(send, { message: "Blocked." }), "asks: warning"],
+        // T3 declines every plan Claude presents, but a plan it captured is a result.
+        [call("ExitPlanMode", { plan: "# Plan" }, true), "done: info"],
+        [call("ExitPlanMode", {}, true), "asks: warning"],
+      ] as const) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const h = yield* makeClaudeHarness();
+            yield* h.startTurn("Deploy it.");
+            const [toolUse] = next[0]!.type === "assistant" ? next[0]!.message.content : [];
+            if (toolUse?.type === "tool_use" && toolUse.name === "ExitPlanMode") {
+              yield* h.claude.requestToolPermission({
+                toolName: toolUse.name,
+                toolInput: toolUse.input as Record<string, unknown>,
+                toolUseID: toolUse.id,
+              });
+            }
+            yield* h.claude.emitAll([...block, ...next, F.result()]);
+            assert.equal(yield* outcome(h), expected);
+          }),
+        );
+      }
+
+      // The user's own steer answers the blocks before it, not one after it.
+      for (const blockedAgain of [false, true]) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const h = yield* makeClaudeHarness();
+            const turn = yield* h.startTurn("Deploy it.");
+            for (const frame of block) yield* h.claude.emitAndWait(frame);
+            yield* h.steerTurn(turn, "Skip the deploy.");
+            yield* h.claude.emitAll([
+              ...(blockedAgain ? block : [F.commandLifecycle(h.claude.promptUuid(1), "started")]),
+              F.result({ userMessageUuid: h.claude.promptUuid(1) }),
+            ]);
+            assert.equal(yield* outcome(h), blockedAgain ? "asks: warning" : "done: info");
+          }),
+        );
+      }
+
+      // A steer Claude never got answers nothing.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          let failOffer = false;
+          const h = yield* makeClaudeHarness({
+            query: {
+              onOffer: () =>
+                failOffer ? Effect.fail(claudeRunnerError("offer", "rejected offer")) : Effect.void,
+            },
+          });
+          const turn = yield* h.startTurn("Deploy it.");
+          for (const frame of block) yield* h.claude.emitAndWait(frame);
+          failOffer = true;
+          yield* Effect.flip(h.steerTurn(turn, "Skip the deploy."));
+          yield* h.claude.emitAll([F.result()]);
+          assert.equal(yield* outcome(h), "asks: warning");
+        }),
+      );
+
+      // A wake's call blocked after the user's next message started is not that message's block.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const h = yield* makeClaudeHarness();
+          yield* h.startTurn("Run the build in the background.");
+          yield* h.claude.emitAll([wakeTaskStarted, turnOneResult]);
+          yield* h.awaitTerminal(1);
+          yield* h.claude.emitAll([wakeNotification, wakeTurnInit, block[0]!]);
+          yield* h.awaitContinuation(1);
+          yield* h.startTurn("What is the status?", { providerTurnOrdinal: 2 });
+          yield* h.claude.emitAll([
+            block[1]!,
+            F.result({ userMessageUuid: h.claude.promptUuid(1) }),
+          ]);
+          assert.equal(yield* outcome(h, 2), "done: ");
+        }),
+      );
+
+      // A background agent and a wake can both be blocked while no run is attached.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const h = yield* makeClaudeHarness();
+          yield* h.startTurn("Run the build in the background.");
+          yield* h.claude.emitAll([wakeTaskStarted, turnOneResult]);
+          yield* h.awaitTerminal(1);
+          yield* h.claude.emitAndWait(F.permissionDenied("Bash", "agent-deploy", "No", "agent"));
+          const notice = yield* h.harness.awaitEventOf(
+            "turn_item.updated",
+            ({ turnItem }) => turnItem.type === "system_notice",
+          );
+          assert.isTrue(notice.sessionScoped);
+          // Its retry shares the row.
+          yield* h.claude.emitAndWait(F.permissionDenied("Bash", "agent-retry", "No", "agent"));
+          yield* h.claude.emitAll([wakeNotification, wakeTurnInit, ...block]);
+          yield* h.awaitContinuation(1);
+          yield* h.startWakeTurn("Background task completed.", { providerTurnOrdinal: 2 });
+          yield* h.claude.emitAll([wakeAssistant, wakeResult]);
+          assert.equal(yield* outcome(h, 2), "asks: info, warning");
+        }),
+      );
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("resolves cached managed policy from the configured home through the real SDK", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -4865,6 +4996,64 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       const systemPrompt = h.claude.latestOptions()?.systemPrompt as { readonly append?: string };
       const told = [systemPrompt.append, encodeJsonString(h.claude.offers())].join("\n");
       assert.match(told, /backgrounded by (the )?user/i);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("waits only for the command a steer moved to the background", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        query: { onBackgroundTasks: () => Effect.succeed(true) },
+      });
+      const turn = yield* h.startTurn("Start the dev server, then run the build and wait for it.");
+      const bash = (id: string, input: Record<string, unknown>) =>
+        F.assistantToolUse(
+          { id, name: "Bash", input },
+          { messageId: `msg-${id}`, userMessageUuids: [h.claude.promptUuid(0)] },
+        );
+      const server = { task_id: "server", task_type: "local_bash", description: "Dev server" };
+      const build = { task_id: "build", task_type: "local_bash", description: "Build" };
+      const awaited = () =>
+        h
+          .publishedRoster()
+          .filter((task) => task.awaited === true)
+          .map((task) => task.taskId);
+      yield* h.claude.emitAll([
+        bash("toolu-server", { command: "pnpm dev", run_in_background: true }),
+        F.taskStarted({
+          taskId: "server",
+          toolUseId: "toolu-server",
+          description: "Dev server",
+          isBackgrounded: true,
+          taskType: "local_bash",
+        }),
+        F.bgTasksChanged([server]),
+        bash("toolu-build", { command: "pnpm build" }),
+      ]);
+      yield* h.claude.emitAndWait(
+        F.taskStarted({
+          taskId: "build",
+          toolUseId: "toolu-build",
+          description: "Build",
+          isBackgrounded: false,
+          taskType: "local_bash",
+        }),
+      );
+      yield* h.steerTurn(turn, "What is 30 plus 14?");
+      yield* TestClock.adjust(0);
+      yield* h.claude.emitAndWait(F.bgTasksChanged([server, build]));
+      yield* h.harness.awaitMatchingEvent(() => h.publishedRoster().length === 2);
+      assert.deepEqual(awaited(), ["build"]);
+
+      // The agent can stop waiting, and a later roster must not mark the command again.
+      yield* h.runtime.awaitBackgroundTasks!({
+        providerThread: h.lastProviderThread(),
+        taskIds: ["build"],
+        awaited: false,
+      });
+      const logs = { task_id: "logs", task_type: "local_bash", description: "Logs" };
+      yield* h.claude.emitAndWait(F.bgTasksChanged([server, build, logs]));
+      yield* h.harness.awaitMatchingEvent(() => h.publishedRoster().length === 3);
+      assert.deepEqual(awaited(), []);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
