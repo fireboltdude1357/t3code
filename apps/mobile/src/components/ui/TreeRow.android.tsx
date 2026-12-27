@@ -10,8 +10,8 @@ import {
   TREE_PAD_Y,
   TreeRowBody,
   TreeRowControls,
-  TreeRowDeleteMenu,
   TreeRowDisclosure,
+  TreeRowMenu,
 } from "./TreeRow.shared";
 import type { TreeRowProps, TreeRowStop } from "./TreeRow.types";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
@@ -25,7 +25,7 @@ export { TREE_TEXT_INSET, TreeBranch } from "./TreeRow.shared";
  * sibling over that slot so TalkBack gets its own focus stop without nesting Pressables.
  */
 export function TreeRow(props: TreeRowProps) {
-  const { onPress, stop, onDelete } = props;
+  const { onPress, stop, onDelete, menuAction } = props;
   const { buttonSize } = useAndroidControlSizing();
   const { fontScale } = useWindowDimensions();
   const [headerBandHeight, setHeaderBandHeight] = useState<number | null>(null);
@@ -57,8 +57,12 @@ export function TreeRow(props: TreeRowProps) {
       accessibilityLabel={props.accessibilityLabel}
       accessibilityHint={props.accessibilityHint}
       accessibilityState={props.accessibilityState}
-      accessibilityActions={onDelete ? [{ name: "delete", label: onDelete.label }] : undefined}
+      accessibilityActions={[
+        ...(menuAction ? [{ name: "menu", label: menuAction.label }] : []),
+        ...(onDelete ? [{ name: "delete", label: onDelete.label }] : []),
+      ]}
       onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === "menu") menuAction?.run();
         if (event.nativeEvent.actionName === "delete") onDelete?.onPress();
       }}
       onPress={onPress}
@@ -76,15 +80,15 @@ export function TreeRow(props: TreeRowProps) {
     </View>
   );
 
-  if (!stop) {
-    return onPress && onDelete ? (
-      <TreeRowDeleteMenu title={props.title} onDelete={onDelete}>
-        {mainRow}
-      </TreeRowDeleteMenu>
-    ) : (
-      mainRow
-    );
-  }
+  const row = onPress ? (
+    <TreeRowMenu title={props.title} action={menuAction} onDelete={onDelete}>
+      {mainRow}
+    </TreeRowMenu>
+  ) : (
+    mainRow
+  );
+
+  if (!stop) return row;
 
   const endOffset = TREE_PAD_X + (onPress ? TREE_DISCLOSURE_SIZE : 0);
   // Before the first layout pass, estimate from footnote (19) + gap (2) + caption1 (17);
@@ -97,7 +101,7 @@ export function TreeRow(props: TreeRowProps) {
 
   return (
     <View className="relative">
-      {mainRow}
+      {row}
       <View
         pointerEvents="box-none"
         className="absolute justify-center"

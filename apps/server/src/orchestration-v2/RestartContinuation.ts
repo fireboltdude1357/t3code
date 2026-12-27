@@ -15,6 +15,7 @@ import type {
 } from "./ProjectionStore.ts";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { originalTaskId } from "./captain.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import {
@@ -53,8 +54,11 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
       fields: ReadonlyArray<K>,
       filter: ProjectionRecordFilter,
     ) => Effect.Effect<ProjectionRecords<K>, E>,
-    thread: Pick<ProjectionRuntimeRecoveryState["thread"], "id" | "lineage" | "forkedFrom">,
-    source: Pick<OrchestrationV2Run, "id" | "delegatedTaskId">,
+    thread: Pick<
+      ProjectionRuntimeRecoveryState["thread"],
+      "id" | "lineage" | "forkedFrom" | "takenOver"
+    >,
+    source: Pick<OrchestrationV2Run, "id" | "delegatedTaskId" | "requestedAt">,
   ) {
     const { turnItems } = yield* getThreadRecords(thread.id, ["turnItems"], {
       turnItemRunIds: [source.id],
@@ -63,9 +67,8 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
     });
     if (turnItems.some((item) => item.runId === source.id && item.type === "run_interrupt_request"))
       return true;
-    const { lineage, forkedFrom } = thread;
-    const taskId =
-      source.delegatedTaskId ?? (forkedFrom?.type === "node" ? forkedFrom.nodeId : undefined);
+    const { lineage } = thread;
+    const taskId = source.delegatedTaskId ?? originalTaskId(thread);
     if (
       lineage.relationshipToParent !== "subagent" ||
       lineage.parentThreadId === null ||
@@ -83,12 +86,22 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
       !isOrchestrationV2WorkActive(task.status)
     )
       return false;
-    return (
-      (yield* getThreadRecords(lineage.parentThreadId, ["turnItems"], {
+    const { turnItems: parentStops } = yield* getThreadRecords(
+      lineage.parentThreadId,
+      ["turnItems"],
+      {
         turnItemTypes: ["run_interrupt_request"],
         turnItemStatuses: ["completed"],
         turnItemRunIds: [task.runId],
-      })).turnItems.length > 0
+      },
+    );
+    // Work can start under a run that was stopped before, or a captain can take it over then.
+    const sinceMs = Math.max(
+      DateTime.toEpochMillis(source.requestedAt),
+      thread.takenOver == null ? 0 : Date.parse(thread.takenOver.at),
+    );
+    return parentStops.some(
+      (item) => DateTime.toEpochMillis(item.startedAt ?? item.updatedAt) >= sinceMs,
     );
   },
 );

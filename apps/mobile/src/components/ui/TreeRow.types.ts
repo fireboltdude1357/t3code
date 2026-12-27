@@ -37,6 +37,12 @@ export interface TreeRowProps {
   readonly stop?: TreeRowStop | null;
   /** Offered by a long press on a row that opens. */
   readonly onDelete?: TreeRowDelete | null;
+  /** Listed above Delete in the menu a long press opens. Only rows with `onPress` have it. */
+  readonly menuAction?: {
+    readonly label: string;
+    readonly image: string;
+    readonly run: () => void;
+  } | null;
   /** Precomputed ancestor vertical trunk lines for flattened virtualized rows. */
   readonly trunkLines?: ReadonlyArray<{ readonly level: number; readonly active: boolean }>;
 }

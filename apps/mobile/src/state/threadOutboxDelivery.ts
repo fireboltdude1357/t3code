@@ -1301,6 +1301,7 @@ export function createThreadOutboxDelivery(): {
                 ),
               }
             : {}),
+          ...(creation.captain ? { captain: true } : {}),
         },
         m,
       ),

@@ -10,7 +10,7 @@ import { cn } from "../../lib/cn";
 import { AppText } from "./AppText";
 import { SymbolView } from "./AppSymbol";
 import { Menu } from "./Menu";
-import type { TreeBranchProps, TreeRowDelete, TreeRowProps } from "./TreeRow.types";
+import type { TreeBranchProps, TreeRowProps } from "./TreeRow.types";
 
 const PAD_X = 16;
 const PAD_Y = 12;
@@ -47,23 +47,36 @@ const indentOf = (level: number) =>
   PAD_X + Math.min(level, WIDE_LEVELS) * INDENT + Math.max(level - WIDE_LEVELS, 0) * DEEP_INDENT;
 
 /** `children` is the row's own pressable, which the menu adds its long press to. */
-export function TreeRowDeleteMenu(props: {
+export function TreeRowMenu(props: {
   readonly title: string;
-  readonly onDelete: TreeRowDelete;
+  readonly action: TreeRowProps["menuAction"];
+  readonly onDelete: TreeRowProps["onDelete"];
   readonly accessibility?: AccessibilityProps;
   readonly children: ReactElement;
 }) {
-  const { onDelete } = props;
+  const { action, onDelete } = props;
+  if (!action && !onDelete) return props.children;
   return (
     <Menu
       {...props.accessibility}
       shouldOpenOnLongPress
       title={props.title}
       actions={[
-        { id: "delete", title: onDelete.label, image: "trash", attributes: { destructive: true } },
+        ...(action ? [{ id: "run", title: action.label, image: action.image }] : []),
+        ...(onDelete
+          ? [
+              {
+                id: "delete",
+                title: onDelete.label,
+                image: "trash",
+                attributes: { destructive: true },
+              },
+            ]
+          : []),
       ]}
       onPressAction={({ nativeEvent }) => {
-        if (nativeEvent.event === "delete") onDelete.onPress();
+        if (nativeEvent.event === "run") action?.run();
+        if (nativeEvent.event === "delete") onDelete?.onPress();
       }}
     >
       {props.children}
