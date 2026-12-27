@@ -84,6 +84,8 @@ const QueuedNewChat = Schema.Struct({
   pullRequestReference: Schema.optional(Schema.String),
   /** The group the thread starts in, under the group's name when it is sent. */
   group: Schema.optional(ThreadGroup),
+  /** The thread starts as a captain. */
+  captain: Schema.optional(Schema.Boolean),
   /** Context chips the first message carries, such as the pull request it is about. */
   context: Schema.optional(OrchestrationMessageContext),
   createdAt: Schema.String,
@@ -407,6 +409,7 @@ async function deliver(chat: QueuedNewChat) {
                     ),
                   }
                 : {}),
+              ...(chat.captain ? { captain: true } : {}),
             },
             ...(isWorktree
               ? {

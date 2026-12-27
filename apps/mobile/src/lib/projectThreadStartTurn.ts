@@ -37,6 +37,7 @@ export interface ProjectThreadStartTurnSpec {
   readonly worktreeRepositories?: ReadonlyArray<string>;
   /** The group the new thread starts in. */
   readonly group?: ThreadGroup;
+  readonly captain?: boolean;
 }
 
 export function buildProjectThreadStartTurnInput(
@@ -74,6 +75,7 @@ export function buildProjectThreadStartTurnInput(
         worktreePath: isWorktree ? null : spec.worktreePath,
         createdAt: spec.createdAt,
         ...(spec.group ? { group: spec.group } : {}),
+        ...(spec.captain ? { captain: true } : {}),
       },
       ...(isWorktree
         ? {
