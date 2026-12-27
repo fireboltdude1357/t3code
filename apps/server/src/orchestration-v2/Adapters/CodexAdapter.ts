@@ -10417,11 +10417,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 mcpServerNames,
               );
               const asyncCompaction = yield* backgroundCompactionEnabled;
-              const mcpSession = yield* readThreadMcpSession(
-                appThreadId,
-                threadInput.runtimePolicy?.cwd,
-                mcpServerNames,
-              );
               const resume = resumeNativeThread(nativeThreadId, mcpServerNames, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
