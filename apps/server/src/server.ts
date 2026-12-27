@@ -58,7 +58,7 @@ import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as AsarSafeFileSystem from "./AsarSafeFileSystem.ts";
 import * as ProcessLauncher from "./process/ProcessLauncher.ts";
-import * as SpawnWorker from "./process/SpawnWorker.ts";
+import * as SpawnHost from "./process/SpawnHost.ts";
 import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
 import * as PullRequestHttp from "./pullRequest/http.ts";
 import * as PreviewHttp from "./preview/http.ts";
@@ -463,7 +463,7 @@ const layerHttpServer = Layer.unwrap(
       : layerListen;
     return PrivateNetworkListener.layer(() => httpServer!).pipe(
       Layer.provideMerge(layerServe),
-      Layer.merge(SpawnWorker.layerServer),
+      Layer.merge(SpawnHost.layerServer),
       Layer.merge(layerFileSystem),
     );
   }),
@@ -476,7 +476,7 @@ const layerHttpServer = Layer.unwrap(
 const layerPlatformServices = DocumentText.layer.pipe(
   Layer.provideMerge(ProcessLauncher.layerServer),
   Layer.provideMerge(
-    Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, SpawnWorker.layerServer, layerFileSystem),
+    Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, SpawnHost.layerServer, layerFileSystem),
   ),
 );
 
