@@ -76,6 +76,8 @@ const SETTINGS_SEARCH_TERMS = {
   SettingsThreadRows: [
     msg("Swipe actions"),
     msg("Full swipe"),
+    msg("Group headings"),
+    msg("Project icons"),
     msg({ context: "settings search keyword" })`thread list`,
     msg({ context: "settings search keyword" })`customize`,
     msg({ context: "settings search keyword" })`layout`,
