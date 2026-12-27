@@ -1572,6 +1572,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
         const pt = thread.currentProviderThread();
         assert.equal(yield* session.hasPendingBackgroundWorkForThread!(pt), failure === "remove");
+        const isTaskRunning = yield* session.backgroundTaskProbeAfterStop!(pt);
+        assert.equal(isTaskRunning(ids[0]), failure === "remove");
+        assert.isFalse(isTaskRunning(ids[1]));
         if (failure === "remove") yield* session.stopTask!({ providerThread: pt, taskId: ids[0] });
         assert.isFalse(yield* session.hasPendingBackgroundWorkForThread!(pt));
       }),
@@ -1597,7 +1600,9 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             sentMessage: childResult.message,
           });
         yield* turn.interrupt(userStop ? { requestRuntimeRestart: true } : {});
-        assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+        const terminal = yield* turn.awaitTerminal();
+        assert.equal(terminal.status, "interrupted");
+        assert.equal(terminal.childTurnsContinue === true, !userStop);
         assert.equal(yield* session.hasPendingBackgroundWork!, !userStop);
         if (!userStop)
           assert.deepEqual(yield* mcp.takeToolResult(threadId, "send_to_user", childResult), {
@@ -1813,7 +1818,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
   ])("tells a stopped subagent's old report from its next run when it comes $when", (row) =>
     Effect.gen(function* () {
       const offered = yield* Deferred.make<string | null>();
-      const { harness, thread } = yield* openResumed([
+      const { harness, thread, session } = yield* openResumed([
         ...launchedAndRunning,
         ...interruptSeq(CHILD),
         // Interrupting the agent also drops the wake this report asked for.
@@ -1822,14 +1827,24 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         execInt(),
         ...promptSeq(),
         execStart(),
+        delivered(turnNativeId(2, yield* DateTime.now)),
         ...row.next,
       ]).pipe(
         offerLayer((request) => Deferred.succeed(offered, request.detail).pipe(Effect.asVoid)),
       );
       const turn = yield* thread.startTurn("hi");
-      yield* harness.awaitEventOf("subagent.updated", (e) => e.subagent.childThreadId !== null);
+      const { subagent } = yield* harness.awaitEventOf(
+        "subagent.updated",
+        (e) => e.subagent.childThreadId !== null,
+      );
       yield* turn.interrupt({ requestRuntimeRestart: true });
       assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      // The child's end or cancellation report can still be in flight when Stop settles.
+      const isTaskRunning = yield* session.backgroundTaskProbeAfterStop!(
+        thread.currentProviderThread(),
+      );
+      assert.isFalse(isTaskRunning(subagent.nativeTaskRef!.nativeId!));
+      if (row.afterStop.length > 0) assert.isFalse(yield* session.hasPendingBackgroundWork!);
       yield* thread.turn("go ahead");
       const detail = yield* Deferred.await(offered);
       if (row.again.includes("completed")) assert.include(detail, "AGAIN_OK");
@@ -2553,6 +2568,15 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       const unresolved = thread.currentProviderThread();
       yield* session.unloadThread!({ providerThread: unresolved });
       assert.isTrue(yield* session.hasPendingBackgroundWorkForThread!(unresolved));
+      const isTaskRunning = yield* session.backgroundTaskProbeAfterStop!({
+        ...unresolved,
+        pendingBackgroundTasks: [
+          { taskId: "cm_running", kind: "background_task" },
+          { taskId: "stopped", kind: "subagent" },
+        ],
+      });
+      assert.isTrue(isTaskRunning("cm_running"));
+      assert.isFalse(isTaskRunning("stopped"));
       const providerThread = yield* session.resumeThread({ providerThread: unresolved });
       assert.deepEqual(
         providerThread.pendingBackgroundTasks?.map((t) => t.taskId),
@@ -2660,7 +2684,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
-  it.effect.each(["delivered", "pending", "cancelled"] as const)(
+  it.effect.each(["delivered", "answered", "pending", "cancelled"] as const)(
     "reconciles a %s steer after reconnect without losing its execution",
     (delivery) =>
       Effect.gen(function* () {
@@ -2670,14 +2694,18 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           {},
           "succeeded",
           {},
-          delivery === "delivered" ? [STEER_ID, nextInbox] : [],
+          delivery === "delivered" || delivery === "answered" ? [STEER_ID, nextInbox] : [],
         );
+        const atPromptStart = delivery === "delivered" || delivery === "pending" ? true : undefined;
         const { harness, thread } = yield* openResumed(
           [
             ...promptSeq("<any>", PROMPT_ID),
             ...(delivery === "pending" ? [goalEv(nativeGoal("active"))] : []),
             ...steerSeq(STEER_ID, "steered"),
             ...steerSeq(nextInbox, "steered"),
+            ...(delivery === "answered"
+              ? [textEnded("msg_assistant_gap", "Sent while down.")]
+              : []),
             ...reconnect.slice(0, 2),
             ...(delivery === "pending"
               ? [...req("rpc.call", "<any>", { output: { unreadable: true } }), ...emptyShells]
@@ -2722,16 +2750,8 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           [
             [STEER_MSG_ID, "pending", undefined],
             [nextId, "pending", undefined],
-            [
-              STEER_MSG_ID,
-              delivery === "cancelled" ? "cancelled" : "completed",
-              delivery === "cancelled" ? undefined : true,
-            ],
-            [
-              nextId,
-              delivery === "cancelled" ? "cancelled" : "completed",
-              delivery === "cancelled" ? undefined : true,
-            ],
+            [STEER_MSG_ID, delivery === "cancelled" ? "cancelled" : "completed", atPromptStart],
+            [nextId, delivery === "cancelled" ? "cancelled" : "completed", atPromptStart],
           ],
         );
         if (delivery === "pending") assert.include(asstTexts(harness), "Steer processed");
@@ -2887,6 +2907,84 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           ["pending", "completed"],
         );
       }
+    }),
+  );
+
+  it.effect("does not place a steer found in history after the answer it already got", () =>
+    Effect.gen(function* () {
+      const { harness, thread } = yield* openResumed([
+        ...promptSeq("<any>", PROMPT_ID),
+        execStart(),
+        ...steerSeq(STEER_ID, "steered"),
+        textEnded("msg_steer_reply", "Steer processed"),
+        execOk(),
+        out("session.inbox.list", { sessionID: SESSION }),
+        reply("session.inbox.list", { data: [] }),
+        out("message.list", { sessionID: SESSION, order: "desc", limit: "50" }),
+        reply("message.list", {
+          data: [
+            {
+              id: "msg_sessionexecutionsucceeded0000",
+              time: { created: 4 },
+              type: "idle",
+              outcome: "succeeded",
+            },
+            { id: STEER_ID, time: { created: 2 }, type: "user", text: "steered" },
+          ],
+          cursor: {},
+        }),
+      ]);
+      const turn = yield* thread.startTurn("hi");
+      yield* turn.steer("steered");
+      assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      assert.include(asstTexts(harness), "Steer processed");
+      assert.deepEqual(
+        harness.eventsOf("steer.updated").map((e) => [e.status, e.atPromptStart]),
+        [
+          ["pending", undefined],
+          ["completed", undefined],
+        ],
+      );
+    }),
+  );
+
+  it.effect.each([
+    { answer: "refused", status: 400, tag: "InvalidRequestError" },
+    { answer: "lost", status: 502, tag: "UnknownError" },
+  ])("ends a turn whose first steer was $answer and second was read unseen", ({ status, tag }) =>
+    Effect.gen(function* () {
+      const lostMessage = MessageId.make("message:opencode2-adapter:lost-steer");
+      const { harness, thread } = yield* openResumed([
+        ...promptSeq("<any>", PROMPT_ID),
+        execStart(),
+        ...req("session.prompt", "<any>", { status, body: { _tag: tag, message: "failed" } }),
+        ...steerSeq(STEER_ID, "steered"),
+        execOk(),
+        ...reqData("session.inbox.list", { sessionID: SESSION }, []),
+        ...msgList(
+          [
+            {
+              id: "msg_sessionexecutionsucceeded0000",
+              time: { created: 4 },
+              type: "idle",
+              outcome: "succeeded",
+            },
+            { id: STEER_ID, time: { created: 2 }, type: "user", text: "steered" },
+          ],
+          { limit: "50" },
+        ),
+      ]);
+      const turn = yield* thread.startTurn("hi");
+      const lost = yield* turn.steer("lost", { messageId: lostMessage }).pipe(Effect.result);
+      assert.deepInclude(lost, { _tag: "Failure" });
+      yield* turn.steer("steered");
+      yield* harness
+        .awaitEventOf(
+          "steer.updated",
+          (event) => event.messageId === STEER_MSG_ID && event.status === "completed",
+        )
+        .pipe(Effect.timeout("5 seconds"), TestClock.withLive);
+      assert.equal((yield* turn.awaitTerminal()).status, "completed");
     }),
   );
 
@@ -3463,7 +3561,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           message: "<string>",
         }),
       ];
-      const harness = yield* openHarness([
+      const entries: ReadonlyArray<ProviderReplayEntry> = [
         ...opening,
         ...reqData("session.get", { sessionID: SESSION }, sessionInfo()),
         ...openRequests(),
@@ -3502,18 +3600,40 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             cursor: {},
           },
         ),
-      ]);
+      ];
+      const [reading, resume] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+      const harness = yield* openHarness(entries, {
+        beforeResponse: (path) =>
+          path === `/api/session/${CHILD}/message`
+            ? Deferred.succeed(reading, undefined).pipe(Effect.andThen(Deferred.await(resume)))
+            : Effect.void,
+      });
       const thread = yield* harness.ensureThread({
         existingProviderThread: baseProviderThread(yield* DateTime.now),
       });
       assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
-      const outcome = yield* harness.session.subagentOutcome!({
-        providerThread: thread.currentProviderThread(),
-        subagentId: NodeId.make("node:leftover"),
+      const providerThread = thread.currentProviderThread();
+      const ids = yield* IdAllocator.IdAllocatorV2;
+      const subagentId = ids.derive.nodeFromProviderItem({
+        driver: providerThread.driver,
+        nativeItemId: "leftover",
+      });
+      const checking = yield* harness.session.subagentOutcome!({
+        providerThread,
+        subagentId,
         nativeThreadId: CHILD,
         startedAt: DateTime.makeUnsafe(1),
-      });
+      }).pipe(Effect.forkChild);
+      yield* Deferred.await(reading);
+      const isTaskRunning = yield* harness.session.backgroundTaskProbeAfterStop!(providerThread);
+      assert.isTrue(isTaskRunning("leftover"));
+      assert.isFalse(isTaskRunning("another"));
+      yield* Deferred.succeed(resume, undefined);
+      const outcome = yield* Fiber.join(checking);
       assert.deepInclude(outcome, { status: "completed", result: "CHILD_OK" });
+      assert.isFalse(
+        (yield* harness.session.backgroundTaskProbeAfterStop!(providerThread))("leftover"),
+      );
     }),
   );
 
