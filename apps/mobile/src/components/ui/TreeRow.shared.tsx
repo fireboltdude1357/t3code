@@ -49,34 +49,23 @@ const indentOf = (level: number) =>
 /** `children` is the row's own pressable, which the menu adds its long press to. */
 export function TreeRowMenu(props: {
   readonly title: string;
-  readonly action: TreeRowProps["menuAction"];
-  readonly onDelete: TreeRowProps["onDelete"];
+  readonly actions: NonNullable<TreeRowProps["menuActions"]>;
   readonly accessibility?: AccessibilityProps;
   readonly children: ReactElement;
 }) {
-  const { action, onDelete } = props;
-  if (!action && !onDelete) return props.children;
   return (
     <Menu
       {...props.accessibility}
       shouldOpenOnLongPress
       title={props.title}
-      actions={[
-        ...(action ? [{ id: "run", title: action.label, image: action.image }] : []),
-        ...(onDelete
-          ? [
-              {
-                id: "delete",
-                title: onDelete.label,
-                image: "trash",
-                attributes: { destructive: true },
-              },
-            ]
-          : []),
-      ]}
+      actions={props.actions.map((action) => ({
+        id: action.id,
+        title: action.label,
+        image: action.image,
+        ...(action.destructive ? { attributes: { destructive: true } } : {}),
+      }))}
       onPressAction={({ nativeEvent }) => {
-        if (nativeEvent.event === "run") action?.run();
-        if (nativeEvent.event === "delete") onDelete?.onPress();
+        props.actions.find((action) => action.id === nativeEvent.event)?.onPress();
       }}
     >
       {props.children}

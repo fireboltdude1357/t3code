@@ -1,13 +1,14 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
+  awaitsCaptainReply,
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadShell,
   type ThreadCaptain,
 } from "@t3tools/contracts/orchestrationV2";
-import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { CAPTAIN_ROLE_ITEM_PREFIX, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
@@ -29,6 +30,7 @@ import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
 } from "./threadRequests.ts";
+import { resolveSubagentMetadata } from "./subagentDisplay.ts";
 import { isAnsweringChildQuestion } from "./threadShell.ts";
 import type { ThreadListStatus } from "./threadStatus.ts";
 import type { ThreadSubagentOverviewRow } from "./threadSubagents.ts";
@@ -169,23 +171,26 @@ export function selectCaptainConversation(
 
 /**
  * Whether the user's last message still has no answer below it. One from before the promotion
- * was not the captain's to answer, so the marker of a role change ends the search too.
+ * was not the captain's to answer, so the marker of a role change ends the search too. Schedules
+ * and commands such as /compact want no answer.
  */
 function awaitsReply(shown: ReadonlyArray<Row>): boolean {
   const last = shown.findLast(
     ({ item }) =>
-      item.type === "user_message" ||
+      (item.type === "user_message" && awaitsCaptainReply(item)) ||
       item.type === "dynamic_tool" ||
       (item.type === "system_notice" && item.captainThread === undefined),
   );
-  return last?.item.type === "user_message" && last.item.createdBy === "user";
+  return last?.item.type === "user_message";
 }
 
 /** What the captain is doing to its threads: its last step since anyone spoke. Null for other work. */
 function captainActivity(rows: ReadonlyArray<Row>, resolve: M): string | null {
-  const runId = rows.at(-1)?.item.runId;
+  // Markers of what happened to its threads belong to no turn and can land in the middle of one.
+  const runId = rows.findLast(({ item }) => item.type !== "system_notice")?.item.runId;
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const { item } = rows[index]!;
+    if (item.type === "system_notice") continue;
     if (item.runId !== runId) return null;
     switch (item.type) {
       case "user_message":
@@ -682,14 +687,12 @@ export function captainCountsText(counts: CaptainCounts, resolve: M): string | n
 /** A thread a captain has at work. */
 export interface CaptainWorker extends ScopedThreadRef {
   readonly since: string | null;
-  readonly providerInstanceId: ProviderInstanceId;
 }
 
 export interface CaptainWork {
   /** When the oldest of its threads at work started. */
   readonly since: string | null;
-  /** The agents that run them, each once. */
-  readonly providers: ReadonlyArray<Pick<CaptainWorker, "environmentId" | "providerInstanceId">>;
+  readonly any: boolean;
 }
 
 /** What a captain's row says of its threads at work. One that waits for the user is not. */
@@ -700,10 +703,7 @@ export function captainWork(
   const waiting = threadKeys(needsYou);
   const working = workers.filter((worker) => !waiting.has(threadKey(worker)));
   const starts = working.flatMap(({ since }) => (since === null ? [] : [since])).sort();
-  const providers = new Map(
-    working.map((worker) => [`${worker.environmentId}:${worker.providerInstanceId}`, worker]),
-  );
-  return { since: starts[0] ?? null, providers: [...providers.values()] };
+  return { since: starts[0] ?? null, any: working.length > 0 };
 }
 
 /**
@@ -716,7 +716,7 @@ export function captainRowStatus(
   work: CaptainWork,
 ): { readonly status: ThreadListStatus; readonly workingSince: string | null } {
   const own = status === "working" || status === "preparing";
-  if (!own && !(work.providers.length > 0 && (status === "waiting" || status === "ready"))) {
+  if (!own && !(work.any && (status === "waiting" || status === "ready"))) {
     return { status, workingSince: null };
   }
   const turnEnd = captain.latestRun?.completedAt;
@@ -744,8 +744,15 @@ export function captainRowLine(
   return text === null ? null : { text, working: 0 };
 }
 
-export type CaptainThreadGroup = "needsYou" | "working" | "waiting" | "failed" | "done";
-export const CAPTAIN_THREAD_GROUPS = ["needsYou", "working", "waiting", "failed", "done"] as const;
+export const CAPTAIN_THREAD_GROUPS = [
+  "needsYou",
+  "working",
+  "waiting",
+  "failed",
+  "done",
+  "stopped",
+] as const;
+export type CaptainThreadGroup = (typeof CAPTAIN_THREAD_GROUPS)[number];
 
 const threadKeys = (threads: ReadonlyArray<EnvironmentThreadShell>): ReadonlySet<string> =>
   new Set(threads.map(({ environmentId, id }) => threadKey({ environmentId, threadId: id })));
@@ -760,7 +767,8 @@ function captainThreadGroup(
   // The captain recovers from a failure, so it is not the user's to settle.
   if (row.status === "failed") return "failed";
   if (row.status === "pending" || row.status === "waiting") return "waiting";
-  return row.active ? "working" : "done";
+  if (row.active) return "working";
+  return row.status === "completed" ? "done" : "stopped";
 }
 
 /** Sorts a captain's threads by what the user should know about them first. */
@@ -800,6 +808,46 @@ export function orderCaptainRows(
     tree.rank = Math.min(tree.rank, rank);
   }
   return trees.sort((a, b) => a.rank - b.rank).flatMap((tree) => tree.rows);
+}
+
+export interface CaptainThreadModel {
+  readonly label: string;
+  /** Undefined while its machine's providers are unknown. */
+  readonly provider: ServerProvider | undefined;
+}
+
+/** The model a captain's thread runs on, by the name its picker has. */
+export function captainThreadModel(
+  row: Pick<ThreadSubagentOverviewRow, "childShell" | "subagent" | "rawSubagent">,
+  providersOf: (
+    remoteEnvironmentId: EnvironmentId | undefined,
+  ) => ReadonlyArray<ServerProvider> | undefined,
+  resolve: M,
+): CaptainThreadModel | null {
+  const { childShell, subagent } = row;
+  const selection = childShell?.modelSelection ?? subagent?.modelSelection;
+  const instanceId = selection?.instanceId ?? subagent?.providerInstanceId;
+  const provider = providersOf((row.rawSubagent ?? subagent)?.remoteChild?.environmentId)?.find(
+    (candidate) => candidate.instanceId === instanceId,
+  );
+  const { modelLabel, modelSlug } = resolveSubagentMetadata(
+    { model: selection?.model ?? subagent?.model ?? null, provider },
+    resolve,
+  );
+  return modelSlug === null ? null : { label: modelLabel, provider };
+}
+
+/** The model all of a captain's threads run on, to name once instead of on every row. */
+export function sharedCaptainModel(
+  models: ReadonlyArray<CaptainThreadModel | null>,
+): CaptainThreadModel | null {
+  const [first = null] = models;
+  if (first === null) return null;
+  return models.every(
+    (model) => model?.label === first.label && model.provider?.driver === first.provider?.driver,
+  )
+    ? first
+    : null;
 }
 
 /**

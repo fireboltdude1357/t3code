@@ -79,6 +79,7 @@ import {
   orchestrationV2RunWorkStartedAt,
   RUN_STOPPED_BY_USER_REASON,
   WORKSPACE_MISSING_ERROR_CODE,
+  isNativeMaintenanceCommand,
 } from "@t3tools/contracts/orchestrationV2";
 import { orchestratorMcpQuestionBlocksSend } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId, type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -192,7 +193,6 @@ import {
   followUpOwnerRun,
   goalCommandStopsActiveRun,
   isActiveRun,
-  isNativeMaintenanceCommand,
   providerSwitchWaitsForTurn,
   providerTurnCapabilities,
   resolveMessageDispatch,
@@ -200,7 +200,7 @@ import {
   unattendedSteerAllowed,
 } from "./CommandPolicy.ts";
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptStore.ts";
-import { idleCompactionWindow } from "./IdleCompaction.ts";
+import { idleCompactionWindow, isStaleReturnCompaction } from "./IdleCompaction.ts";
 import {
   ContextHandoffServiceV2,
   readForkHistoryItems,
@@ -262,6 +262,8 @@ import {
   emptyProjection,
   isSnoozed,
   threadShellFromProjection,
+  ProjectionStoreReadError,
+  ProjectionStoreThreadNotFoundError,
   ProjectionStoreV2,
   type ProjectionRecordField,
   type ProjectionTimelinePage,
@@ -314,6 +316,7 @@ import {
 import {
   canBeCaptain,
   captainRoleNotice,
+  captainSaidNotice,
   captainThreadNotice,
   isRunBy,
   originalTaskId,
@@ -493,6 +496,18 @@ function runtimePolicyCeilingCause(error: unknown) {
   let current = error;
   while (isOrchestratorDispatchError(current)) current = current.cause;
   return isRuntimePolicyAboveCeilingError(current) ? current : undefined;
+}
+
+const isProjectionStoreReadError = Schema.is(ProjectionStoreReadError);
+const isProjectionStoreThreadNotFoundError = Schema.is(ProjectionStoreThreadNotFoundError);
+
+/** Planning could not read its state, which says nothing about the command itself. */
+function isPlanningReadFailure(error: unknown) {
+  let current = error;
+  while (isOrchestratorDispatchError(current)) current = current.cause;
+  return isOrchestratorProjectionError(current)
+    ? !isProjectionStoreThreadNotFoundError(current.cause)
+    : isProjectionStoreReadError(current);
 }
 
 export class OrchestratorRuntimeModeAboveCeilingError extends Schema.TaggedError<OrchestratorRuntimeModeAboveCeilingError>()(
@@ -2262,6 +2277,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     },
   );
+
+  // A goal starts turn after turn, while a captain ends its turn and waits for its threads.
+  const refuseCaptainGoal = (
+    command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+    thread: Pick<OrchestrationV2AppThread, "captain">,
+    goal: NonNullable<ReturnType<typeof parseGoalCommand>>,
+  ) =>
+    thread.captain != null && (goal.type === "set" || goal.type === "resume")
+      ? Effect.fail(
+          new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause:
+              "A captain does not run goals. Tell it what you want in a normal message instead.",
+          }),
+        )
+      : Effect.void;
 
   const mapDispatchError =
     (command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">) =>
@@ -4315,7 +4347,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (retry === undefined) return false;
     const { run, delayMs } = retry;
     const commandId = CommandId.make(`command:restart-continuation-retry:${run.id}`);
-    // A start retry is not a crash: carry the crash budget forward unchanged.
+    // A start retry is not a crash: carry the crash budget and waiting runs forward unchanged.
     const previous =
       run.restartContinuationOfRunId === undefined
         ? undefined
@@ -4324,8 +4356,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               `effect:restart-continuation:${run.restartContinuationOfRunId}`,
             ),
           )?.request;
-    const processLossCount =
-      previous?.type === "provider-runtime.continue" ? previous.processLossCount : undefined;
+    const { processLossCount, unheldQueuedRunIds } =
+      previous?.type === "provider-runtime.continue" ? previous : {};
     yield* writeSystemEvents(
       [],
       [
@@ -4337,6 +4369,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             type: "provider-runtime.continue",
             sourceRunId: run.id,
             ...(processLossCount === undefined ? {} : { processLossCount }),
+            ...(unheldQueuedRunIds === undefined ? {} : { unheldQueuedRunIds }),
           },
           availableAt: DateTime.add(yield* DateTime.now, { milliseconds: delayMs }),
         },
@@ -4381,11 +4414,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     Effect.catchCause((cause) => Effect.logWarning("Failed to end a restart load", { cause })),
   );
 
+  const runsHeldByCompactionRestart = Effect.fn("Orchestrator.runsHeldByCompactionRestart")(
+    function* (threadId: ThreadId, completed: OrchestrationV2Run) {
+      const request = Option.getOrUndefined(
+        yield* effectOutbox.get(
+          `effect:restart-continuation:${completed.restartContinuationOfRunId}`,
+        ),
+      )?.request;
+      const waiting =
+        request?.type === "provider-runtime.continue" ? (request.unheldQueuedRunIds ?? []) : [];
+      if (waiting.length === 0) return [];
+      const { messages, turnItems } = yield* projectionStore.getThreadRecords(
+        threadId,
+        ["messages", "turnItems"],
+        {
+          messageIds: [completed.userMessageId],
+          turnItemTypes: ["compaction"],
+          turnItemRunIds: [completed.id],
+        },
+      );
+      // Claude can complete the turn even when the compaction failed.
+      return messages.some(isCompactionCommandMessage) &&
+        turnItems.every((item) => item.status === "completed")
+        ? waiting
+        : [];
+    },
+  );
+
   // A hold waits for a person to review what they queued. Nobody reviews messages from agents,
   // the server or scheduled tasks, so a later completed run releases those unless it was stopped.
-  const releaseUnattendedHolds = Effect.fn("Orchestrator.releaseUnattendedHolds")(function* (
+  // A retried compaction also releases the messages that only its restart held.
+  const releaseCompletedRunHolds = Effect.fn("Orchestrator.releaseCompletedRunHolds")(function* (
     threadId: ThreadId,
-    completedRunId: RunId,
+    completed: OrchestrationV2Run,
   ) {
     const held = yield* projectionStore.getHeldQueuedRuns(threadId);
     if (held.length === 0) return;
@@ -4396,13 +4457,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messageIds: held.map((run) => run.userMessageId),
         turnItemTypes: ["run_interrupt_request"],
         turnItemStatuses: ["completed"],
-        turnItemRunIds: [completedRunId],
+        turnItemRunIds: [completed.id],
       },
     );
     // Only the newest run completing shows the thread moved past the hold; a late or
     // bookkeeping update to an older run, overtaken by a failure or Stop, does not.
     if (
-      latestExecutedRun(projection.runs)?.id !== completedRunId ||
+      latestExecutedRun(projection.runs)?.id !== completed.id ||
       projection.turnItems.length > 0 ||
       worktreeSetupPending(projection)
     )
@@ -4413,8 +4474,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .filter((message) => message.createdBy !== "user" || message.scheduledTaskId !== undefined)
         .map((message) => message.id),
     );
+    const heldByRestart =
+      completed.restartContinuationOfRunId === undefined
+        ? []
+        : yield* runsHeldByCompactionRestart(threadId, completed);
     const now = yield* DateTime.now;
-    const released = held.filter((run) => unattended.has(run.userMessageId));
+    const released = held.filter(
+      (run) => unattended.has(run.userMessageId) || heldByRestart.includes(run.id),
+    );
     if (released.length === 0) return;
     yield* writeSystemEvents(
       released.map((run) => ({
@@ -4960,14 +5027,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           thread,
           messages,
           runs: [parentRun],
-          subagents: subagents.map((row) =>
-            input.taskIds.has(row.id)
-              ? {
-                  ...row,
-                  completionDelivery: { state: "disposed" as const, observedByRunId: null },
-                }
-              : row,
-          ),
+          subagents: subagents.filter((row) => !input.taskIds.has(row.id)),
         },
         messageId: delivery.messageId,
         now,
@@ -9277,17 +9337,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? [command.dispatchMode.targetRunId]
         : []),
     ].flatMap((runId) => (runId === undefined ? [] : [runId]));
-    // Idle compaction's busy check looks for a delegated result's message under any old run.
+    // The timer's busy check looks for a delegated result's message under any old run.
+    const readsWholeThread = command.idleCompaction === "beforeCacheExpires";
     let projection = yield* getProjectionWithPendingEvents(
       command.threadId,
       events,
-      command.idleCompaction === undefined
-        ? {
+      readsWholeThread
+        ? undefined
+        : {
             keepRunIds,
             keepMessageId: command.messageId,
             omitOlderCompletedRuns: "dispatch",
-          }
-        : undefined,
+          },
     );
     // An answer declined as a steer comes back as a follow-up of its stored message.
     const askedOn =
@@ -9341,10 +9402,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const destination = command.modelSelection ?? projection.thread.modelSelection;
     const queuedDestination =
       command.modelSelection === undefined ? queueTailModelSelection(projection) : destination;
+    // The client chose this /compact from its own copy of the thread, which can be behind while
+    // it syncs. The message it sends next goes out as it is.
+    if (
+      command.idleCompaction === "onReturn" &&
+      isStaleReturnCompaction(projection, DateTime.toEpochMillis(yield* DateTime.now))
+    ) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload: projection.thread,
+      });
+      return;
+    }
     // A provider switch or a steer changing models can create a new native thread.
     // Its handoff reaches back to the last delivery on that thread.
     if (
-      command.idleCompaction === undefined &&
+      !readsWholeThread &&
       (projection.contextTransfers.some(
         (transfer) =>
           transfer.targetThreadId === command.threadId &&
@@ -9496,7 +9574,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Eligibility came from an earlier snapshot, so a Snooze, Settle, selection change, cache expiry
     // or new work since then drops the /compact. After a fresh-session schedule run it would
     // continue the thread's conversation instead: a cold session, or a handoff to an empty one.
+    // A restarted /compact has its own check in continueRestartedRun.
     if (
+      command.restartContinuationOfRunId === undefined &&
       command.idleCompaction === "beforeCacheExpires" &&
       (idleCompactionWindow(projection, DateTime.toEpochMillis(yield* DateTime.now)) === null ||
         conversationProviderThread(projection)?.id !== projection.thread.activeProviderThreadId ||
@@ -9618,6 +9698,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Background wakes, delegated completions and scheduled-task runs continue work the user
     // already snoozed, so only a message someone actually sent ends the snooze.
     const automaticWake =
+      command.restartContinuationOfRunId !== undefined ||
       command.notification !== undefined ||
       command.delegatedCompletion !== undefined ||
       command.scheduledTaskId !== undefined;
@@ -9709,31 +9790,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (yield* goalDriverFor(command, modelSelection.instanceId)) === undefined
         ? null
         : parsedGoalCommand;
-    // A goal starts turn after turn, while a captain ends its turn and waits for its threads.
-    if (
+    if (goalCommand !== null) yield* refuseCaptainGoal(command, projection.thread, goalCommand);
+    // A captain is always on the line: the user's words join its turn unless they asked for a queue.
+    const deliveryIntent =
+      goalCommand === null &&
       projection.thread.captain != null &&
-      (goalCommand?.type === "set" || goalCommand?.type === "resume")
-    ) {
-      return yield* new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause: "A captain does not run goals. Tell it what you want in a normal message instead.",
-      });
-    }
+      command.createdBy === "user" &&
+      command.explicitQueue !== true &&
+      command.dispatchMode.type === "queue_after_active"
+        ? ("auto" as const)
+        : command.deliveryIntent;
     // A goal command keeps the run it was sent at; the goal handling below queues it.
     let dispatchMode =
       goalCommand === null
-        ? resolveMessageDispatch(
-            projection,
-            // A captain is always on the line: the user's words join its turn unless they asked for
-            // a queue.
-            projection.thread.captain != null &&
-              command.createdBy === "user" &&
-              command.explicitQueue !== true &&
-              command.dispatchMode.type === "queue_after_active"
-              ? { ...command, deliveryIntent: "auto" }
-              : command,
-          )
+        ? resolveMessageDispatch(projection, {
+            ...command,
+            ...(deliveryIntent === undefined ? {} : { deliveryIntent }),
+          })
         : resolveMessageDispatchIntent(projection, command.dispatchMode, command.deliveryIntent);
     if (dispatchMode.type === "steer_active" && askingProviderThreadId !== undefined) {
       const targetRunId = dispatchMode.targetRunId;
@@ -9780,7 +9853,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // The thread lock keeps this answer true for the whole dispatch, so a steer reads it once.
     let runWithoutStop: RunId | undefined;
     if (
-      (command.deliveryIntent === "auto" ||
+      (deliveryIntent === "auto" ||
         (command.deliveryIntent === "steer" &&
           command.dispatchMode.type !== "steer_active" &&
           sentByUserFromClient)) &&
@@ -12672,9 +12745,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly runs: Arr.NonEmptyReadonlyArray<OrchestrationV2Run>;
     readonly createdBy: OrchestrationV2Subagent["createdBy"];
     readonly prompt: string;
+    /** False for work another agent asked for: the parent lists it but is not woken for it. */
+    readonly wakes?: boolean;
     readonly now: DateTime.Utc;
-    /** Another agent started it, so the parent lists it without being woken. */
-    readonly startedByPeer?: boolean;
   }) {
     const { child, command, now, owner } = input;
     const [run] = input.runs;
@@ -12707,7 +12780,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       modelSelection: run.modelSelection,
       prompt: input.prompt,
       title: child.title,
-      completionWake: input.startedByPeer === true ? undefined : "always",
+      completionWake: input.wakes === false ? undefined : "always",
       completionDelivery: { state: "pending", observedByRunId: null },
       status:
         run.status === "queued"
@@ -12777,7 +12850,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // is owed a wake again, while a peer follow-up leaves the stopped cohort closed.
     // Re-read the owner so a terminal update since `parent` was read is kept.
     const currentOwner =
-      input.startedByPeer !== true && owner?.delegatedCompletion?.disposition === "stopped"
+      input.wakes !== false && owner?.delegatedCompletion?.disposition === "stopped"
         ? (yield* projectionStore
             .getThreadRecords(parentThreadId, ["runs"], { runIds: [owner.id] })
             .pipe(mapDispatchError(command))).runs[0]
@@ -12952,7 +13025,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       runs: [run],
       createdBy: command.createdBy,
       prompt: command.text,
-      startedByPeer,
+      wakes: !startedByPeer,
       now: message.createdAt,
     });
   });
@@ -13037,7 +13110,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
-  /** Gives back every thread the captain took over, before it is deleted or stops being one. */
+  /** Gives back every thread the captain took over, before it goes away or stops being one. */
   const giveBackTakenOverThreads = Effect.fnUntraced(function* (
     command: OrchestrationV2ServerCommand,
     familyIds: ReadonlyArray<ThreadId>,
@@ -13123,7 +13196,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
    * the marker of that move away instead, so nobody hears of either.
    */
   const emitCaptainThreadNotice = Effect.fnUntraced(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "thread.captain.assign" }>,
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "thread.captain.assign" | "thread.archive" }
+    >,
     captainThreadId: ThreadId,
     thread: OrchestrationV2AppThread,
     taken: boolean,
@@ -13137,6 +13213,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (item) =>
         item.type === "system_notice" &&
         item.captainThread?.threadId === thread.id &&
+        item.captainThread.said === undefined &&
         item.status !== "cancelled",
     );
     yield* emit(
@@ -13153,6 +13230,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? { ...last, status: "cancelled", updatedAt: now }
           : captainThreadNotice(command, captainThreadId, thread, taken, now),
     });
+  });
+
+  /** The captain that runs a thread, directly or through one of its threads. */
+  const captainRunning = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
+    const seen = new Set<ThreadId>();
+    let { lineage } = thread;
+    while (
+      lineage.relationshipToParent === "subagent" &&
+      lineage.parentThreadId !== null &&
+      !seen.has(lineage.parentThreadId)
+    ) {
+      seen.add(lineage.parentThreadId);
+      const parent = yield* findThread(lineage.parentThreadId);
+      if (parent === null || parent.deletedAt !== null) return null;
+      if (parent.captain != null) return parent;
+      lineage = parent.lineage;
+    }
+    return null;
   });
 
   /** `nestedIds` are the threads that work for this one, read under their locks. */
@@ -15438,6 +15533,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /**
+   * What the user writes to a captain instead of an answer settles its open questions: they have
+   * read them, and the captain asks again if it still needs to know.
+   */
+  const closeCaptainQuestions = Effect.fn("Orchestrator.closeCaptainQuestions")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const { runtimeRequests } = yield* projectionStore
+      .getThreadRecords(command.threadId, ["runtimeRequests"], {
+        runtimeRequestStatuses: ["pending"],
+      })
+      .pipe(mapDispatchError(command));
+    for (const request of runtimeRequests) {
+      if (request.kind !== "user_input" || request.responseCapability.type !== "message") continue;
+      yield* dispatchRuntimeRequestRespond(
+        {
+          type: "runtime-request.respond",
+          commandId: command.commandId,
+          threadId: command.threadId,
+          requestId: request.id,
+          decision: "cancel",
+        },
+        events,
+        effects,
+      );
+    }
+  });
+
   const ensureQueueProviderAvailable = Effect.fnUntraced(function* (
     command: Extract<
       OrchestrationV2Command,
@@ -15480,36 +15605,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause: `Provider instance ${instanceId} is disabled for this project. Choose another provider or enable it before sending this message.`,
       });
-    }
-  });
-
-  /**
-   * What the user writes to a captain instead of an answer settles its open questions: they have
-   * read them, and the captain asks again if it still needs to know.
-   */
-  const closeCaptainQuestions = Effect.fn("Orchestrator.closeCaptainQuestions")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-  ) {
-    const { runtimeRequests } = yield* projectionStore
-      .getThreadRecords(command.threadId, ["runtimeRequests"], {
-        runtimeRequestStatuses: ["pending"],
-      })
-      .pipe(mapDispatchError(command));
-    for (const request of runtimeRequests) {
-      if (request.kind !== "user_input" || request.responseCapability.type !== "message") continue;
-      yield* dispatchRuntimeRequestRespond(
-        {
-          type: "runtime-request.respond",
-          commandId: command.commandId,
-          threadId: command.threadId,
-          requestId: request.id,
-          decision: "cancel",
-        },
-        events,
-        effects,
-      );
     }
   });
 
@@ -16160,6 +16255,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ? withQueuedContextLinks(command, queuedMessage)
       : command.text;
     const modelSelection = command.modelSelection ?? queuedRunModelSelection(projection, queuedRun);
+    const goalCommand = parseGoalCommand({
+      text: command.text,
+      attachments: command.attachments ?? queuedMessage.attachments,
+    });
+    if (
+      goalCommand !== null &&
+      (yield* goalDriverFor(command, modelSelection.instanceId)) !== undefined
+    ) {
+      yield* refuseCaptainGoal(command, projection.thread, goalCommand);
+    }
     yield* ensureGoalCommandSupported(
       command,
       { text: command.text, attachments: command.attachments ?? queuedMessage.attachments },
@@ -20535,8 +20640,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         readonly reason: string;
       };
       readonly updateDelegatedCompletionOnlyRunId?: RunId;
-      readonly startsQueuedRun?: boolean;
       readonly runFieldUpdates?: RunFieldUpdates;
+      readonly startsQueuedRun?: boolean;
     },
     OrchestratorV2Error
   > {
@@ -20556,8 +20661,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
       | undefined;
     let updateDelegatedCompletionOnlyRunId: RunId | undefined;
-    const startsQueuedRun = yield* Ref.make(false);
     let runFieldUpdates: RunFieldUpdates | undefined;
+    const startsQueuedRun = yield* Ref.make(false);
     switch (command.type) {
       case "thread.create": {
         yield* dispatchThreadCreate(command, events);
@@ -20798,13 +20903,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       case "thread.archive":
       case "thread.unarchive": {
-        const parentArchivedAt = (yield* findThread(command.threadId))?.archivedAt ?? null;
+        const parent = yield* findThread(command.threadId);
+        const parentArchivedAt = parent?.archivedAt ?? null;
+        let sideChatIds = cascadeIds;
+        if (command.type === "thread.archive" && parent?.captain != null) {
+          // The locks of all its threads are held, so this can move the ones it took over.
+          sideChatIds = yield* liveSideChatIds(command.threadId);
+          for (const { thread } of yield* takenOverThreads(command, cascadeIds)) {
+            yield* emitCaptainThreadNotice(
+              command,
+              command.threadId,
+              thread,
+              false,
+              yield* DateTime.now,
+              events,
+            );
+          }
+          yield* giveBackTakenOverThreads(command, cascadeIds, events);
+        }
         // The effects of the turns this archive stopped, which each thread's interrupt named.
         const abandoned = new Map<ThreadId, ReadonlyArray<OrchestrationEffectRequestV2["type"]>>();
         const own = yield* dispatchThreadMutation(command, events, effects);
         if (own !== undefined) abandoned.set(command.threadId, own.effectTypes);
         // Unarchive restores the side chats this parent's archive took, not ones archived before it.
-        for (const threadId of cascadeIds) {
+        for (const threadId of sideChatIds) {
           const sideChatArchivedAt = (yield* findThread(threadId))?.archivedAt ?? null;
           const follows =
             command.type === "thread.archive"
@@ -20973,17 +21095,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 text: guestSend.text,
                 context: { version: 1 as const, records: [], guest: guestSend.guest },
               };
-        // Only what the user writes now: not a schedule, a guest, or an earlier message sent again.
+        // Only what the user writes now to the agent: not a schedule, a guest, a command such as
+        // /compact, or an earlier message sent again.
         const written =
           command.createdBy === "user" &&
           command.scheduledTaskId === undefined &&
           command.guestMessageId === undefined &&
-          command.steerFollowUpOfRunId === undefined;
+          command.steerFollowUpOfRunId === undefined &&
+          !isNativeMaintenanceCommand(command);
         if (thread.captain != null && written) {
           yield* closeCaptainQuestions(command, events, effects);
         }
         cancelUnsettledEffects = yield* dispatchMessage(dispatched, events, effects);
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
+        const runningCaptain = written ? yield* captainRunning(thread) : null;
+        if (runningCaptain !== null) {
+          const now = yield* DateTime.now;
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "turn-item.updated",
+            threadId: runningCaptain.id,
+            occurredAt: now,
+            payload: captainSaidNotice(command, runningCaptain.id, thread, now),
+          });
+        }
         break;
       }
       case "notification.delivery.accept":
@@ -21462,7 +21599,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
           // The steer was already accepted. Its pending message drives recovery until
           // a follow-up commits, so a failed plan must not consume its command ID.
-          if (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) {
+          // LaunchNotices retries a notice under the same ID after a failed read.
+          if (
+            command.type === "message.dispatch" &&
+            (command.steerFollowUpOfRunId !== undefined ||
+              (isLaunchCompletion(command) && isPlanningReadFailure(cause)))
+          ) {
             return yield* cause;
           }
           const rejectedAt = yield* DateTime.now;
@@ -21827,10 +21969,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: Extract<DispatchCommand, { readonly type: "thread.archive" | "thread.unarchive" }>,
   ) =>
     liveSideChatIds(command.threadId).pipe(
-      Effect.flatMap((sideChatIds) =>
-        sideChatIds.reduceRight(
-          (locked, threadId) => threadDispatch.withLock(threadId, locked),
-          dispatchWithReceiptEffect(command, sideChatIds),
+      Effect.flatMap((cascadeIds) =>
+        // reduceRight takes the first id's lock first, so ancestors lock before descendants.
+        cascadeIds.reduceRight(
+          (locked, cascadeId) => threadDispatch.withLock(cascadeId, locked),
+          dispatchWithReceiptEffect(command, cascadeIds),
         ),
       ),
     );
@@ -21881,7 +22024,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // A deleted source keeps its files only for its live forks, so none may be deleted meanwhile.
       return yield* command.sideChat === true ? locked : threadDispatch.withDeletionLock(locked);
     }
-    if (command.type === "thread.archive" || command.type === "thread.unarchive") {
+    const isCaptainArchive =
+      command.type === "thread.archive" && (yield* findThread(command.threadId))?.captain != null;
+    if (
+      (command.type === "thread.archive" || command.type === "thread.unarchive") &&
+      !isCaptainArchive
+    ) {
       return yield* threadDispatch.withLock(command.threadId, dispatchCascade(command));
     }
     const dispatchWithFamily = withFamilyLocks(commandThreadId(command), (familyIds) =>
@@ -21889,6 +22037,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     if (
       command.type === "thread.delete" ||
+      isCaptainArchive ||
       (command.type === "thread.captain.set" && !command.captain)
     ) {
       return yield* threadDispatch.withDeletionLock(dispatchWithFamily);
@@ -22197,7 +22346,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .withLock(
             threadId,
             (run.status === "completed"
-              ? releaseUnattendedHolds(threadId, run.id)
+              ? releaseCompletedRunHolds(threadId, run)
               : Effect.void
             ).pipe(
               Effect.andThen(

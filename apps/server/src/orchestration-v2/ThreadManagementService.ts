@@ -2787,19 +2787,20 @@ const make = Effect.gen(function* () {
     for (const threadId of yield* orchestrator.listAppOwnedChildThreadIds(input.threadId)) {
       if (idleChildThreadIds.has(threadId) && !activeChildThreadIds.has(threadId)) continue;
       yield* Effect.gen(function* () {
-        const child = yield* orchestrator.getThreadRecords(
-          threadId,
-          ["runs", "providerThreads", "turnItems", "subagents"],
-          {
-            turnItemTypes: ["command_execution", "dynamic_tool", "subagent", "link_request"],
-            turnItemStatuses: ["pending", "running", "waiting"],
-            stopRunIds: [],
-          },
-        );
-        const takenOverAt = child.thread.takenOver?.at;
+        const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
+        const takenOverAt = thread.takenOver?.at;
         if (takenOverAt !== undefined && Date.parse(takenOverAt) > Date.parse(requestedAt)) return;
         let shouldStop = activeChildThreadIds.has(threadId);
         if (!shouldStop) {
+          const child = yield* orchestrator.getThreadRecords(
+            threadId,
+            ["runs", "providerThreads", "turnItems", "subagents"],
+            {
+              turnItemTypes: ["command_execution", "dynamic_tool", "subagent", "link_request"],
+              turnItemStatuses: ["pending", "running", "waiting"],
+              stopRunIds: [],
+            },
+          );
           // Open work of a rolled-back run doesn't count, so load the runs these items belong to.
           const loadedRunIds = new Set(child.runs.map((run) => run.id));
           const itemRunIds = child.turnItems.flatMap((item) =>
@@ -2855,34 +2856,33 @@ const make = Effect.gen(function* () {
       );
     }
     for (const task of subagents) {
-      if (task.origin === "app_owned" && task.childThreadId === null) {
-        // A task in a linked environment ends here; its follower then stops it there.
-        // One with its result keeps it, but its thread there may run follow-up work.
-        if (task.remoteChild === undefined) continue;
-        if (task.result !== null) {
-          walk.finishedRemoteTasks.push({ ...input, taskId: task.id });
-          continue;
-        }
-        yield* (input.remoteDispatch ?? dispatch)({
-          type: "delegated_task.remote.complete",
-          commandId: CommandId.make(`${input.commandId}:stop:${task.id}`),
-          parentThreadId: input.threadId,
-          taskId: task.id,
-          status: "interrupted",
-          result:
-            input.reason === undefined
-              ? "Stopped with its parent."
-              : `Stopped with its parent: ${input.reason}`,
-        }).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Unable to stop a delegated task", {
-              parentThreadId: input.threadId,
-              taskId: task.id,
-              error,
-            }).pipe(Effect.andThen(Effect.sync(() => failures.push(error)))),
-          ),
-        );
+      if (task.origin !== "app_owned" || task.childThreadId !== null) continue;
+      // A task in a linked environment ends here; its follower then stops it there.
+      // One with its result keeps it, but its thread there may run follow-up work.
+      if (task.remoteChild === undefined) continue;
+      if (task.result !== null) {
+        walk.finishedRemoteTasks.push({ ...input, taskId: task.id });
+        continue;
       }
+      yield* (input.remoteDispatch ?? dispatch)({
+        type: "delegated_task.remote.complete",
+        commandId: CommandId.make(`${input.commandId}:stop:${task.id}`),
+        parentThreadId: input.threadId,
+        taskId: task.id,
+        status: "interrupted",
+        result:
+          input.reason === undefined
+            ? "Stopped with its parent."
+            : `Stopped with its parent: ${input.reason}`,
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Unable to stop a delegated task", {
+            parentThreadId: input.threadId,
+            taskId: task.id,
+            error,
+          }).pipe(Effect.andThen(Effect.sync(() => failures.push(error)))),
+        ),
+      );
     }
   });
 

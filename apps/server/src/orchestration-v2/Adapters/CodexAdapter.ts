@@ -2053,8 +2053,8 @@ function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
-      ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
       ...(captain ? CODEX_CAPTAIN_CONFIG : {}),
+      ...(input.mcpToolRefresh ? CODEX_MCP_TOOL_REFRESH_CONFIG : {}),
       ...(!input.backgroundCompaction
         ? {}
         : input.lateBackgroundCompaction && input.mcpServerNames?.defaultCompactLimit === true
@@ -10417,6 +10417,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 mcpServerNames,
               );
               const asyncCompaction = yield* backgroundCompactionEnabled;
+              const mcpSession = yield* readThreadMcpSession(
+                appThreadId,
+                threadInput.runtimePolicy?.cwd,
+                mcpServerNames,
+              );
               const resume = resumeNativeThread(nativeThreadId, mcpServerNames, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
@@ -10445,9 +10450,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ? {}
                   : yield* codexLoadPermissions(
                       threadInput.runtimePolicy,
-                      McpProviderSession.isCaptainSession(
-                        appThreadId === null ? undefined : yield* mcpSessions.read(appThreadId),
-                      ),
+                      McpProviderSession.isCaptainSession(mcpSession),
                     )),
               });
               // Codex resumes an active goal's turns right after the response; own them before it.

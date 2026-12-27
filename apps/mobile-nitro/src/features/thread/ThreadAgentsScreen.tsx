@@ -1,6 +1,5 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
-import { scopeThreadShell, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   captainRequestsByThread,
   captainRequestText,
@@ -8,10 +7,13 @@ import {
   canRemoveFromCaptain,
   captainCounts,
   captainCountsText,
+  captainThreadModel,
   orderCaptainRows,
   pickCaptainRequest,
+  sharedCaptainModel,
   type CaptainRequest,
 } from "@t3tools/client-runtime/state/captain";
+import { scopeThreadShell, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   deriveWorkflowGroups,
   isActiveSubagentStatus,
@@ -61,7 +63,6 @@ import {
   environmentThreadShells,
   threadFamilies,
 } from "../../state/threads.ts";
-import { ContextMenu } from "../../ui/ContextMenu.tsx";
 import { GlassSurface } from "../../ui/GlassSurface.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
@@ -75,10 +76,10 @@ import {
   type TreeRowProps,
   type TreeRowStop,
 } from "../../ui/TreeRow.tsx";
-import { confirmDeleteThread } from "../home/threadListActions.ts";
 import { prColor } from "../home/ThreadListRow.tsx";
 import { threadPrBadge } from "../home/threadPrBadge.ts";
 import { moveThreadToCaptain } from "./threadCaptainActions.ts";
+import { confirmDeleteThread } from "../home/threadListActions.ts";
 import { QueuedPill } from "./QueueSheet.tsx";
 import {
   buildSubagentProviderLookup,
@@ -280,6 +281,7 @@ type AgentTreeContext = {
   /** What a captain's threads need from the user. */
   readonly requestByThread: ReadonlyMap<string, CaptainRequest>;
   readonly canMoveThreads: boolean;
+  readonly modelNamedOnce: boolean;
   readonly onOpen: (target: SubagentThreadTarget, title: string) => void;
   readonly onShowRequest: (request: CaptainRequest) => void;
   readonly onOpenPullRequest: (
@@ -433,7 +435,7 @@ function AgentRowBody(props: {
           detail: captainRequestText(request, m),
         };
 
-  const treeRow = (
+  return (
     <TreeRow
       level={props.level}
       branch={props.branch}
@@ -459,7 +461,7 @@ function AgentRowBody(props: {
               <MetaText shrink>{m(msg`on ${{ label: presentation.runsOn }}`)}</MetaText>
             </>
           )}
-          <MetaSeparator />
+          {tree.modelNamedOnce ? null : <MetaSeparator />}
           <SubagentMetadataSegments
             environmentId={environmentId}
             subagent={displaySubagent}
@@ -468,6 +470,7 @@ function AgentRowBody(props: {
               parentShell: tree.shellsById.get(row.parentThreadId) ?? tree.parentShell,
               childShell: row.childShell,
               projectsById: tree.projectsById,
+              modelNamedOnce: tree.modelNamedOnce,
             }}
           />
         </>
@@ -511,33 +514,34 @@ function AgentRowBody(props: {
             : () => tree.onOpen(target, presentation.title)
       }
       stop={props.stop}
-      onDelete={
-        childShell === null || row.subtreeActive
-          ? null
-          : {
-              label: m(msg({ context: "verb, thread action" })`Delete`),
-              onPress: () => void confirmDeleteThread(scopeThreadShell(environmentId, childShell)),
-            }
-      }
-    />
-  );
-  if (removable === null) return treeRow;
-  return (
-    <ContextMenu
-      items={[
-        {
-          id: "remove",
-          title: m(msg("Remove from captain")),
-          systemImage: "square.stack.3d.up",
-        },
+      menuActions={[
+        ...(removable === null
+          ? []
+          : [
+              {
+                id: "remove-from-captain",
+                title: m(msg("Remove from captain")),
+                systemImage: "square.stack.3d.up",
+                onPress: () =>
+                  void moveThreadToCaptain(removable.threadRef, {
+                    from: removable.captainThreadId,
+                  }),
+              },
+            ]),
+        ...(childShell === null || row.subtreeActive
+          ? []
+          : [
+              {
+                id: "delete",
+                title: m(msg({ context: "verb, thread action" })`Delete`),
+                systemImage: "trash",
+                destructive: true,
+                onPress: () =>
+                  void confirmDeleteThread(scopeThreadShell(environmentId, childShell)),
+              },
+            ]),
       ]}
-      onSelect={(id) => {
-        if (id !== "remove") return;
-        void moveThreadToCaptain(removable.threadRef, { from: removable.captainThreadId });
-      }}
-    >
-      {treeRow}
-    </ContextMenu>
+    />
   );
 }
 
@@ -692,6 +696,20 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
   };
 
   const canMoveThreads = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const sharedModel = isCaptain
+    ? sharedCaptainModel(
+        overview.rows.map((row) =>
+          captainThreadModel(
+            row,
+            (remote) =>
+              remote === undefined
+                ? [...providerLookup.byInstanceId.values()].map(({ provider }) => provider)
+                : undefined,
+            m,
+          ),
+        ),
+      )
+    : null;
   const tree: AgentTreeContext = {
     environmentId: threadRef.environmentId,
     reach,
@@ -701,6 +719,7 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
     projectsById,
     requestByThread,
     canMoveThreads,
+    modelNamedOnce: sharedModel !== null,
     onOpen: open,
     onOpenPullRequest: (pr, projectId) => {
       const target = {
@@ -725,7 +744,9 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
   const running = overview.liveCount;
   const subtitle =
     parent?.captain != null
-      ? captainCountsText(captainCounts(parent, requestThreads), m)
+      ? [captainCountsText(captainCounts(parent, requestThreads), m), sharedModel?.label]
+          .filter((text) => text != null)
+          .join(" · ") || null
       : running > 0
         ? m(
             msg`${plural({ count: running }, { one: part`${{ count: running }} running`, other: part`${{ count: running }} running` })}`,

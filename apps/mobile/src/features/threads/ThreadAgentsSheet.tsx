@@ -2,7 +2,6 @@ import { useEnvironmentScope } from "../../state/session";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { LegendList } from "@legendapp/list/react-native";
-import { scopeThreadShell, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   captainRequestsByThread,
   captainRequestText,
@@ -10,10 +9,13 @@ import {
   canRemoveFromCaptain,
   captainCounts,
   captainCountsText,
+  captainThreadModel,
   orderCaptainRows,
   pickCaptainRequest,
+  sharedCaptainModel,
   type CaptainRequest,
 } from "@t3tools/client-runtime/state/captain";
+import { scopeThreadShell, type EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   deriveThreadSubagentsOverview,
   deriveThreadTurnSubagents,
@@ -25,6 +27,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-subagents";
 import type { SubagentWorkflowGroup } from "@t3tools/client-runtime/state/subagentRuntime";
 import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
@@ -33,7 +36,6 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { formatDuration, formatLiveDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -442,6 +444,20 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   >({});
 
   const canMoveThreads = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
+  const sharedModel = captain
+    ? sharedCaptainModel(
+        overview.rows.map((row) =>
+          captainThreadModel(
+            row,
+            (remote) =>
+              remote === undefined
+                ? [...providerLookup.byInstanceId.values()].map(({ provider }) => provider)
+                : undefined,
+            messages,
+          ),
+        ),
+      )
+    : null;
   const tree: AgentTreeContext = {
     environmentId: target.environmentId,
     reach,
@@ -452,8 +468,8 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
     projectsById,
     requestByThread,
     canMoveThreads,
+    modelNamedOnce: sharedModel !== null,
     onOpen: openChildThread,
-    onDelete: (child) => confirmDeleteThread(scopeThreadShell(target.environmentId, child)),
     onOpenPullRequest: (url, projectId) => {
       const open = () =>
         void openPullRequest(url, {
@@ -469,6 +485,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
       if (closeInspectorSheet !== null) closeInspectorSheet(() => {});
       else if (!isInspector) navigation.goBack();
     },
+    onDelete: (child) => confirmDeleteThread(scopeThreadShell(target.environmentId, child)),
   };
 
   const listItems: AgentsListItem[] = flattenOverviewToListItems(
@@ -549,7 +566,9 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
 
   const count = overview.liveCount;
   const subtitle = captain
-    ? (captainCountsText(captainCounts(captain, requestThreads), messages) ?? undefined)
+    ? [captainCountsText(captainCounts(captain, requestThreads), messages), sharedModel?.label]
+        .filter((text) => text != null)
+        .join(" · ") || undefined
     : hasLiveAgent
       ? gt`${plural({ count }, { one: part`${{ count }} running`, other: part`${{ count }} running` })}`
       : undefined;
@@ -583,10 +602,11 @@ type AgentTreeContext = {
   /** What a captain's threads need from the user. */
   readonly requestByThread: ReadonlyMap<string, CaptainRequest>;
   readonly onOpen: (child: SubagentThreadTarget, title: string | null) => void;
-  readonly onDelete: (child: OrchestrationV2ThreadShell) => void;
   readonly onShowRequest: (request: CaptainRequest) => void;
   readonly onOpenPullRequest: (url: string, projectId: ProjectId) => void;
   readonly canMoveThreads: boolean;
+  readonly modelNamedOnce: boolean;
+  readonly onDelete: (child: OrchestrationV2ThreadShell) => void;
 };
 
 function AgentSubtree(props: {
@@ -764,7 +784,7 @@ function AgentRowBody(props: {
               </Text>
             </>
           ) : null}
-          <MetaSeparator />
+          {tree.modelNamedOnce ? null : <MetaSeparator />}
           <SubagentMetadataSegments
             environmentId={tree.environmentId}
             subagent={displaySubagent}
@@ -773,6 +793,7 @@ function AgentRowBody(props: {
               parentShell: tree.shellsById.get(row.parentThreadId) ?? tree.parentShell,
               childShell: row.childShell,
               projectsById: tree.projectsById,
+              modelNamedOnce: tree.modelNamedOnce,
             }}
           />
         </>
@@ -825,31 +846,37 @@ function AgentRowBody(props: {
               : gt`Opens a read-only view of this agent's thread on ${{ label: target.linked.label }}`
       }
       stop={props.stop}
-      onDelete={
-        childShell === null || row.subtreeActive
-          ? null
-          : {
-              label: gt({ context: "verb, thread action" })`Delete`,
-              onPress: () => tree.onDelete(childShell),
-            }
-      }
-      menuAction={
-        tree.canMoveThreads &&
+      menuActions={[
+        ...(tree.canMoveThreads &&
         captain !== null &&
-        row.childShell !== null &&
-        canRemoveFromCaptain(row.childShell, captain.id)
-          ? {
-              label: gt`Remove from captain`,
-              image: "square.stack.3d.up",
-              run: () =>
-                void moveThreadToCaptain(
-                  { environmentId: tree.environmentId, id: row.childShell!.id },
-                  { from: captain.id },
-                  messages,
-                ),
-            }
-          : null
-      }
+        childShell !== null &&
+        canRemoveFromCaptain(childShell, captain.id)
+          ? [
+              {
+                id: "remove-from-captain",
+                label: gt`Remove from captain`,
+                image: "square.stack.3d.up",
+                onPress: () =>
+                  void moveThreadToCaptain(
+                    { environmentId: tree.environmentId, id: childShell.id },
+                    { from: captain.id },
+                    messages,
+                  ),
+              },
+            ]
+          : []),
+        ...(childShell === null || row.subtreeActive
+          ? []
+          : [
+              {
+                id: "delete",
+                label: gt({ context: "verb, thread action" })`Delete`,
+                image: "trash",
+                destructive: true,
+                onPress: () => tree.onDelete(childShell),
+              },
+            ]),
+      ]}
     />
   );
 }

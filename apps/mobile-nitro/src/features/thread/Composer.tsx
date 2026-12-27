@@ -1,5 +1,5 @@
-import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { updateNewChat } from "../../state/newChat.ts";
+import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatComposerModelMention,
@@ -1526,7 +1526,7 @@ export const Composer = memo(function Composer(props: {
       const captainCommand = local.becomeCaptain ? parseCaptainCommand(text) : null;
       if (captainCommand && local.becomeCaptain) {
         const became = await local.becomeCaptain();
-        if (!became || draftRef.current !== typed) return;
+        if (!became || draftRef.current !== typed || !attachmentsCurrent()) return;
         // The role is set, so only the words after the command are left to send, now or on a retry.
         typed = captainCommand.prompt;
         text = captainCommand.prompt;
