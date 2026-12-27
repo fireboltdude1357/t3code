@@ -1,13 +1,12 @@
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  type ProviderInstanceId,
-  type EnvironmentId,
-  type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
+import type { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { resolveSelectableModel } from "@t3tools/shared/model";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -75,7 +74,7 @@ import {
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
-import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
+import { providerModelKey, sortProviderModelItems } from "@t3tools/client-runtime/model-ordering";
 import { hasRuntimeModelCatalog } from "../../providerModels";
 
 type ModelPickerItem = {
@@ -92,6 +91,7 @@ type ModelPickerItem = {
   acpRegistryIconUrl?: string | undefined;
   continuationGroupKey?: string | undefined;
   isLegacy?: boolean | undefined;
+  notice?: string;
   isUnavailable?: boolean | undefined;
 };
 
@@ -287,6 +287,7 @@ function ModelPickerList({
   extraData: unknown;
   renderItem: (props: { item: string; index: number }) => ReactNode;
 }) {
+  const gt = useGT();
   const [showTopScrollFade, setShowTopScrollFade] = useState(false);
   const [showBottomScrollFade, setShowBottomScrollFade] = useState(false);
   const updateScrollFades = () => {
@@ -304,7 +305,7 @@ function ModelPickerList({
         itemKeys.length > 0 ? "flex-1" : "h-0",
       )}
     >
-      <ComboboxListVirtualized>
+      <ComboboxListVirtualized aria-label={gt`Models`}>
         <LegendList<string>
           ref={scrollRef}
           data={itemKeys}
@@ -621,6 +622,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           ...(model.subProvider ? { subProvider: model.subProvider } : {}),
           ...(model.badge ? { badge: model.badge } : {}),
           ...(model.isLegacy ? { isLegacy: true } : {}),
+          ...(model.notice ? { notice: model.notice } : {}),
           ...(model.isUnavailable ? { isUnavailable: true } : {}),
           instanceId,
           driverKind: entry.driverKind,
@@ -1015,6 +1017,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           inline
           items={allItemKeys}
           filteredItems={filteredItemKeys}
+          inputValue={searchQuery}
           filter={null}
           autoHighlight
           open
@@ -1252,6 +1255,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     providerBadgeText={badgeTextByInstanceId.get(model.instanceId)}
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}
+                    notice={model.notice}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}

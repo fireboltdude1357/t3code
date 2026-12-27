@@ -47,7 +47,7 @@ export const PlanetscaleDatabase = Effect.gen(function* () {
   const mode = relayDatabaseMode(stage);
   // PlanetScale Postgres replaces the database when replicas change; size resizes in place.
   const clusterSize = yield* Config.NonEmptyString("RELAY_DB_CLUSTER_SIZE").pipe(
-    Config.withDefault("PS_640"),
+    Config.withDefault("PS_1280"),
   );
   const replicas = yield* Config.Int("RELAY_DB_REPLICAS").pipe(Config.withDefault(2));
   const database =
@@ -84,13 +84,13 @@ export const RelayHyperdrive = Effect.gen(function* () {
   const { runtimeRole } = yield* PlanetscaleDatabase;
   // Cloudflare's free Workers plan only accepts 5 to 20.
   const originConnectionLimit = yield* Config.Int("RELAY_HYPERDRIVE_CONNECTION_LIMIT").pipe(
-    Config.withDefault(relayDatabaseMode(stage) === "shared-database" ? 120 : 40),
+    Config.withDefault(relayDatabaseMode(stage) === "shared-database" ? 180 : 40),
   );
   return yield* Cloudflare.Hyperdrive.Connection("RelayHyperdrive", {
     // Hyperdrive pools connections itself, so a PgBouncer in front of Postgres only adds work.
-    // Hyperdrive opens every connection the limit allows, and Postgres burns more CPU per query
-    // as backends grow: 150 cost ~10 points of CPU on PS-320. Hyperdrive splits the limit across
-    // its regional pools, and at 80 the busiest pool (16) queued clients at peak on PS-640.
+    // It splits the limit across regional pools, and a query holds its connection for the whole
+    // round trip, so too low a limit queues clients while Postgres is idle. More backends cost
+    // CPU, and Hyperdrive can briefly exceed this: stay well under max_connections (250).
     origin: runtimeRole.origin,
     caching: {
       disabled: true,
