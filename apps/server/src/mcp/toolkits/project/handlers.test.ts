@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, EventId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { threadBotName } from "@t3tools/contracts/botThreads";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -554,6 +555,46 @@ it.effect("a worker launched by a thread starts with that thread's tool override
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
     }),
   ),
+);
+
+it.effect("marks threads a bot launches, and the threads its threads launch", () =>
+  Effect.gen(function* () {
+    const launchFrom = (callerId: string, bot?: string | null) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { call } = yield* clientLaunchHarness({
+            runtimeModeCeiling: "full-access",
+            launched: [],
+            callerThread: {
+              ...liveThreadShell(ThreadId.make(callerId), { runtimeMode: "full-access" }),
+              projectId: ProjectId.make("project:client-target"),
+              providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: "claude-opus",
+              },
+            },
+          });
+          const result = yield* call("t3_thread_launch", {
+            title: "Fix",
+            ...(bot === undefined ? {} : { bot }),
+          });
+          const launched = result.at(-1)?.result;
+          return launched !== undefined && "threadId" in launched ? launched.threadId : null;
+        }),
+      );
+
+    expect(threadBotName((yield* launchFrom("source-thread", "warden")) ?? "")).toBe("warden");
+    expect(threadBotName((yield* launchFrom("bot:warden:parent")) ?? "")).toBe("warden");
+    expect(threadBotName((yield* launchFrom("bot:warden:parent", "ledger")) ?? "")).toBe("ledger");
+    // null asks a bot thread for ordinary work, such as a thread for the user.
+    const optedOut = yield* launchFrom("bot:warden:parent", null);
+    expect(optedOut).not.toBeNull();
+    expect(threadBotName(optedOut ?? "")).toBeNull();
+    const ordinary = yield* launchFrom("source-thread");
+    expect(ordinary).not.toBeNull();
+    expect(threadBotName(ordinary ?? "")).toBeNull();
+  }),
 );
 
 it.effect("a launch with a model its provider does not advertise creates no thread", () =>
