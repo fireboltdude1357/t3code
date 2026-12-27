@@ -2782,36 +2782,6 @@ const make = Effect.gen(function* () {
         ? yield* orchestrator.listIdleAppOwnedChildThreadIds(input.threadId)
         : [],
     );
-    for (const task of subagents) {
-      if (task.origin === "app_owned" && task.childThreadId === null) {
-        // A task in a linked environment ends here; its follower then stops it there.
-        // One with its result keeps it, but its thread there may run follow-up work.
-        if (task.remoteChild === undefined) continue;
-        if (task.result !== null) {
-          walk.finishedRemoteTasks.push({ ...input, taskId: task.id });
-          continue;
-        }
-        yield* (input.remoteDispatch ?? dispatch)({
-          type: "delegated_task.remote.complete",
-          commandId: CommandId.make(`${input.commandId}:stop:${task.id}`),
-          parentThreadId: input.threadId,
-          taskId: task.id,
-          status: "interrupted",
-          result:
-            input.reason === undefined
-              ? "Stopped with its parent."
-              : `Stopped with its parent: ${input.reason}`,
-        }).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Unable to stop a delegated task", {
-              parentThreadId: input.threadId,
-              taskId: task.id,
-              error,
-            }).pipe(Effect.andThen(Effect.sync(() => failures.push(error)))),
-          ),
-        );
-      }
-    }
     // Those that work for it now. Its records also name threads the user took back, and none that
     // was idle when a captain took it over.
     for (const threadId of yield* orchestrator.listAppOwnedChildThreadIds(input.threadId)) {
@@ -2883,6 +2853,36 @@ const make = Effect.gen(function* () {
           }).pipe(Effect.andThen(Effect.sync(() => failures.push(error)))),
         ),
       );
+    }
+    for (const task of subagents) {
+      if (task.origin === "app_owned" && task.childThreadId === null) {
+        // A task in a linked environment ends here; its follower then stops it there.
+        // One with its result keeps it, but its thread there may run follow-up work.
+        if (task.remoteChild === undefined) continue;
+        if (task.result !== null) {
+          walk.finishedRemoteTasks.push({ ...input, taskId: task.id });
+          continue;
+        }
+        yield* (input.remoteDispatch ?? dispatch)({
+          type: "delegated_task.remote.complete",
+          commandId: CommandId.make(`${input.commandId}:stop:${task.id}`),
+          parentThreadId: input.threadId,
+          taskId: task.id,
+          status: "interrupted",
+          result:
+            input.reason === undefined
+              ? "Stopped with its parent."
+              : `Stopped with its parent: ${input.reason}`,
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Unable to stop a delegated task", {
+              parentThreadId: input.threadId,
+              taskId: task.id,
+              error,
+            }).pipe(Effect.andThen(Effect.sync(() => failures.push(error)))),
+          ),
+        );
+      }
     }
   });
 
