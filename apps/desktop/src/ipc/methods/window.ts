@@ -2,6 +2,7 @@ import { EDITORS, EditorId, REMOTE_CAPABLE_EDITOR_IDS } from "@t3tools/contracts
 import {
   ContextMenuItemSchema,
   ContextMenuSource,
+  ContextMenuTarget,
   DesktopAppBrandingSchema,
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
@@ -72,6 +73,7 @@ const ContextMenuInput = Schema.Struct({
   items: Schema.Array(ContextMenuItemSchema),
   position: Schema.optionalKey(ContextMenuPosition),
   source: Schema.optionalKey(ContextMenuSource),
+  target: Schema.optionalKey(ContextMenuTarget),
 });
 
 function toWebSocketBaseUrl(httpBaseUrl: URL): string {
@@ -431,7 +433,10 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.showContextMenu")(function* (input) {
     const electronMenu = yield* ElectronMenu.ElectronMenu;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.focusedMainOrFirst;
+    const popout =
+      input.target === "sidebar-popout" ? yield* electronWindow.sidebarPopout : Option.none();
+    // Only the main renderer sends this, so a menu without a target belongs to main.
+    const window = Option.isSome(popout) ? popout : yield* electronWindow.currentMainOrFirst;
     if (Option.isNone(window)) {
       return null;
     }
