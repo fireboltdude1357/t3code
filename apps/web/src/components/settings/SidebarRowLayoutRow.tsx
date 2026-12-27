@@ -54,9 +54,20 @@ import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { SidebarPointerSensor } from "../Sidebar.pointer";
 import { SidebarThreadRow } from "../sidebar/SidebarThreadRow";
 import {
+  THREAD_GROUP_HEADING_CLASS_NAME,
+  ThreadGroupHeadingContent,
+} from "../sidebar/SidebarThreadGroup";
+import {
+  isDefaultThreadGroupHeadingItems,
+  resolveThreadGroupHeadingItems,
+  setThreadGroupHeadingItem,
+  THREAD_GROUP_HEADING_ITEMS,
+} from "../sidebar/threadGroupHeadingItems";
+import {
   previewThreads,
   seededPreviewRandom,
 } from "@t3tools/client-runtime/thread-row-preview-threads";
+import { threadGroupHeadingProjects } from "@t3tools/client-runtime/state/project-grouping";
 
 import { cn } from "~/lib/utils";
 import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
@@ -93,6 +104,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Radio, RadioGroup } from "../ui/radio-group";
+import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   Dialog,
@@ -124,16 +136,21 @@ function useItemLabel() {
 export function SidebarRowLayoutRow() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
-  const isDefault = isDefaultSidebarRowLayout(
-    resolveSidebarRowLayout(useClientSettings((settings) => settings.sidebarRowLayout)),
-  );
-  const reset = () => saveLayout(DEFAULT_SIDEBAR_ROW_LAYOUT);
+  const storedLayout = useClientSettings((settings) => settings.sidebarRowLayout);
+  const storedGroupItems = useClientSettings((settings) => settings.sidebarThreadGroupItems);
+  const isDefault =
+    isDefaultSidebarRowLayout(resolveSidebarRowLayout(storedLayout)) &&
+    isDefaultThreadGroupHeadingItems(resolveThreadGroupHeadingItems(storedGroupItems));
+  const reset = () => {
+    saveLayout(DEFAULT_SIDEBAR_ROW_LAYOUT);
+    updateClientSettings({ sidebarThreadGroupItems: {} });
+  };
   const doneRef = useRef<HTMLButtonElement>(null);
   const sensorRef = useRef<SidebarPointerSensor | null>(null);
   return (
     <SettingsRow
       {...searchableSetting("sidebar-row-layout")}
-      description={gt`Choose what sidebar thread cards show, and where.`}
+      description={gt`Choose what sidebar thread cards and group headings show, and where.`}
       resetAction={
         isDefault ? null : (
           <SettingResetButton
@@ -160,7 +177,7 @@ export function SidebarRowLayoutRow() {
                 <T>Sidebar thread rows</T>
               </DialogTitle>
               <DialogDescription>
-                <T>Choose what each thread row shows, and where.</T>
+                <T>Choose what thread rows and group headings show, and where.</T>
               </DialogDescription>
             </DialogHeader>
             <DialogPanel>
@@ -428,6 +445,7 @@ function SidebarRowLayoutEditor({
           </T>
         </p>
         <RowHeightChoice layout={layout} />
+        <GroupHeadingChoice />
       </div>
       {/* The dialog animates with a transform, which would offset a fixed overlay inside it.
           Outside it, the overlay must let the release through, or the next click closes the dialog. */}
@@ -911,6 +929,88 @@ function RowHeightChoice(props: { layout: SidebarRowLayout }) {
           </label>
         ))}
       </RadioGroup>
+    </section>
+  );
+}
+
+/** A sample heading drawn by the sidebar's own heading content, then a switch per item. */
+function GroupHeadingChoice() {
+  const gt = useGT();
+  const m = useMessages();
+  const environmentId = usePrimaryEnvironmentId();
+  const stored = useClientSettings((settings) => settings.sidebarThreadGroupItems);
+  const items = resolveThreadGroupHeadingItems(stored);
+  const [width] = useState(readSidebarWidth);
+  const [now] = useState(() => Date.now());
+  if (environmentId === null) return null;
+  const samples = previewThreads({
+    environmentId,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    resolve: m,
+    now,
+    random: null,
+  });
+  const projects = threadGroupHeadingProjects(
+    samples.map(({ thread }) => thread),
+    {
+      projectByKey: new Map(
+        samples.map(({ project }) => [`${project.environmentId}:${project.id}`, project]),
+      ),
+      logicalProjectKeyByKey: new Map(),
+      projectDisplayNameByKey: new Map(),
+      projectIconFallbacksByKey: new Map(),
+    },
+  );
+  return (
+    <section className="flex flex-col gap-2">
+      <span className="text-xs text-muted-foreground">
+        <T>Group headings</T>
+      </span>
+      <div className="flex justify-center rounded-lg border border-border/60 bg-muted/60 px-4 py-3">
+        <div
+          aria-hidden
+          className="max-w-full shrink-0 rounded-md bg-sidebar p-1 text-sidebar-foreground"
+          style={{ width }}
+        >
+          <div className={cn(THREAD_GROUP_HEADING_CLASS_NAME, "h-8 text-sidebar-foreground/75")}>
+            <ThreadGroupHeadingContent
+              group={{
+                name: gt({ context: "sample name of a group of threads" })`Launch prep`,
+                icon: { kind: "emoji", emoji: "🚀" },
+              }}
+              collapsed={false}
+              items={items}
+              projects={projects}
+              wakeAt={null}
+              pullRequests="2"
+              count="4"
+              status={null}
+              tooltipDisabled
+              countHidden={false}
+            />
+          </div>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+        {THREAD_GROUP_HEADING_ITEMS.map((item) => (
+          <label key={item.id} className="flex cursor-pointer items-center gap-2.5 text-sm">
+            <Switch
+              size="sm"
+              checked={items[item.id]}
+              onCheckedChange={(checked) =>
+                updateClientSettings({
+                  sidebarThreadGroupItems: setThreadGroupHeadingItem(
+                    stored,
+                    item,
+                    Boolean(checked),
+                  ),
+                })
+              }
+            />
+            {m(item.label)}
+          </label>
+        ))}
+      </div>
     </section>
   );
 }
