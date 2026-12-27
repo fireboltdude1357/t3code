@@ -2169,7 +2169,8 @@ const make = Effect.gen(function* () {
     idleTimeToLive: 0,
   });
   return EnvironmentThreads.of({
-    changes: (ref, { onlyIfOpen = false, shellEntry } = {}) => {
+    changes: (ref, options) => {
+      const { onlyIfOpen, shellEntry } = options ?? {};
       const key = threadKey(ref);
       const changes = onlyIfOpen
         ? Stream.unwrap(
