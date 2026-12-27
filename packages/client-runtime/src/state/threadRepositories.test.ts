@@ -5,9 +5,12 @@ import {
   NodeId,
   RunId,
   ThreadId,
-  type OrchestrationV2Checkpoint,
-  type OrchestrationV2CheckpointScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { VcsStatusResult } from "@t3tools/contracts/git";
+import type {
+  OrchestrationV2Checkpoint,
+  OrchestrationV2CheckpointScope,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -18,6 +21,7 @@ import {
   repositoryCheckpointScopeIds,
   repositoryFilePath,
   repositorySectionForPath,
+  repositorySectionSummary,
   resolveWorktreeRepositorySelection,
   rewindFileRestore,
   THREAD_REPOSITORY_SECTIONS_VISIBLE,
@@ -442,5 +446,54 @@ describe("turnDiffSections", () => {
     expect(repositorySectionForPath(sections, "../shared/x.ts")?.path).toBe("x.ts");
     expect(repositorySectionForPath(sections, "README.md")).toBeNull();
     expect(repositorySectionForPath(sections, "apiary/x.ts")).toBeNull();
+  });
+});
+
+describe("repositorySectionSummary", () => {
+  const baseStatus: VcsStatusResult = {
+    isRepo: true,
+    hasPrimaryRemote: true,
+    isDefaultRef: false,
+    refName: "feature/summary",
+    hasWorkingTreeChanges: true,
+    workingTree: {
+      files: [{ path: "a.ts", insertions: 3, deletions: 1 }],
+      insertions: 3,
+      deletions: 1,
+    },
+    hasUpstream: true,
+    aheadCount: 0,
+    behindCount: 0,
+    pr: null,
+  };
+
+  it("uses workingTree.fileCount when files are omitted and falls back to files.length", () => {
+    expect(repositorySectionSummary(baseStatus)).toEqual({
+      branch: "feature/summary",
+      isRepository: true,
+      changedFiles: 1,
+      insertions: 3,
+      deletions: 1,
+      pullRequest: null,
+    });
+    expect(
+      repositorySectionSummary({
+        ...baseStatus,
+        workingTree: {
+          files: [],
+          filesOmitted: true,
+          fileCount: 7,
+          insertions: 12,
+          deletions: 4,
+        },
+      }),
+    ).toEqual({
+      branch: "feature/summary",
+      isRepository: true,
+      changedFiles: 7,
+      insertions: 12,
+      deletions: 4,
+      pullRequest: null,
+    });
   });
 });
