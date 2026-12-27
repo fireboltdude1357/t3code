@@ -236,6 +236,8 @@ it.effect("drops a compaction the thread no longer qualifies for and keeps user 
       compacting.runs.map((candidate) => candidate.userMessageId),
       [run.userMessageId, command.messageId],
     );
+    // A scheduled check that ends quietly after this compaction still leaves the turn unread.
+    assert.deepEqual(ProjectionStore.threadShellFromProjection(compacting).lastResultAt, now);
     assert.deepEqual(
       ProjectionStore.threadShellFromProjection(compacting).latestUserAuthoredMessageAt,
       userActivityAt,

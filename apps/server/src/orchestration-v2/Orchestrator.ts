@@ -9391,7 +9391,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
-    const threadBeforeRun = yield* threadWithLastResult(projection, command);
+    const threadBeforeRun = yield* threadWithLastResult(
+      projection,
+      command.cacheExpiryCompactionOfProviderTurnId === undefined
+        ? command
+        : { idleCompaction: "beforeCacheExpires" },
+    );
     if (threadBeforeRun !== projection.thread) {
       const event = yield* emit(
         events,
