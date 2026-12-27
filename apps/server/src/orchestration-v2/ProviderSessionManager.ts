@@ -599,7 +599,14 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers);
+        return agentTools(
+          expanded.servers,
+          tools.disabledSkills,
+          tools.disabledAgentMcpServers,
+          tools.disableExternalMcpServers === true
+            ? { disableExternalMcpServers: true }
+            : undefined,
+        );
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
@@ -678,6 +685,21 @@ export const layerWithOptions = (
                 tools: agentTools([], off.disabledSkills, off.disabledAgentMcpServers),
               };
             }
+            // Voice Mode's side chat talks through T3's own tools only, which keeps it fast.
+            if (thread.lineage.voiceCompanion === true)
+              return {
+                mcpProject: undefined,
+                mcpGatewayEnabled: false,
+                browser: false,
+                device: false,
+                tools: agentTools(
+                  [],
+                  resolveAgentTools(settings, thread.projectId, thread.toolOverrides)
+                    .disabledSkills,
+                  [],
+                  { disableExternalMcpServers: true },
+                ),
+              };
             const mcp = {
               mcpProject: mcpProjectFor(settings, thread),
               tools: resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
@@ -889,7 +911,13 @@ export const layerWithOptions = (
             const settings = yield* serverSettings.value.getSettings.pipe(
               Effect.orElseSucceed(() => undefined),
             );
-            if (!mcpGatewayEnabled || settings === undefined || thread.captain != null)
+            // Voice Mode's side chat keeps T3's own tools only.
+            if (
+              !mcpGatewayEnabled ||
+              settings === undefined ||
+              thread.captain != null ||
+              thread.lineage.voiceCompanion === true
+            )
               return session;
             const configured = resolveAgentTools(settings, thread.projectId, thread.toolOverrides);
             // Compare before shell expansion and OAuth routing so unchanged turns do neither.
