@@ -10445,7 +10445,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   ? {}
                   : yield* codexLoadPermissions(
                       threadInput.runtimePolicy,
-                      McpProviderSession.isCaptainSession(yield* mcpSessions.read(appThreadId)),
+                      McpProviderSession.isCaptainSession(
+                        appThreadId === null ? undefined : yield* mcpSessions.read(appThreadId),
+                      ),
                     )),
               });
               // Codex resumes an active goal's turns right after the response; own them before it.
