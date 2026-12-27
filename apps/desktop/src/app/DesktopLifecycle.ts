@@ -318,6 +318,18 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
         }).pipe(Effect.withSpan("desktop.lifecycle.activate")),
       );
     });
+    // macOS only. Unlike "activate", it fires for Cmd-Tab too, which gives focus back to whichever
+    // window had it; the main window takes it from a sidebar popout instead.
+    yield* electronApp.on("did-become-active", () => {
+      void runEffect(
+        desktopWindow.focusMainOverSidebarPopout.pipe(
+          Effect.catchCause((cause) =>
+            logLifecycleError("failed to focus the main window on activation", { cause }),
+          ),
+          Effect.withSpan("desktop.lifecycle.didBecomeActive"),
+        ),
+      );
+    });
     yield* electronApp.on("window-all-closed", () => {
       void runEffect(
         Effect.gen(function* () {
