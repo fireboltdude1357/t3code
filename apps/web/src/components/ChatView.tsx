@@ -422,12 +422,14 @@ import {
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { CaptainThreadsPanel } from "./chat/CaptainThreadsPanel";
+import { ThreadDetailsCard } from "./chat/ThreadDetailsCard";
 import { useCaptainActivityStore } from "../captainActivityStore";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import {
   canRemoveFromCaptain,
   captainCounts,
   captainMenuState,
+  composerQuestions,
   pickCaptainRequest,
   type CaptainCounts,
 } from "@t3tools/client-runtime/state/captain";
@@ -766,7 +768,10 @@ export default function ChatView(props: ChatViewProps) {
     threadDraftTarget: baseComposerDraftTarget,
     activeThreadId: serverThread !== null || draftThread !== null ? threadId : null,
     serverProjection,
-    openQuestionCount: serverPendingRequests?.userInputs.length ?? 0,
+    openQuestionCount: (serverThread?.captain
+      ? composerQuestions(serverPendingRequests?.userInputs ?? [])
+      : (serverPendingRequests?.userInputs ?? [])
+    ).length,
     promptRef,
     composerRef,
   });

@@ -2132,7 +2132,7 @@ export const layer: Layer.Layer<
                   !deliveredAttemptIds.has(source.id) ||
                   heardIn.ordinal > run.ordinal ||
                   heardIn.status === "rolled_back" ||
-                  slashCommandMessageIds.has(heardIn.userMessageId)
+                  commandMessageIds.has(heardIn.userMessageId)
                   ? []
                   : [
                       {

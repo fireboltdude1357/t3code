@@ -25,7 +25,7 @@ import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
@@ -106,7 +106,15 @@ const rowTitle = (row: ThreadSubagentOverviewRow) =>
     row.childShell?.title ?? row.subagent?.title ?? promptTitle(row.subagent?.prompt ?? "") ?? "",
   );
 
-function RowState({ group, row }: { group: CaptainThreadGroup; row: ThreadSubagentOverviewRow }) {
+function RowState({
+  environmentId,
+  group,
+  row,
+}: {
+  environmentId: EnvironmentId;
+  group: CaptainThreadGroup;
+  row: ThreadSubagentOverviewRow;
+}) {
   switch (group) {
     case "needsYou":
       return null;
@@ -114,6 +122,7 @@ function RowState({ group, row }: { group: CaptainThreadGroup; row: ThreadSubage
     case "working":
       return (
         <AgentElapsed
+          environmentId={environmentId}
           compact
           agent={toSubagentElapsedInput({
             status: row.status,
@@ -522,7 +531,11 @@ export function CaptainThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
                           ) : null}
                         </span>
                         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                          <RowState group={group} row={row} />
+                          <RowState
+                            environmentId={threadRef.environmentId}
+                            group={group}
+                            row={row}
+                          />
                         </span>
                       </CaptainThreadButton>
                       <RowPullRequest row={row} captainRef={threadRef} />

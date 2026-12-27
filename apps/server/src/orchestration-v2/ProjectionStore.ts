@@ -2130,6 +2130,8 @@ const decodeSubagentThreadIds = Schema.decodeUnknownEffect(
 const SweepThread = OrchestrationV2AppThreadJsonSchema.mapFields((fields) => ({
   ...PullRequestThread.fields,
   handoff: fields.handoff,
+  captain: fields.captain,
+  takenOver: fields.takenOver,
   activeProviderThreadId: fields.activeProviderThreadId,
   delegatedFrom: fields.delegatedFrom,
   guestShare: fields.guestShare,

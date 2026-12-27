@@ -4960,7 +4960,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           thread,
           messages,
           runs: [parentRun],
-          subagents: subagents.map((row) => (row.id === task.id ? updatedTask : row)),
+          subagents: subagents.map((row) =>
+            input.taskIds.has(row.id)
+              ? {
+                  ...row,
+                  completionDelivery: { state: "disposed" as const, observedByRunId: null },
+                }
+              : row,
+          ),
         },
         messageId: delivery.messageId,
         now,
@@ -19799,7 +19806,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // afterwards is not its own, so the result is only recorded.
       const { settledOverride, settledAt } = parentProjection.thread;
       const followedUpAfterSettle =
-        task.id !== forkedFrom.nodeId &&
+        task.id !== firstTaskId &&
         settledOverride === "settled" &&
         settledAt !== null &&
         task.startedAt !== null &&
