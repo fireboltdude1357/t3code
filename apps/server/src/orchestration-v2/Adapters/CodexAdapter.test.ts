@@ -2123,6 +2123,71 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("switches off Codex's own MCP servers when the session disables external servers", () =>
+    Effect.gen(function* () {
+      const scenario = "disable-external-mcp-servers";
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-codex-mcp"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret-codex-token",
+        browserToolsAvailable: false,
+        tools: {
+          servers: [],
+          disabledSkills: [],
+          disableExternalMcpServers: true,
+          fingerprint: "disable-external",
+        },
+      });
+      const { controller } = yield* openCodexHarness({
+        scenario,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "config/read"
+              ? Effect.succeed({
+                  config: {
+                    mcp_servers: {
+                      envprobe: { command: "python3", env: { FOO: "bar" } },
+                      remote: { url: "https://example.com/mcp" },
+                      "dotted.name": { command: "node" },
+                    },
+                  },
+                  origins: {},
+                })
+              : fallback(),
+        },
+      });
+      const startParams = controller.requests().find((request) => request.method === "thread/start")
+        ?.params as { readonly config?: Record<string, unknown> };
+      const config = startParams?.config ?? {};
+      assert.equal(config["mcp_servers.envprobe.enabled"], false);
+      assert.equal(config["mcp_servers.remote.enabled"], false);
+      // Codex splits override keys on dots, so a dotted name can't be switched off.
+      assert.isUndefined(config["mcp_servers.dotted.name.enabled"]);
+      // Switched-off stdio servers don't get the thread id either.
+      assert.isUndefined(config["mcp_servers.envprobe.env.T3CODE_THREAD_ID"]);
+      assert.equal(config[T3_THREAD_ENV_KEY], `thread-${scenario}`);
+      assert.deepEqual(config["mcp_servers.t3-code"], {
+        url: "http://127.0.0.1:43123/mcp",
+        tool_timeout_sec: 3_900,
+        http_headers: { Authorization: "Bearer secret-codex-token" },
+        disabled_tools: ["t3_thread_wait", "delegate_task"],
+      });
+      assert.deepEqual(config["mcp_servers.t3-code-direct"], {
+        url: "http://127.0.0.1:43123/mcp",
+        tool_timeout_sec: 3_900,
+        http_headers: {
+          Authorization: "Bearer secret-codex-token",
+          "t3-direct-tools": "1",
+        },
+        enabled_tools: ["t3_thread_wait", "delegate_task"],
+        omit_tools_from: ["code_mode", "deferred"],
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("asks Codex to refresh MCP tools when a server says its list changed", () =>
     Effect.gen(function* () {
       const { controller } = yield* openCodexHarness({ scenario: "mcp-tool-list-changed" });
