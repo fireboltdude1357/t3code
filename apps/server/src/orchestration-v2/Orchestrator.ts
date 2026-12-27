@@ -5016,7 +5016,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       deliveryRun !== undefined &&
       deliveryRun.userMessageId !== delivery.messageId
     ) {
-      const { thread, subagents } = yield* loadProjectionForCommand(command, ["subagents"], {
+      const { thread, subagents } = yield* load(["subagents"], {
         subagentRunIds: [parentRun.id],
         omitSettledSubagents: true,
       });
