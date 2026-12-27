@@ -40,14 +40,13 @@ import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  CommandId,
-  type EnvironmentId,
-  ProjectId,
-  type SourceControlProviderKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { CommandId, ProjectId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { type Ref, useRef, useState } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
@@ -60,19 +59,25 @@ import type { AddProjectRoutes, DetailRoutes } from "../../routes.ts";
 import { useFilesystemReadAccess, filesystemEnvironment } from "../../state/filesystem.ts";
 import { randomUUID } from "../../platform/native.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
-import { projectCloneAtom, type ProjectCloneState } from "../../state/projectClones.ts";
+import { listedCloneStarts, waitForProjectClone } from "../../state/projectClones.ts";
 import { projectEnvironment, waitForProject } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { readEnvironmentScope, useEnvironmentScope } from "../../state/server.ts";
+import {
+  readEnvironmentScope,
+  serverEnvironment,
+  useEnvironmentScope,
+} from "../../state/server.ts";
 import { sourceControlEnvironment } from "../../state/sourceControl.ts";
 import { formatQueryError } from "../../state/forge.ts";
+import { environmentProjects } from "../../state/threads.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { Switch } from "../../ui/Switch.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, dismissKeyboard } from "../../ui/uikit.ts";
-import { Note, SettingsPage, Switch } from "../settings/controls.tsx";
+import { Note, SettingsPage } from "../settings/controls.tsx";
 import {
   type AddProjectEnvironment,
   addProjectEnvironmentsAtom,
@@ -81,6 +86,7 @@ import {
   NOT_ARRIVED_MESSAGE,
   openExistingProject,
   openNewChatOnProject,
+  sortAddProjectEnvironmentsByLabel,
   suggestAppAccessForRemote,
 } from "./addProject.ts";
 
@@ -90,7 +96,10 @@ const NO_RESULT = Atom.make(AsyncResult.initial<never>()).pipe(
 
 function useEnvironmentFromParam(environmentId: EnvironmentId | undefined) {
   const environments = useAtomValue(addProjectEnvironmentsAtom);
-  return resolveAddProjectEnvironment(environments, environmentId ?? null);
+  return resolveAddProjectEnvironment(
+    sortAddProjectEnvironmentsByLabel(environments),
+    environmentId ?? null,
+  );
 }
 
 /** The platform's single-line field in a grouped card. */
@@ -148,7 +157,7 @@ function EnvironmentChoices(props: {
           disabled={props.disabled === true || environment.status !== null}
           accessory={
             environment.environmentId === props.selected ? (
-              <Icon name="checkmark" size={17} color={theme.primary} />
+              <Icon name="checkmark" size={17} color={theme.icon} />
             ) : undefined
           }
           onPress={() => props.onSelect(environment.environmentId)}
@@ -167,7 +176,7 @@ export function AddProjectScreen() {
   const [chosen, setChosen] = useState(params?.environmentId ?? null);
   const selected =
     environments.find((environment) => environment.environmentId === chosen) ??
-    environments.find((environment) =>
+    sortAddProjectEnvironmentsByLabel(environments).find((environment) =>
       canCreateProjectInEnvironment(environment.connectionState),
     ) ??
     null;
@@ -194,7 +203,7 @@ export function AddProjectScreen() {
         ];
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {selected === null ? <EmptyEnvironmentState key="empty" /> : null}
       {environments.length > 1 || (selected !== null && !connected) ? (
         <EnvironmentChoices
@@ -283,6 +292,11 @@ export function AddProjectRepositoryScreen() {
   const params = useRoute().params as AddProjectRoutes["AddProjectRepository"];
   const environment = useEnvironmentFromParam(params.environmentId);
   const source = parseAddProjectRemoteSource(params.source);
+  const discovery = useAtomValue(
+    environment === null || source !== "url"
+      ? NO_RESULT
+      : sourceControlEnvironment.discovery({ environmentId: environment.environmentId, input: {} }),
+  );
   const [input, setInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -299,7 +313,12 @@ export function AddProjectRepositoryScreen() {
     setError(null);
     const provider = addProjectRemoteSourceProvider(source);
     if (!provider) {
-      const remoteUrl = normalizePastedCloneUrl(input);
+      const remoteUrl = normalizePastedCloneUrl(input, {
+        discovery: AsyncResult.getOrElse(discovery, () => null),
+        settings: appAtomRegistry.get(serverEnvironment.configValueAtom(environment.environmentId))
+          ?.settings,
+        projects: appAtomRegistry.get(environmentProjects.projectsAtom),
+      });
       navigation.push("AddProjectDestination", {
         environmentId: environment.environmentId,
         remoteUrl,
@@ -331,7 +350,7 @@ export function AddProjectRepositoryScreen() {
   };
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {error === null ? null : (
         <Note key="error" tone="danger">
           {error}
@@ -616,7 +635,7 @@ function LocalFolderScreen(props: {
   };
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {error === null ? null : (
         <Note key="error" tone="danger">
           {error}
@@ -716,30 +735,6 @@ export function AddProjectDestinationScreen() {
   const [error, setError] = useState<string | null>(null);
   const handoff = params.handoff;
 
-  const waitForHandoffClone = (envId: EnvironmentId, projId: ProjectId) =>
-    new Promise<import("@t3tools/contracts").ProjectCloneSnapshot | null>((resolve) => {
-      const atom = projectCloneAtom(envId, projId);
-      const done = (
-        state: ProjectCloneState,
-      ): state is import("@t3tools/contracts").ProjectCloneSnapshot =>
-        state !== null && state !== "pending" && state.phase !== "running";
-      const current = appAtomRegistry.get(atom);
-      if (done(current)) {
-        resolve(current);
-        return;
-      }
-      const timer = setTimeout(() => {
-        unsubscribe();
-        resolve(null);
-      }, 300_000);
-      const unsubscribe = appAtomRegistry.subscribe(atom, (next) => {
-        if (!done(next)) return;
-        clearTimeout(timer);
-        unsubscribe();
-        resolve(next);
-      });
-    });
-
   const submit = async () => {
     if (environment === null || submitting) return;
     if (
@@ -804,6 +799,8 @@ export function AddProjectDestinationScreen() {
       setSubmitting(false);
       return;
     }
+    // The server can reuse a project whose earlier clone is still listed when the reply arrives.
+    const earlierStarts = listedCloneStarts(environment.environmentId);
     const started = await runAtomCommand(
       appAtomRegistry,
       sourceControlEnvironment.startProjectClone,
@@ -815,6 +812,7 @@ export function AddProjectDestinationScreen() {
           createdAt: new Date().toISOString(),
           remoteUrl,
           destinationPath: resolved.path,
+          ...(params.subdirectory ? { subdirectory: params.subdirectory } : {}),
         },
       },
       { reportFailure: false },
@@ -827,7 +825,7 @@ export function AddProjectDestinationScreen() {
     void suggestAppAccessForRemote(environment.environmentId, remoteUrl);
     const { projectId } = started.value;
     if (handoff) {
-      const clone = await waitForHandoffClone(environment.environmentId, projectId);
+      const clone = await waitForProjectClone(environment.environmentId, projectId, earlierStarts);
       if (clone?.phase === "done") {
         setClonedProject(projectId);
         await finishHandoff(projectId);
@@ -852,7 +850,7 @@ export function AddProjectDestinationScreen() {
   };
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {error === null ? null : (
         <Note key="error" tone="danger">
           {error}
@@ -862,7 +860,13 @@ export function AddProjectDestinationScreen() {
         <View
           layout={{ gap: 2, paddingLeft: 18, paddingRight: 18, paddingTop: 12, paddingBottom: 12 }}
         >
-          <Text fontSize={17} fontWeight="semibold" color={theme.foreground} numberOfLines={1}>
+          <Text
+            fontSize={17}
+            fontWeight="semibold"
+            color={theme.foreground}
+            numberOfLines={1}
+            iosRenderer="label"
+          >
             {params.repositoryTitle}
           </Text>
           <Text fontSize={13} color={theme.secondary} numberOfLines={2}>
@@ -913,7 +917,10 @@ export function AddProjectNewScreen() {
     (option) => option.newProjectsRoot !== null,
   );
   const [chosen, setChosen] = useState(params?.environmentId ?? null);
-  const environment = resolveAddProjectEnvironment(environments, chosen);
+  const environment = resolveAddProjectEnvironment(
+    sortAddProjectEnvironmentsByLabel(environments),
+    chosen,
+  );
   const discovery = useAtomValue(
     environment === null
       ? NO_RESULT
@@ -1008,7 +1015,7 @@ export function AddProjectNewScreen() {
   ) : null;
 
   return (
-    <SettingsPage>
+    <SettingsPage lazy>
       {error === null ? null : (
         <Note key="error" tone="danger">
           {error}
@@ -1055,7 +1062,16 @@ export function AddProjectNewScreen() {
                     ? getNewProjectRepository(publishTarget, pathPreview)
                     : (publishTarget.owner ?? publishTarget.definition.label)
                 }
-                accessory={<Switch value={publishes} onChange={setPublishes} />}
+                accessory={
+                  <Switch
+                    inRow
+                    value={publishes}
+                    accessibilityTitle={m(
+                      msg`Create private repository on ${{ provider: publishTarget.definition.label }}`,
+                    )}
+                    onChange={setPublishes}
+                  />
+                }
                 onPress={() => setPublishes((current) => !current)}
               />
               {publishes && publishTargets.length > 1
@@ -1067,7 +1083,7 @@ export function AddProjectNewScreen() {
                       disabled={submitting}
                       accessory={
                         target.definition.kind === publishTarget.definition.kind ? (
-                          <Icon name="checkmark" size={17} color={theme.primary} />
+                          <Icon name="checkmark" size={17} color={theme.icon} />
                         ) : undefined
                       }
                       onPress={() => setPublishKind(target.definition.kind)}
