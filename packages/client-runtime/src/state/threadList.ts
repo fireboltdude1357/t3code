@@ -229,6 +229,11 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
         threadKey: string,
       ) => { readonly section: ThreadListSection; readonly thread: T } | null)
     | undefined;
+  /** A row being edited in place: it stays in this section whatever its thread does. */
+  readonly heldRow?:
+    | { readonly key: string; readonly section: ThreadListSection }
+    | null
+    | undefined;
 }
 
 export interface ThreadListPartition<T> {
@@ -274,8 +279,9 @@ export function partitionThreadList<T extends PartitionableThread>(
   for (const thread of visibleThreads) {
     const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
     const overridden = input.overrideThread?.(thread, key) ?? null;
-    if (overridden !== null) {
-      sections[overridden.section].push(overridden.thread);
+    const section = input.heldRow?.key === key ? input.heldRow.section : overridden?.section;
+    if (section !== undefined) {
+      sections[section].push(overridden?.thread ?? thread);
       continue;
     }
     const isSnoozed = effectiveSnoozed(thread, { now: input.now });
@@ -283,7 +289,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     const isPinned = thread.pinnedAt != null;
     // Bot work stays off the inbox, Working shelf or not, until it needs the user.
     const isBot = botShelfName(thread) !== null;
-    const section = resolveThreadListSection({
+    const ownSection = resolveThreadListSection({
       snoozed: isSnoozed,
       settled: isSettled,
       pinned: isPinned,
@@ -300,7 +306,7 @@ export function partitionThreadList<T extends PartitionableThread>(
         !thread.captain &&
         checkWorking(thread),
     });
-    sections[section].push(thread);
+    sections[ownSection].push(thread);
   }
 
   placePinnedGroups(sections.pinned, sections.active);
