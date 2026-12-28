@@ -25,6 +25,7 @@ import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
+import { scopedProjectKey } from "../environment/scoped.ts";
 import { formatCompactRelativeElapsed, relativeTimeElapsedMs } from "../relativeTime.ts";
 import { resolveThreadProviderStack, type EnvironmentThreadShell } from "./models.ts";
 import { createInboxReturnTracker } from "./threadInbox.ts";
@@ -598,6 +599,8 @@ export interface ThreadListGroupHeading {
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
   /** `<environment id>:<thread id>` of the threads under the heading, also while collapsed. */
   readonly threadKeys: ReadonlyArray<string>;
+  /** Each project of those threads once, in thread order. */
+  readonly projectRefs: ReadonlyArray<ScopedProjectRef>;
 }
 
 export type ThreadGroupHeadingAction = "pin" | "settle" | "snooze" | "wake";
@@ -713,7 +716,9 @@ export function threadGroupHeadingsEqual(a: ThreadListGroupHeading, b: ThreadLis
     a.pullRequestCount === b.pullRequestCount &&
     a.sharedWakeAt === b.sharedWakeAt &&
     a.environmentIds.join("\n") === b.environmentIds.join("\n") &&
-    a.threadKeys.join("\n") === b.threadKeys.join("\n")
+    a.threadKeys.join("\n") === b.threadKeys.join("\n") &&
+    a.projectRefs.map(scopedProjectKey).join("\n") ===
+      b.projectRefs.map(scopedProjectKey).join("\n")
   );
 }
 
@@ -781,6 +786,14 @@ function layoutThreadGroupSection(input: {
               : null,
           environmentIds: [...new Set(members.map((member) => member.environmentId))].sort(),
           threadKeys: members.map((member) => `${member.environmentId}:${member.id}`),
+          projectRefs: [
+            ...new Map(
+              members.map(({ environmentId, projectId }) => {
+                const ref = { environmentId, projectId };
+                return [scopedProjectKey(ref), ref] as const;
+              }),
+            ).values(),
+          ],
         },
       });
     }
