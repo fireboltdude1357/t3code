@@ -165,7 +165,7 @@ function ThreadHandoffDialog({
                   onClose();
                 }}
               >
-                {gt`Link one in Settings`}
+                {captain ? gt`Link it in Settings` : gt`Link one in Settings`}
               </Link>
             </p>
           ) : (

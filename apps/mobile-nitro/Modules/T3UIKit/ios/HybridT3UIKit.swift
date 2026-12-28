@@ -167,7 +167,14 @@ final class HybridT3UIKit: HybridT3UIKitSpec {
               continuation.resume(returning: Double(index))
             })
         }
-        presenter.present(alert, animated: true)
+        // UIKit drops an alert presented while a sheet is still closing.
+        guard let coordinator = presenter.transitionCoordinator else {
+          presenter.present(alert, animated: true)
+          return
+        }
+        coordinator.animate(alongsideTransition: nil) { _ in
+          DispatchQueue.main.async { presenter.present(alert, animated: true) }
+        }
       }
     }
   }

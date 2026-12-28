@@ -27,7 +27,7 @@ export const readCaptainsFor = (threads: ReadonlyArray<EnvironmentThreadShell>) 
   captainsFor(
     threads,
     appAtomRegistry.get(joinableCaptainsAtom),
-    threads.every(({ environmentId }) => readCanMoveThreads(environmentId)),
+    threads.every((thread) => thread.captain || readCanMoveThreads(thread.environmentId)),
   );
 
 /**

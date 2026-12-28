@@ -13494,5 +13494,6 @@
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
   "415be9664d98e332": "Dieses Gerät",
   "bfbc3b6f6b6a5f63": "Dieser Captain läuft auf einem anderen Rechner, daher zieht der Thread zuerst dorthin um und arbeitet dort weiter.",
-  "301a2c82021bac83": "Der Rechner dieses Threads ist nicht mit dem Rechner des Captains verknüpft."
+  "301a2c82021bac83": "Der Rechner dieses Threads ist nicht mit dem Rechner des Captains verknüpft.",
+  "77608c353bcce43b": "Verknüpfe ihn in den Einstellungen"
 }

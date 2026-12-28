@@ -13299,5 +13299,6 @@
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
   "415be9664d98e332": "Cet appareil",
   "bfbc3b6f6b6a5f63": "Ce capitaine est sur une autre machine : le fil y est donc d’abord déplacé et y poursuit son travail.",
-  "301a2c82021bac83": "La machine de ce fil n’est pas associée à celle du capitaine."
+  "301a2c82021bac83": "La machine de ce fil n’est pas associée à celle du capitaine.",
+  "77608c353bcce43b": "Associez-la dans les Paramètres"
 }
