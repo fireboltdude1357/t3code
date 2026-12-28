@@ -741,6 +741,7 @@
   "f1b60a28c714227b": "Este navegador não consegue decodificar o stream do Android (WebCodecs indisponível).",
   "65dacd78e64ee408": "Este navegador não consegue decodificar o stream deste dispositivo (WebCodecs indisponível).",
   "d3136d981487784d": "Seu DNS ou firewall pode estar bloqueando o T3 Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
+  "3945bcdfea44d57c": "O T3 Connect pode estar lento agora, ou sua rede pode estar bloqueando-o. Tente novamente em alguns minutos ou tente outra rede.",
   "6fe2a1d2cdd2b639": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",
   "94bf1f38fc8b649e": [["host"], " não confirmou a mensagem em 60 segundos."],
   "43f8b64a91308514": "URL do Git",
@@ -13207,5 +13208,8 @@
   "c53a265b6fc88071": "Default machine",
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
-  "415be9664d98e332": "Este dispositivo"
+  "415be9664d98e332": "Este dispositivo",
+  "bfbc3b6f6b6a5f63": "Este capitão está em outra máquina, então a thread é movida para lá primeiro e continua o trabalho.",
+  "301a2c82021bac83": "A máquina desta thread não está vinculada à máquina do capitão.",
+  "77608c353bcce43b": "Vincule-a em Configurações"
 }

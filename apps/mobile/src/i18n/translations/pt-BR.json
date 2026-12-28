@@ -3838,6 +3838,7 @@
   "f1b60a28c714227b": "Este navegador não consegue decodificar o stream do Android (WebCodecs indisponível).",
   "65dacd78e64ee408": "Este navegador não consegue decodificar o stream deste dispositivo (WebCodecs indisponível).",
   "d3136d981487784d": "Seu DNS ou firewall pode estar bloqueando o T3 Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
+  "3945bcdfea44d57c": "O T3 Connect pode estar lento agora, ou sua rede pode estar bloqueando-o. Tente novamente em alguns minutos ou tente outra rede.",
   "6fe2a1d2cdd2b639": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",
   "94bf1f38fc8b649e": [["host"], " não confirmou a mensagem em 60 segundos."],
   "43f8b64a91308514": "URL do Git",
@@ -8350,5 +8351,9 @@
   "883a983b7d95bde8": "Conduz esta thread",
   "62231e7cc643ba4d": "Iniciar uma thread comum",
   "b164cc32c7c39093": "Modo capitão",
-  "14dc0e2fd88eb0f5": "Um capitão comanda outras threads para você e só escreve quando importa. Digite /captain em uma thread ou toque e segure uma e escolha Tornar capitão."
+  "14dc0e2fd88eb0f5": "Um capitão comanda outras threads para você e só escreve quando importa. Digite /captain em uma thread ou toque e segure uma e escolha Tornar capitão.",
+  "77145702ef89f9ce": "Este capitão está em outra máquina, então a thread é movida para lá primeiro e continua o trabalho.",
+  "bfbc3b6f6b6a5f63": "Este capitão está em outra máquina, então a thread é movida para lá primeiro e continua o trabalho.",
+  "588a100157ff04b1": "A máquina desta thread não está vinculada à máquina do capitão. Vincule-a em Configurações no desktop ou na web.",
+  "6c7e49cc25730273": "A máquina desta thread não está vinculada à máquina do capitão. Vincule-a em Configurações no desktop ou na web."
 }

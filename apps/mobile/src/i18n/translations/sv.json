@@ -3832,6 +3832,7 @@
   "f1b60a28c714227b": "Den här webbläsaren kan inte avkoda Android-strömmen (WebCodecs är inte tillgängligt).",
   "65dacd78e64ee408": "Den här webbläsaren kan inte avkoda enhetens ström (WebCodecs är inte tillgängligt).",
   "d3136d981487784d": "Din DNS eller brandvägg kanske blockerar T3 Connect. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
+  "3945bcdfea44d57c": "T3 Connect kan vara långsamt just nu, eller så kanske ditt nätverk blockerar det. Försök igen om några minuter eller prova ett annat nätverk.",
   "6fe2a1d2cdd2b639": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
   "43f8b64a91308514": "Git-URL",
@@ -8146,5 +8147,9 @@
   "883a983b7d95bde8": "Leder den här tråden",
   "62231e7cc643ba4d": "Starta en vanlig tråd",
   "b164cc32c7c39093": "Kaptensläge",
-  "14dc0e2fd88eb0f5": "En kapten leder andra trådar åt dig och skriver bara när det är viktigt. Skriv /captain i en tråd, eller håll ned en tråd och välj Gör till kapten."
+  "14dc0e2fd88eb0f5": "En kapten leder andra trådar åt dig och skriver bara när det är viktigt. Skriv /captain i en tråd, eller håll ned en tråd och välj Gör till kapten.",
+  "77145702ef89f9ce": "Den här kaptenen finns på en annan dator, så tråden flyttas dit först och fortsätter sitt arbete.",
+  "bfbc3b6f6b6a5f63": "Den här kaptenen finns på en annan dator, så tråden flyttas dit först och fortsätter sitt arbete.",
+  "588a100157ff04b1": "Den här trådens dator är inte länkad till kaptenens dator. Länka den i Inställningar på datorn eller webben.",
+  "6c7e49cc25730273": "Den här trådens dator är inte länkad till kaptenens dator. Länka den i Inställningar på datorn eller webben."
 }

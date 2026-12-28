@@ -38,6 +38,8 @@ Its threads show only in the captain's thread details (**Agents** on a phone), w
 
 To hand a captain a thread you already have, drag the thread onto the captain in the sidebar, or right-click it (long-press on a phone) and choose **Move to captain**. It keeps its history and goes on with its work, and the captain hears about it with the next message it gets. To take a thread back, right-click it in the captain's thread details (long-press under **Agents** on a phone) and choose **Remove from captain**. You can take back threads the captain started, too.
 
+A captain runs threads on its own machine. When you move a thread to a captain on another linked machine, T3 Code first asks to [move the thread there](./remote-access.md#continue-a-thread-on-another-machine) with its conversation and code, where it continues its work before the captain takes over. The thread has to be idle, and you move one at a time.
+
 - The eye button in the thread details shows the work a captain keeps out of the chat.
 - The stop button stops the captain and every thread it runs.
 - **Stop being captain** turns it back into a normal thread and shows everything it did.

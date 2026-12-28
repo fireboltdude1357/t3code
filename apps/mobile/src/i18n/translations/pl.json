@@ -4138,6 +4138,7 @@
   "f1b60a28c714227b": "Ta przeglądarka nie potrafi dekodować strumienia Androida (WebCodecs niedostępne).",
   "65dacd78e64ee408": "Ta przeglądarka nie potrafi dekodować strumienia tego urządzenia (WebCodecs niedostępne).",
   "d3136d981487784d": "Twój DNS lub firewall może blokować T3 Connect. Spróbuj innej sieci, np. innego Wi-Fi lub danych komórkowych.",
+  "3945bcdfea44d57c": "T3 Connect może teraz działać wolno albo Twoja sieć może go blokować. Spróbuj ponownie za kilka minut lub użyj innej sieci.",
   "6fe2a1d2cdd2b639": "Może być przeciążony, uśpiony lub poza siecią.",
   "94bf1f38fc8b649e": [["host"], " nie potwierdził wiadomości w ciągu 60 sekund."],
   "43f8b64a91308514": "Git URL",
@@ -9028,5 +9029,9 @@
   "883a983b7d95bde8": "Prowadzi ten wątek",
   "62231e7cc643ba4d": "Rozpocznij zwykły wątek",
   "b164cc32c7c39093": "Tryb kapitana",
-  "14dc0e2fd88eb0f5": "Kapitan prowadzi za ciebie inne wątki i pisze tylko wtedy, gdy to ważne. Wpisz /captain w wątku albo przytrzymaj wątek i wybierz „Ustaw jako kapitana”."
+  "14dc0e2fd88eb0f5": "Kapitan prowadzi za ciebie inne wątki i pisze tylko wtedy, gdy to ważne. Wpisz /captain w wątku albo przytrzymaj wątek i wybierz „Ustaw jako kapitana”.",
+  "77145702ef89f9ce": "Ten kapitan jest na innym komputerze, więc wątek najpierw się tam przenosi i kontynuuje pracę.",
+  "bfbc3b6f6b6a5f63": "Ten kapitan jest na innym komputerze, więc wątek najpierw się tam przenosi i kontynuuje pracę.",
+  "588a100157ff04b1": "Komputer tego wątku nie jest powiązany z komputerem kapitana. Powiąż go w Ustawieniach w aplikacji na komputer lub w przeglądarce.",
+  "6c7e49cc25730273": "Komputer tego wątku nie jest powiązany z komputerem kapitana. Powiąż go w Ustawieniach w aplikacji na komputer lub w przeglądarce."
 }

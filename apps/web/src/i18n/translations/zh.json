@@ -689,6 +689,7 @@
   "f1b60a28c714227b": "此浏览器无法解码 Android 画面（WebCodecs 不可用）。",
   "65dacd78e64ee408": "此浏览器无法解码该设备的画面（WebCodecs 不可用）。",
   "d3136d981487784d": "你的 DNS 或防火墙可能阻止了 T3 Connect。请尝试其他网络，例如其他 Wi-Fi 或移动数据网络。",
+  "3945bcdfea44d57c": "T3 Connect 目前可能响应较慢，或者你的网络可能阻止了它。请几分钟后重试，或尝试其他网络。",
   "6fe2a1d2cdd2b639": "它可能负载过高、处于睡眠状态或已断网。",
   "94bf1f38fc8b649e": [["host"], " 在 60 秒内未确认该消息。"],
   "43f8b64a91308514": "Git URL",
@@ -12274,5 +12275,8 @@
   "c53a265b6fc88071": "Default machine",
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
-  "415be9664d98e332": "此设备"
+  "415be9664d98e332": "此设备",
+  "bfbc3b6f6b6a5f63": "该队长在另一台机器上，因此会话会先移到那台机器并继续工作。",
+  "301a2c82021bac83": "此会话所在的机器未与队长所在的机器关联。",
+  "77608c353bcce43b": "在设置中关联"
 }
