@@ -13493,6 +13493,6 @@
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
   "415be9664d98e332": "Dieses Gerät",
-  "20f61ab9628a01d8": "Dieser Captain läuft auf einem anderen Rechner, daher muss der Thread zuerst dorthin umziehen.",
+  "bfbc3b6f6b6a5f63": "Dieser Captain läuft auf einem anderen Rechner, daher zieht der Thread zuerst dorthin um und arbeitet dort weiter.",
   "942f8191a9347330": "Der Rechner des Captains ist nicht mit dem Rechner dieses Threads verknüpft."
 }

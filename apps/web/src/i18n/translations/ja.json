@@ -13321,6 +13321,6 @@
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
   "415be9664d98e332": "このデバイス",
-  "20f61ab9628a01d8": "このキャプテンは別のマシンにいるため、先にスレッドをそのマシンへ移動する必要があります。",
+  "bfbc3b6f6b6a5f63": "このキャプテンは別のマシンにいるため、スレッドは先にそのマシンへ移動し、作業を続けます。",
   "942f8191a9347330": "キャプテンのマシンは、このスレッドのマシンにリンクされていません。"
 }

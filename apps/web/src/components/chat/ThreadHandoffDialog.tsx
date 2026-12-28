@@ -131,7 +131,8 @@ function ThreadHandoffDialog({
             {captain ? (
               <>
                 <T>
-                  This captain is on another machine, so the thread has to move there first.
+                  This captain is on another machine, so the thread moves there first and continues
+                  its work.
                 </T>{" "}
               </>
             ) : null}

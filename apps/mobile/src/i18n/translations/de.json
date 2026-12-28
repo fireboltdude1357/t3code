@@ -8527,8 +8527,8 @@
   "62231e7cc643ba4d": "Normalen Thread starten",
   "b164cc32c7c39093": "Captain-Modus",
   "14dc0e2fd88eb0f5": "Ein Captain führt andere Threads für dich und schreibt dir nur, wenn es wichtig ist. Gib in einem Thread /captain ein oder halte einen gedrückt und wähle „Zum Captain machen“.",
-  "20f61ab9628a01d8": "Dieser Captain läuft auf einem anderen Rechner, daher muss der Thread zuerst dorthin umziehen.",
-  "452f1849146dc30e": "Dieser Captain läuft auf einem anderen Rechner, daher muss der Thread zuerst dorthin umziehen.",
+  "77145702ef89f9ce": "Dieser Captain läuft auf einem anderen Rechner, daher zieht der Thread zuerst dorthin um und arbeitet dort weiter.",
+  "bfbc3b6f6b6a5f63": "Dieser Captain läuft auf einem anderen Rechner, daher zieht der Thread zuerst dorthin um und arbeitet dort weiter.",
   "0ca069908dd35897": "Der Rechner des Captains ist nicht mit dem Rechner dieses Threads verknüpft. Verknüpfe ihn in den Einstellungen der Desktop- oder Web-App.",
   "33a8e2040f4a2af1": "Der Rechner des Captains ist nicht mit dem Rechner dieses Threads verknüpft. Verknüpfe ihn in den Einstellungen der Desktop- oder Web-App."
 }

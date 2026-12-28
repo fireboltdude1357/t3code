@@ -13199,6 +13199,6 @@
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
   "415be9664d98e332": "Este dispositivo",
-  "20f61ab9628a01d8": "Este capitão está em outra máquina, então a thread precisa ser movida para lá primeiro.",
+  "bfbc3b6f6b6a5f63": "Este capitão está em outra máquina, então a thread é movida para lá primeiro e continua o trabalho.",
   "942f8191a9347330": "A máquina do capitão não está vinculada à máquina desta thread."
 }

@@ -12479,6 +12479,6 @@
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
   "415be9664d98e332": "이 기기",
-  "20f61ab9628a01d8": "이 캡틴은 다른 머신에 있으므로 먼저 스레드를 그 머신으로 옮겨야 합니다.",
+  "bfbc3b6f6b6a5f63": "이 캡틴은 다른 머신에 있으므로 스레드가 먼저 그 머신으로 옮겨져 작업을 이어 갑니다.",
   "942f8191a9347330": "캡틴의 머신이 이 스레드의 머신에 연결되어 있지 않습니다."
 }

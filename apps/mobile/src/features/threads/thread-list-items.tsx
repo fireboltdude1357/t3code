@@ -27,6 +27,7 @@ import { threadArrangementOpenAtom } from "../../state/thread-order";
 import {
   captainRequestThreadsAtom,
   environmentThreadShells,
+  joinableCaptainsAtom,
   staleThreadRowEnvironmentIdsAtom,
   threadEnvironment,
 } from "../../state/threads";
@@ -2012,13 +2013,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ];
   }, [gt, props.canGroupThreads, props.threadGroups, thread.group]);
   const captain = captainMenuState(thread, props.captainModeEnabled === true);
-  const listedCaptains = useAtomValue(environmentThreadShells.listedCaptainsAtom);
+  const captains = useAtomValue(joinableCaptainsAtom);
   const captainMove = useMemo(
-    () =>
-      props.captainModeEnabled === true
-        ? captainMoveMenu(captainsFor([thread], listedCaptains, props.canMoveThreads), m)
-        : null,
-    [listedCaptains, m, props.canMoveThreads, props.captainModeEnabled, thread],
+    () => captainMoveMenu(captainsFor([thread], captains, props.canMoveThreads), m),
+    [captains, m, props.canMoveThreads, thread],
   );
   const canMarkUnread = canMarkThreadUnread(thread);
   const secondaryMetaItems = useMemo<MenuAction[]>(
@@ -2265,10 +2263,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         void setThreadCaptain(thread, nativeEvent.event === "make-captain", m);
         return;
       }
-      const target = captainOfMenu(
-        nativeEvent.event,
-        appAtomRegistry.get(environmentThreadShells.listedCaptainsAtom),
-      );
+      const target = captainOfMenu(nativeEvent.event, appAtomRegistry.get(joinableCaptainsAtom));
       if (target && target.environmentId !== thread.environmentId) {
         navigation.navigate("ThreadHandoff", {
           environmentId: thread.environmentId,

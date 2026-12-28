@@ -95,6 +95,8 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
     needsProject,
     starting !== null || outboxWaiting,
     chosen?.projectChoices,
+    undefined,
+    captain,
   );
   const content = (
     <ScrollView
@@ -105,7 +107,10 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
     >
       {captain ? (
         <Text className="pb-2 text-sm leading-normal text-foreground-secondary">
-          <T>This captain is on another machine, so the thread has to move there first.</T>
+          <T>
+            This captain is on another machine, so the thread moves there first and continues its
+            work.
+          </T>
         </Text>
       ) : null}
       <Text className="pb-2 text-sm leading-normal text-foreground-secondary">

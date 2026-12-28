@@ -14,7 +14,6 @@ import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navi
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { useIsFocused } from "../../lib/screenState.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { threadHandoffEnvironment } from "../../state/peerLinks.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -37,7 +36,6 @@ export function ThreadHandoffSheet() {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  const focused = useIsFocused();
   const params = useRoute().params as DetailRoutes["ThreadHandoff"];
   const { environmentId, threadId, captain } = params;
   const targets = useAtomValue(
@@ -82,7 +80,7 @@ export function ThreadHandoffSheet() {
         );
       }
       setStarting(null);
-      if (focused) navigation.goBack();
+      if (navigation.isFocused()) navigation.goBack();
       return;
     }
     setStarting(null);
@@ -102,6 +100,8 @@ export function ThreadHandoffSheet() {
     needsProject,
     starting !== null || outboxWaiting,
     chosen?.projectChoices,
+    undefined,
+    captain,
   );
 
   return (
@@ -114,7 +114,11 @@ export function ThreadHandoffSheet() {
     >
       {captain ? (
         <Text fontSize={14} lineHeight={20} color={theme.secondary}>
-          {m(msg("This captain is on another machine, so the thread has to move there first."))}
+          {m(
+            msg(
+              "This captain is on another machine, so the thread moves there first and continues its work.",
+            ),
+          )}
         </Text>
       ) : null}
       <Text fontSize={14} lineHeight={20} color={theme.secondary}>

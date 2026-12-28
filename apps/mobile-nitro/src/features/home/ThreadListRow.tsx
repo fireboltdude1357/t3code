@@ -85,6 +85,7 @@ import { environmentServerConfigsAtom, useNowAfter } from "../../state/threadLis
 import {
   captainRequestThreadsAtom,
   environmentThreadShells,
+  joinableCaptainsAtom,
   warmThread,
 } from "../../state/threads.ts";
 import { type MenuEntry, ContextMenu } from "../../ui/ContextMenu.tsx";
@@ -1551,10 +1552,7 @@ function ThreadListRowView(props: ThreadRowData) {
           snoozedUntil === undefined ? false : Actions.snoozeThread(thread, snoozedUntil),
         );
     }
-    const captain = captainOfMenu(
-      id,
-      appAtomRegistry.get(environmentThreadShells.listedCaptainsAtom),
-    );
+    const captain = captainOfMenu(id, appAtomRegistry.get(joinableCaptainsAtom));
     if (captain && captain.environmentId !== thread.environmentId) {
       navigation.push("ThreadHandoff", {
         environmentId: thread.environmentId,
@@ -1644,17 +1642,12 @@ function ThreadListRowView(props: ThreadRowData) {
         config?.environment.capabilities.threadProjectFromScratch === true,
       canGroupThreads,
       captain: captainMenuState(thread, config?.settings.captainModeEnabled === true),
-      captainMove:
-        canOperate && config?.settings.captainModeEnabled === true
-          ? captainMoveMenu(
-              captainsFor(
-                [thread],
-                appAtomRegistry.get(environmentThreadShells.listedCaptainsAtom),
-                canContinueElsewhere,
-              ),
-              m,
-            )
-          : null,
+      captainMove: canOperate
+        ? captainMoveMenu(
+            captainsFor([thread], appAtomRegistry.get(joinableCaptainsAtom), canContinueElsewhere),
+            m,
+          )
+        : null,
       threadGroups,
       resolve: m,
     });

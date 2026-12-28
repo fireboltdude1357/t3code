@@ -13,9 +13,9 @@ import { msg, useMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readEnvironmentCaptainModeEnabled, readThreadShell } from "../state/entities";
+import { readThreadShell } from "../state/entities";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
-import { environmentThreadShells, threadEnvironment } from "../state/threads";
+import { joinableCaptainsAtom, threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 
@@ -26,9 +26,9 @@ type Assignment = { readonly to: ThreadId } | { readonly from: ThreadId };
 export const readCaptainsFor = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
   captainsFor(
     threads,
-    appAtomRegistry.get(environmentThreadShells.listedCaptainsAtom),
+    appAtomRegistry.get(joinableCaptainsAtom),
     threads.every(({ environmentId }) => readCanMoveThreads(environmentId)),
-  ).filter(({ environmentId }) => readEnvironmentCaptainModeEnabled(environmentId));
+  );
 
 /**
  * Moves threads to a captain, or takes them back from the one that runs them. Both can be undone.

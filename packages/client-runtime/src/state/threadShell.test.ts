@@ -210,6 +210,10 @@ describe("v2 thread shell lists", () => {
       family([continuation]);
       expectListed(["thread-left-behind"]);
 
+      // Snapshots also cut idle threads a captain runs. The captain lists those.
+      family([captained]);
+      expectListed([]);
+
       // Turned off, the destination lists nothing here, so the copy comes back.
       family([]);
       const catalog = registry.get(catalogValueAtom);

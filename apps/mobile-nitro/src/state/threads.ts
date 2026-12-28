@@ -11,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import {
   createCaptainRequestAtoms,
+  createJoinableCaptainsAtom,
   createRunningCaptainAtom,
 } from "@t3tools/client-runtime/state/captain";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
@@ -50,7 +51,7 @@ import { randomUUID } from "../platform/native.ts";
 import { environmentCatalog, environmentPresentations, environmentShell } from "./environments.ts";
 import { readPreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
-import { serverEnvironment } from "./server.ts";
+import { environmentSession, serverEnvironment } from "./server.ts";
 
 export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const olderSettledThreads = createOlderSettledThreadAtoms(
@@ -263,6 +264,11 @@ export const { captainRequestThreadsAtom, captainRequestsAtom, shownCaptainReque
     quietThreadAtom: environmentThreadDetails.quietThreadAtom,
     assistantMessageTextAtom: environmentThreadDetails.assistantMessageTextAtom,
   });
+export const joinableCaptainsAtom = createJoinableCaptainsAtom({
+  listedCaptainsAtom: environmentThreadShells.listedCaptainsAtom,
+  serverConfigAtom: serverEnvironment.configValueAtom,
+  sessionStateAtom: environmentSession.sessionStateAtom,
+});
 export const runningCaptainAtom = createRunningCaptainAtom({
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
 });

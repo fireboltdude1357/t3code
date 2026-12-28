@@ -12266,6 +12266,6 @@
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
   "415be9664d98e332": "此设备",
-  "20f61ab9628a01d8": "该队长在另一台机器上，因此需要先将会话移到那台机器。",
+  "bfbc3b6f6b6a5f63": "该队长在另一台机器上，因此会话会先移到那台机器并继续工作。",
   "942f8191a9347330": "队长所在的机器未与此会话所在的机器关联。"
 }

@@ -1,3 +1,8 @@
+import {
+  AuthOrchestrationOperateScope,
+  type AuthSessionState,
+  sessionGrantsScope,
+} from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
@@ -8,10 +13,11 @@ import {
   type OrchestrationV2ThreadShell,
   type ThreadCaptain,
 } from "@t3tools/contracts/orchestrationV2";
-import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { CAPTAIN_ROLE_ITEM_PREFIX, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg, part, plural, type M } from "gt-i18n";
@@ -50,6 +56,25 @@ export const captainMenuState = (
       : undefined;
 
 export type ListedCaptain = Pick<EnvironmentThreadShell, "environmentId" | "id" | "title">;
+
+/** The listed captains this client can hand a thread to: each one's own machine decides. */
+export const createJoinableCaptainsAtom = (input: {
+  readonly listedCaptainsAtom: Atom.Atom<ReadonlyArray<ListedCaptain>>;
+  readonly serverConfigAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+  readonly sessionStateAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<AsyncResult.AsyncResult<AuthSessionState, unknown>>;
+}) =>
+  Atom.make((get) =>
+    get(input.listedCaptainsAtom).filter(({ environmentId }) => {
+      const session = AsyncResult.getOrElse(get(input.sessionStateAtom(environmentId)), () => null);
+      return (
+        session !== null &&
+        sessionGrantsScope(session, AuthOrchestrationOperateScope) &&
+        get(input.serverConfigAtom(environmentId))?.settings.captainModeEnabled === true
+      );
+    }),
+  ).pipe(Atom.withLabel("environment-joinable-captains"));
 
 type MovableThread = Pick<
   EnvironmentThreadShell,

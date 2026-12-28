@@ -78,6 +78,7 @@ import { Switch } from "../../ui/Switch.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, dismissKeyboard } from "../../ui/uikit.ts";
 import { Note, SettingsPage } from "../settings/controls.tsx";
+import { moveThreadToCaptain } from "../thread/threadCaptainActions.ts";
 import {
   type AddProjectEnvironment,
   addProjectEnvironmentsAtom,
@@ -764,6 +765,13 @@ export function AddProjectDestinationScreen() {
       if (result._tag === "Failure") {
         setError(failureMessage(result));
       } else {
+        const moved = result.value;
+        if (handoff.captain && moved.state === "departed") {
+          await moveThreadToCaptain(
+            { environmentId: moved.environmentId, threadId: moved.threadId },
+            { to: handoff.captain.id },
+          );
+        }
         navigation.goBack();
         if (handoff.turnItemId === undefined) navigation.goBack();
       }

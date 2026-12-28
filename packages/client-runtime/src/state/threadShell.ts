@@ -119,6 +119,10 @@ export function movedThreadCopyKeys(
   return new Set(departed.flatMap((copy) => (listed.has(copy.continuesAs) ? [copy.key] : [])));
 }
 
+/** A moved thread arrives as a thread of its own; only a captain taking it over nests it. */
+const runsUnderCaptain = (continuation: Pick<OrchestrationV2ThreadShell, "lineage">) =>
+  continuation.lineage.relationshipToParent === "subagent";
+
 // Subagents, side chats and tasks delegated from a listed parent have no list row,
 // so an open one is represented by its nearest listed ancestor. A broken chain
 // (missing or archived parent, cycle) resolves to the thread itself, which then matches no row.
@@ -1278,21 +1282,19 @@ export function createEnvironmentThreadShellAtoms(input: {
   }).pipe(Atom.withLabel("environment-hidden-thread-keys"));
 
   // A copy whose continuation is listed is left to `movedThreadCopyKeys`, which honours scopes.
-  // Shells leave out older settled threads, so a missing continuation hides its copy only while
-  // the destination is live and either removed it this generation or reads its family without
-  // it. Otherwise the copy stays listed, so the conversation stays reachable.
-  const continuationGoneAtom = Atom.family((key: string) => {
+  // Shells leave out older settled threads and idle ones a captain runs, so a missing continuation
+  // hides its copy only once the live destination removed it or its family shows it is unlisted.
+  // Otherwise the copy stays listed, so the conversation stays reachable.
+  const continuationUnlistedAtom = Atom.family((key: string) => {
     const { environmentId, threadId } = parseThreadKey(key);
     return Atom.make((get) => {
       const shell = get(input.shellStateAtom(environmentId));
       if (shell.status !== "live") return false;
       if (shell.removedAt.has(threadId)) return true;
       const family = get(input.threadFamilyAtom(environmentId, threadId));
-      return (
-        !family.waiting &&
-        AsyncResult.isSuccess(family) &&
-        !family.value.threads.some((thread) => thread.id === threadId)
-      );
+      if (family.waiting || !AsyncResult.isSuccess(family)) return false;
+      const continuation = family.value.threads.find((thread) => thread.id === threadId);
+      return continuation === undefined || runsUnderCaptain(continuation);
     });
   });
   let previousMovedCopyKeys: ReadonlySet<string> = NO_HIDDEN_THREADS;
@@ -1306,11 +1308,10 @@ export function createEnvironmentThreadShellAtoms(input: {
         const continuation = get(environmentThreadIndexAtom(handoff.environmentId)).get(
           handoff.threadId,
         );
-        // A captain that took the continuation over lists it, so no list row stands for it.
         const unlisted = continuation
-          ? continuation.lineage.relationshipToParent === "subagent"
+          ? runsUnderCaptain(continuation)
           : get(
-              continuationGoneAtom(
+              continuationUnlistedAtom(
                 threadKey({ environmentId: handoff.environmentId, threadId: handoff.threadId }),
               ),
             );
