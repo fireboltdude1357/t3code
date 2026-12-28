@@ -178,6 +178,7 @@ export type PartitionableThread = Pick<
   | "environmentId"
   | "handoff"
   | "group"
+  | "captain"
   | "hasActionableProposedPlan"
   | "hasPendingApprovals"
   | "hasPendingUserInput"
@@ -242,6 +243,14 @@ export interface ThreadListPartition<T> {
   readonly nextSnoozeWakeAt: string | null;
 }
 
+const captainsFirst = <T extends PartitionableThread>(threads: readonly T[]): readonly T[] =>
+  threads.some((thread) => thread.captain)
+    ? [
+        ...threads.filter((thread) => thread.captain),
+        ...threads.filter((thread) => !thread.captain),
+      ]
+    : threads;
+
 export function partitionThreadList<T extends PartitionableThread>(
   input: PartitionThreadListInput<T>,
 ): ThreadListPartition<T> {
@@ -287,6 +296,8 @@ export function partitionThreadList<T extends PartitionableThread>(
         !isBot &&
         workingShelfEnabled &&
         !thread.group &&
+        // A captain is always at work, and its row is where the user finds everything it runs.
+        !thread.captain &&
         checkWorking(thread),
     });
     sections[section].push(thread);
@@ -297,7 +308,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     input.sortSections?.pinned(sections.pinned) ?? sortPinnedThreadsByOrderKey(sections.pinned),
   );
   // Project folders show flat rows, so hidden groups must not change send order.
-  const activeThreads = input.sortActiveBySend
+  const sortedActiveThreads = input.sortActiveBySend
     ? sortWorkingThreadsBySend(sections.active)
     : adjacentGroupMembers(
         workingShelfEnabled
@@ -306,6 +317,7 @@ export function partitionThreadList<T extends PartitionableThread>(
               sortActiveThreadsByOrderKey(sections.active, undefined, visibleThreads)),
         true,
       );
+  const activeThreads = captainsFirst(sortedActiveThreads);
   const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(sections.working), true);
   const botThreads = sortBotThreads(sections.bots);
   const snoozedByWake = sortSnoozedThreads(sections.snoozed);
