@@ -1,3 +1,7 @@
+import {
+  createCaptainRequestAtoms,
+  createRunningCaptainAtom,
+} from "@t3tools/client-runtime/state/captain";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -100,6 +104,18 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+});
+
+export const { captainRequestThreadsAtom, captainRequestsAtom, shownCaptainRequestAtom } =
+  createCaptainRequestAtoms({
+    captainThreadInputsAtom: environmentThreadShells.captainThreadInputsAtom,
+    threadShellAtom: environmentThreadShells.threadShellAtom,
+    pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+    quietThreadAtom: environmentThreadDetails.quietThreadAtom,
+    assistantMessageTextAtom: environmentThreadDetails.assistantMessageTextAtom,
+  });
+export const runningCaptainAtom = createRunningCaptainAtom({
+  threadShellAtom: environmentThreadShells.quietThreadShellAtom,
 });
 
 const EMPTY_THREAD_STATE_ATOM = Atom.make(AsyncResult.success(EMPTY_ENVIRONMENT_THREAD_STATE)).pipe(
