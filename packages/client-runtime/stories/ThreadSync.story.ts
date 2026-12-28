@@ -75,6 +75,39 @@ describe("Spec: Thread Detail State, History Paging, and Deferred Turn Resolutio
     },
   );
 
+  it.effect("loads a thread that 404ed before the environment shell listed it", () => {
+    const box = Thread.box("env-thread-draft-404", { serverConfig: paginatedServerConfig });
+    // A draft reserves its thread id before the server creates the thread.
+    let created = false;
+
+    return Story.make({ name: "thread-404-then-listed", hosts: [box] })(
+      Thread.open(box, {
+        bounded: () =>
+          created
+            ? Thread.boundedSnapshot(7, THREAD, 0)
+            : Thread.httpJson(404, {
+                _tag: "EnvironmentResourceNotFoundError",
+                code: "not_found",
+                reason: "thread_not_found",
+                traceId: "trace-draft-404",
+              }),
+      }),
+      Thread.mount(box, THREAD_ID),
+      Thread.acceptSub(box, { without: ["afterSequence"] }),
+      Thread.die(box, "Thread not found"),
+      Thread.await(box, THREAD_ID, { status: "deleted" }),
+
+      Story.do("server creates the thread", () => {
+        created = true;
+      }),
+      Thread.listInShell(box, THREAD_ID),
+      Thread.acceptSub(box, { match: { afterSequence: 7 } }),
+      Thread.push(box, Thread.synced()),
+      Thread.await(box, THREAD_ID, { status: "live", title: "Cached thread" }),
+      Thread.expectHost(box, { boundedRequests: 2 }),
+    );
+  });
+
   it.effect(
     "removes the saved copy of a deleted thread, open or not, and keeps an archived thread's",
     () => {
