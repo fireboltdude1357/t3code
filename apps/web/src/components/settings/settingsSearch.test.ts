@@ -93,6 +93,7 @@ describe("searchSettings", () => {
     expect(ids("confirmations")).toEqual(
       expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
     );
+    expect(ids("new projects")).toContain("default-machine");
     expect(ids("display")).toEqual(
       expect.arrayContaining(["usage-limits-show-used", "language", "time-format"]),
     );
