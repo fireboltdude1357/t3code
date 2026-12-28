@@ -72,7 +72,8 @@ export const createJoinableCaptainsAtom = (input: {
 }) =>
   Atom.make((get) =>
     get(input.listedCaptainsAtom).filter(({ environmentId }) => {
-      const session = AsyncResult.getOrElse(get(input.sessionStateAtom(environmentId)), () => null);
+      const result = get(input.sessionStateAtom(environmentId));
+      const session = result._tag === "Failure" ? null : AsyncResult.getOrElse(result, () => null);
       return (
         get(input.connectionPhaseAtom(environmentId)) === "connected" &&
         session !== null &&

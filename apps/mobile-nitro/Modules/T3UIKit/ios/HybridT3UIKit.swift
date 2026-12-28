@@ -675,7 +675,9 @@ func topViewController() -> UIViewController? {
     .compactMap { ($0 as? UIWindowScene)?.keyWindow }
     .first
   var top = window?.rootViewController
-  while let presented = top?.presentedViewController { top = presented }
+  while let presented = top?.presentedViewController, !presented.isBeingDismissed {
+    top = presented
+  }
   return top
 }
 

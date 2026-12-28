@@ -747,7 +747,7 @@ export function AddProjectDestinationScreen() {
     dismissKeyboard();
     setError(null);
     const finishHandoff = async (projectId: ProjectId) => {
-      if (!handoff || !navigation.isFocused()) return;
+      if (!handoff) return;
       const result = await runAtomCommand(
         appAtomRegistry,
         threadHandoffEnvironment.start,
@@ -765,6 +765,11 @@ export function AddProjectDestinationScreen() {
       if (result._tag === "Failure") {
         setError(failureMessage(result));
       } else {
+        // Close first: the Undo notice shows on the screen under the sheet.
+        if (navigation.isFocused()) {
+          navigation.goBack();
+          if (handoff.turnItemId === undefined) navigation.goBack();
+        }
         const moved = result.value;
         if (handoff.captain && moved.state === "departed") {
           await moveThreadToCaptain(
@@ -772,9 +777,6 @@ export function AddProjectDestinationScreen() {
             { to: handoff.captain.id },
           );
         }
-        if (!navigation.isFocused()) return;
-        navigation.goBack();
-        if (handoff.turnItemId === undefined) navigation.goBack();
       }
     };
     if (clonedProject !== null && handoff) {

@@ -1444,7 +1444,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     const captains = get(navigationThreadShellsAtom).filter(
       (thread) =>
         thread.captain != null &&
-        thread.handoff?.state !== "departed" &&
+        (thread.handoff == null || thread.handoff.state === "failed") &&
         thread.archivedAt === null &&
         thread.settledOverride !== "settled",
     );

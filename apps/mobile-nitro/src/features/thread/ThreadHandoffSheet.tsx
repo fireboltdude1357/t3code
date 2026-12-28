@@ -72,6 +72,9 @@ export function ThreadHandoffSheet() {
       { reportFailure: false },
     );
     if (result._tag === "Success") {
+      setStarting(null);
+      // Close first: the Undo notice shows on the screen under the sheet.
+      if (navigation.isFocused()) navigation.goBack();
       const moved = result.value;
       if (captain && moved.state === "departed") {
         await moveThreadToCaptain(
@@ -79,8 +82,6 @@ export function ThreadHandoffSheet() {
           { to: captain.id },
         );
       }
-      setStarting(null);
-      if (navigation.isFocused()) navigation.goBack();
       return;
     }
     setStarting(null);
