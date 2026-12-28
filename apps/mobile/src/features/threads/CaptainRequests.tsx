@@ -11,7 +11,11 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, View, type ColorValue } from "react-native";
-import Animated, { useAnimatedStyle, type DerivedValue } from "react-native-reanimated";
+import Animated, {
+  useAnimatedStyle,
+  useDerivedValue,
+  type DerivedValue,
+} from "react-native-reanimated";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -33,6 +37,7 @@ import { useOpenLinkedThread } from "./useOpenLinkedThread";
 type InputFocusChange = (focused: boolean) => void;
 
 function QuestionBody(props: {
+  readonly maxHeight: DerivedValue<number>;
   readonly request: Extract<CaptainRequest, { readonly kind: "question" }>;
   readonly staleNote: string;
   readonly onInputFocusChange: InputFocusChange;
@@ -43,6 +48,7 @@ function QuestionBody(props: {
   return (
     <View className="shrink gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
       <PendingUserInputBody
+        maxHeight={props.maxHeight}
         environmentId={thread.environmentId}
         threadId={thread.id}
         workspaceRoot={thread.worktreePath}
@@ -63,6 +69,7 @@ function QuestionBody(props: {
 }
 
 function RequestBody(props: {
+  readonly maxHeight: DerivedValue<number>;
   readonly request: CaptainRequest;
   readonly iconColor: ColorValue;
   readonly onInputFocusChange: InputFocusChange;
@@ -76,6 +83,7 @@ function RequestBody(props: {
   if (request.kind === "question") {
     return (
       <QuestionBody
+        maxHeight={props.maxHeight}
         request={request}
         staleNote={staleNote}
         onInputFocusChange={props.onInputFocusChange}
@@ -180,9 +188,8 @@ export function CaptainRequests(props: {
   const { maxHeight } = props;
   const requests = useAtomValue(captainRequestsAtom(props.threadRef));
   // The composer keeps its place below the card, and part of the chat stays readable above it.
-  const heightStyle = useAnimatedStyle(() => ({
-    maxHeight: Math.max(160, maxHeight.value - 140),
-  }));
+  const bodyMaxHeight = useDerivedValue(() => Math.max(160, maxHeight.value - 140));
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: bodyMaxHeight.value }));
   const { index, request, folded } = useAtomValue(shownCaptainRequestAtom(props.threadRef));
   if (request === undefined) return null;
   const { environmentId, id } = request.thread;
@@ -245,6 +252,7 @@ export function CaptainRequests(props: {
       {folded ? null : (
         <Animated.View style={heightStyle} className="overflow-hidden">
           <RequestBody
+            maxHeight={bodyMaxHeight}
             key={request.key}
             request={request}
             iconColor={props.iconColor}
