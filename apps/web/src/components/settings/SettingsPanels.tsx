@@ -86,6 +86,10 @@ import { useTextGenerationTargets } from "../../textGenerators";
 import { ensureLocalApi, readLocalApi } from "../../localApi";
 import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
 import {
+  isDefaultThreadGroupHeadingItems,
+  resolveThreadGroupHeadingItems,
+} from "../sidebar/threadGroupHeadingItems";
+import {
   isDefaultThreadDetailsOrder,
   isDefaultThreadDetailsVisibility,
   resolveThreadDetailsOrder,
@@ -573,7 +577,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Shared panel width`]
       : []),
     ...getChangedTypographySettingLabels(settings, messages),
-    ...(!isDefaultSidebarRowLayout(resolveSidebarRowLayout(settings.sidebarRowLayout))
+    ...(!isDefaultSidebarRowLayout(resolveSidebarRowLayout(settings.sidebarRowLayout)) ||
+    !isDefaultThreadGroupHeadingItems(
+      resolveThreadGroupHeadingItems(settings.sidebarThreadGroupItems),
+    )
       ? [gt`Sidebar thread rows`]
       : []),
     ...(!isDefaultThreadDetailsVisibility(resolveThreadDetailsVisibility(settings)) ||
@@ -788,6 +795,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       threadTitleInstructions: DEFAULT_UNIFIED_SETTINGS.threadTitleInstructions,
       sidebarRowLayout: DEFAULT_UNIFIED_SETTINGS.sidebarRowLayout,
       sidebarRowLayoutSetAt: localSidebarRowLayoutSetAt(),
+      sidebarThreadGroupItems: DEFAULT_UNIFIED_SETTINGS.sidebarThreadGroupItems,
       ...RESET_THREAD_DETAILS_ITEMS,
       fontFamilySans: DEFAULT_UNIFIED_SETTINGS.fontFamilySans,
       fontFamilyComposer: DEFAULT_UNIFIED_SETTINGS.fontFamilyComposer,
