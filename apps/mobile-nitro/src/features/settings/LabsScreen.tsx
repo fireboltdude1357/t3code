@@ -35,6 +35,7 @@ type MachineBetaSetting =
   | "fastWorktreeCheckout"
   | "deleteOldToolCalls"
   | "threadGroupsEnabled"
+  | "captainModeEnabled"
   | "backgroundCompactionEnabled";
 
 const updateSettings = (environmentId: EnvironmentId, patch: ServerSettingsPatch) =>
@@ -73,6 +74,9 @@ export function LabsScreen() {
   const environments = useConnectedEnvironments();
   const threadGroups = environments.filter(
     (entry) => entry.config.environment.capabilities.threadGroups,
+  );
+  const captainMode = environments.filter(
+    (entry) => entry.config.environment.capabilities.captainMode === true,
   );
   const fastCheckout = environments.filter(
     (entry) => entry.config.environment.capabilities.fastWorktreeCheckout === true,
@@ -137,6 +141,25 @@ export function LabsScreen() {
               key={entry.environmentId}
               environment={entry}
               setting="threadGroupsEnabled"
+            />
+          ))}
+        </GroupedSection>
+      )}
+      {captainMode.length === 0 ? null : (
+        <GroupedSection
+          key="captain-mode"
+          title={m(msg`Beta: ${{ feature: m(msg("Captain mode")) }}`)}
+          footer={m(
+            msg(
+              "A captain runs other threads for you and messages you only when it matters. Type /captain in a thread, or long-press one and choose Make captain.",
+            ),
+          )}
+        >
+          {captainMode.map((entry) => (
+            <MachineBetaRow
+              key={entry.environmentId}
+              environment={entry}
+              setting="captainModeEnabled"
             />
           ))}
         </GroupedSection>
