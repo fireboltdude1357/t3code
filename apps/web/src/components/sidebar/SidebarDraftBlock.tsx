@@ -209,7 +209,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   };
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const fileDropHandlers = makeWorkspaceFileDropHandlers({
-    setDragActive: (active) => setFileDragActive(setIsFileDragOver, active),
+    setDragActive: (active, view) => setFileDragActive(setIsFileDragOver, active, view),
     addFiles: (files) => onFileDrop(draftId, files),
     addFolders: () => {},
   });
