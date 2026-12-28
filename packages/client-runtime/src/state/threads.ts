@@ -29,10 +29,9 @@ export function createEnvironmentThreadStateAtoms<R, E>(
             Effect.map(EnvironmentThreads.EnvironmentThreads, (threads) =>
               // `get.stream` would keep each wait's subscription until the atom is
               // disposed. `toStream` releases it when the wait ends.
-              threads.changes(
-                ref,
-                AtomRegistry.toStream(get.registry, options.threadShellAtom(ref)),
-              ),
+              threads.changes(ref, {
+                shellEntry: AtomRegistry.toStream(get.registry, options.threadShellAtom(ref)),
+              }),
             ),
           ),
         { initialValue: EMPTY_ENVIRONMENT_THREAD_STATE },
