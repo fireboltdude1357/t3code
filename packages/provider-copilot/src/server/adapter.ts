@@ -2012,6 +2012,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
         /** What the user allowed for a running call: Copilot asks for a path, then for the call itself. */
         const approved = new Map<string, string>();
         const autoTier = copilotAutoTier(selection);
+        const captain = McpProviderSession.isCaptainSession(config.mcp);
         return {
           model: copilotModel(selection),
           ...(needsExperimentalMode(autoTier)
@@ -2022,7 +2023,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           ...(autoTier === undefined ? {} : { github: { capi: { autoTier } } }),
           clientName: "t3-code",
           workingDirectory: config.cwd,
-          enableConfigDiscovery: true,
+          enableConfigDiscovery: !captain,
           systemMessage: { mode: "append", content: config.systemMessage },
           inference: copilotInference(selection, models),
           events: {
@@ -2237,7 +2238,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             disabledServers: [...disabledServers(config.mcp), ...withheldServers],
           },
           skills: {
-            enabled: true,
+            enabled: !captain,
             directories: config.user.skillDirectories,
             disabledSkills: [
               ...config.user.disabledSkills,
@@ -2253,6 +2254,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
               : { programmaticToolCalling: { enabled: config.user.programmaticToolCalling } }),
             // It starts whatever command the project's `.github/lsp.json` names.
             ...(config.trusted ? {} : { excludedTools: ["lsp"] }),
+            ...(captain ? { availableTools: ["mcp:*"] } : {}),
           },
           hooks: { enableRepositoryHooks: config.trusted },
           filesystem: {
@@ -2303,6 +2305,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           Effect.map((settings) => settings.agentFeedback.mode),
           Effect.orElseSucceed(() => "off" as const),
         );
+        const captain = McpProviderSession.isCaptainSession(mcp);
         const config: SessionConfig = {
           cwd: threadCwd,
           trusted: policy.runtimeMode === "full-access",
@@ -2313,12 +2316,13 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           ),
           systemMessage: [
             t3OrchestrationSystemPrompt(
-              mcp !== undefined,
+              mcp !== undefined && !captain,
               mcp?.capabilities?.has("device") === true,
               mcp?.capabilities?.has("preview") === true,
             ),
-            mcp === undefined ? undefined : BACKGROUND_WAIT_INSTRUCTIONS,
+            mcp === undefined || captain ? undefined : BACKGROUND_WAIT_INSTRUCTIONS,
             buildRuntimeInstructions({
+              pullRequestLinking: !captain,
               harness: "GitHub Copilot CLI",
               agentFeedback: mcp === undefined ? "off" : agentFeedback,
               runtimePolicy: policy,
