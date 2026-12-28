@@ -139,6 +139,79 @@ export function memberIconFallbacks<
   return first ? [first, ...others.filter((candidate) => candidate !== first)] : others;
 }
 
+const MAX_HEADING_PROJECT_ICONS = 3;
+const NO_ICON_FALLBACKS: ReadonlyArray<EnvironmentProject> = [];
+
+/** Every map is keyed by `<environment id>:<project id>`. */
+export interface ThreadGroupHeadingProjectLookups {
+  readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
+  readonly logicalProjectKeyByKey: ReadonlyMap<string, string>;
+  readonly projectDisplayNameByKey: ReadonlyMap<string, string>;
+  readonly projectIconFallbacksByKey: ReadonlyMap<string, ReadonlyArray<EnvironmentProject>>;
+}
+
+export interface ThreadGroupHeadingProjects {
+  /** The projects whose icons the heading draws. */
+  readonly shown: ReadonlyArray<{
+    readonly key: string;
+    readonly project: EnvironmentProject;
+    readonly fallbackProjects: ReadonlyArray<EnvironmentProject>;
+  }>;
+  readonly hiddenCount: number;
+  /** Every project's name, also those not drawn, for the accessibility label. */
+  readonly names: string;
+}
+
+/**
+ * The projects a thread group's heading shows, in the order of `refs`, or null when none is
+ * loaded. One repository on two machines counts once.
+ */
+export function threadGroupHeadingProjects(
+  refs: ReadonlyArray<ScopedProjectRef>,
+  lookups: ThreadGroupHeadingProjectLookups,
+): ThreadGroupHeadingProjects | null {
+  const seen = new Set<string>();
+  const shown: Array<ThreadGroupHeadingProjects["shown"][number]> = [];
+  const names: string[] = [];
+  for (const ref of refs) {
+    const key = scopedProjectKey(ref);
+    const project = lookups.projectByKey.get(key);
+    const logicalKey = lookups.logicalProjectKeyByKey.get(key) ?? key;
+    if (project === undefined || seen.has(logicalKey)) continue;
+    seen.add(logicalKey);
+    names.push(lookups.projectDisplayNameByKey.get(key) ?? project.title);
+    if (shown.length < MAX_HEADING_PROJECT_ICONS) {
+      shown.push({
+        key,
+        project,
+        fallbackProjects: lookups.projectIconFallbacksByKey.get(key) ?? NO_ICON_FALLBACKS,
+      });
+    }
+  }
+  if (shown.length === 0) return null;
+  return { shown, hiddenCount: names.length - shown.length, names: names.join(", ") };
+}
+
+/** Whether two headings draw the same projects, so a rebuilt list need not redraw its cell. */
+export function threadGroupHeadingProjectsEqual(
+  left: ThreadGroupHeadingProjects | null,
+  right: ThreadGroupHeadingProjects | null,
+) {
+  if (left === null || right === null) return left === right;
+  return (
+    left.names === right.names &&
+    left.hiddenCount === right.hiddenCount &&
+    left.shown.length === right.shown.length &&
+    left.shown.every((entry, index) => {
+      const other = right.shown[index]!;
+      return (
+        entry.project === other.project &&
+        sameProjects(entry.fallbackProjects, other.fallbackProjects)
+      );
+    })
+  );
+}
+
 export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: string): string {
   return `${environmentId}:${normalizeProjectPathForComparison(cwd)}`;
 }
