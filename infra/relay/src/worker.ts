@@ -18,6 +18,7 @@ import * as ApnsDeliveryQueue from "./agentActivity/ApnsDeliveryQueue.ts";
 import * as FcmDeliveryQueueConsumer from "./agentActivity/FcmDeliveryQueueConsumer.ts";
 import * as FcmDeliveryQueueSender from "./agentActivity/FcmDeliveryQueueSender.ts";
 import { CloudMintKeyPair } from "./auth/CloudMintKeyPair.ts";
+import * as ClerkHttpClient from "./auth/ClerkHttpClient.ts";
 import * as IdentityProvider from "./auth/IdentityProvider.ts";
 import * as CloudflareApiPause from "./environments/CloudflareApiPause.ts";
 import * as RelayConfiguration from "./Config.ts";
@@ -364,7 +365,12 @@ export const layer = Api.make(
           layerTunnelReleaseQueueSender,
         ),
       ),
-      Layer.provideMerge(IdentityProvider.layerClerk),
+      Layer.provideMerge(
+        IdentityProvider.layerClerk.pipe(
+          Layer.provide(ClerkHttpClient.layer),
+          Layer.provide(RelayRuntime.layerWebcrypto),
+        ),
+      ),
       Layer.provideMerge(layerDb),
       Layer.provideMerge(layerConfig),
     );
@@ -504,7 +510,7 @@ export const layer = Api.make(
         // Each consumer deletes ~3 tunnels a second; three keep Cloudflare calls well under the
         // account limit while one sweep's 500 jobs drain in about a minute.
         maxConcurrency: 3,
-        maxRetries: 5,
+        maxRetries: ManagedEndpointReleaseQueue.RELEASE_MAX_RETRIES,
         maxWaitTime: "5 seconds",
         retryDelay: "60 seconds",
         deadLetterQueue: tunnelReleaseDeadLetterQueue,
