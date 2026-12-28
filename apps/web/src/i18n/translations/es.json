@@ -13238,5 +13238,8 @@
   "c53a265b6fc88071": "Default machine",
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
-  "415be9664d98e332": "Este dispositivo"
+  "415be9664d98e332": "Este dispositivo",
+  "bfbc3b6f6b6a5f63": "Este capitán está en otra máquina, así que el hilo se mueve primero allí y continúa su trabajo.",
+  "301a2c82021bac83": "La máquina de este hilo no está vinculada a la del capitán.",
+  "77608c353bcce43b": "Vincúlala en Ajustes"
 }

@@ -7874,5 +7874,9 @@
   "883a983b7d95bde8": "Runs this thread",
   "62231e7cc643ba4d": "Start an ordinary thread",
   "b164cc32c7c39093": "Captain mode",
-  "14dc0e2fd88eb0f5": "A captain runs other threads for you and messages you only when it matters. Type /captain in a thread, or long-press one and choose Make captain."
+  "14dc0e2fd88eb0f5": "A captain runs other threads for you and messages you only when it matters. Type /captain in a thread, or long-press one and choose Make captain.",
+  "77145702ef89f9ce": "This captain is on another machine, so the thread moves there first and continues its work.",
+  "bfbc3b6f6b6a5f63": "This captain is on another machine, so the thread moves there first and continues its work.",
+  "588a100157ff04b1": "This thread’s machine is not linked to the captain’s machine. Link it in Settings on desktop or web.",
+  "6c7e49cc25730273": "This thread’s machine is not linked to the captain’s machine. Link it in Settings on desktop or web."
 }

@@ -12978,5 +12978,8 @@
   "c53a265b6fc88071": "Default machine",
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
-  "415be9664d98e332": "Den här enheten"
+  "415be9664d98e332": "Den här enheten",
+  "bfbc3b6f6b6a5f63": "Den här kaptenen finns på en annan dator, så tråden flyttas dit först och fortsätter sitt arbete.",
+  "301a2c82021bac83": "Den här trådens dator är inte länkad till kaptenens dator.",
+  "77608c353bcce43b": "Länka den i Inställningar"
 }

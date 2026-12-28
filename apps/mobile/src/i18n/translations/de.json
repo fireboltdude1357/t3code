@@ -8526,5 +8526,9 @@
   "883a983b7d95bde8": "Führt diesen Thread",
   "62231e7cc643ba4d": "Normalen Thread starten",
   "b164cc32c7c39093": "Captain-Modus",
-  "14dc0e2fd88eb0f5": "Ein Captain führt andere Threads für dich und schreibt dir nur, wenn es wichtig ist. Gib in einem Thread /captain ein oder halte einen gedrückt und wähle „Zum Captain machen“."
+  "14dc0e2fd88eb0f5": "Ein Captain führt andere Threads für dich und schreibt dir nur, wenn es wichtig ist. Gib in einem Thread /captain ein oder halte einen gedrückt und wähle „Zum Captain machen“.",
+  "77145702ef89f9ce": "Dieser Captain läuft auf einem anderen Rechner, daher zieht der Thread zuerst dorthin um und arbeitet dort weiter.",
+  "bfbc3b6f6b6a5f63": "Dieser Captain läuft auf einem anderen Rechner, daher zieht der Thread zuerst dorthin um und arbeitet dort weiter.",
+  "588a100157ff04b1": "Der Rechner dieses Threads ist nicht mit dem Rechner des Captains verknüpft. Verknüpfe ihn in den Einstellungen der Desktop- oder Web-App.",
+  "6c7e49cc25730273": "Der Rechner dieses Threads ist nicht mit dem Rechner des Captains verknüpft. Verknüpfe ihn in den Einstellungen der Desktop- oder Web-App."
 }

@@ -8330,5 +8330,9 @@
   "883a983b7d95bde8": "Conduz esta thread",
   "62231e7cc643ba4d": "Iniciar uma thread comum",
   "b164cc32c7c39093": "Modo capitão",
-  "14dc0e2fd88eb0f5": "Um capitão comanda outras threads para você e só escreve quando importa. Digite /captain em uma thread ou toque e segure uma e escolha Tornar capitão."
+  "14dc0e2fd88eb0f5": "Um capitão comanda outras threads para você e só escreve quando importa. Digite /captain em uma thread ou toque e segure uma e escolha Tornar capitão.",
+  "77145702ef89f9ce": "Este capitão está em outra máquina, então a thread é movida para lá primeiro e continua o trabalho.",
+  "bfbc3b6f6b6a5f63": "Este capitão está em outra máquina, então a thread é movida para lá primeiro e continua o trabalho.",
+  "588a100157ff04b1": "A máquina desta thread não está vinculada à máquina do capitão. Vincule-a em Configurações no desktop ou na web.",
+  "6c7e49cc25730273": "A máquina desta thread não está vinculada à máquina do capitão. Vincule-a em Configurações no desktop ou na web."
 }

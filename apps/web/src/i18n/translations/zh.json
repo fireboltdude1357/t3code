@@ -12265,5 +12265,8 @@
   "c53a265b6fc88071": "Default machine",
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
-  "415be9664d98e332": "此设备"
+  "415be9664d98e332": "此设备",
+  "bfbc3b6f6b6a5f63": "该队长在另一台机器上，因此会话会先移到那台机器并继续工作。",
+  "301a2c82021bac83": "此会话所在的机器未与队长所在的机器关联。",
+  "77608c353bcce43b": "在设置中关联"
 }

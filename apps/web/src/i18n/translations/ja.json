@@ -13320,5 +13320,8 @@
   "c53a265b6fc88071": "Default machine",
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
-  "415be9664d98e332": "このデバイス"
+  "415be9664d98e332": "このデバイス",
+  "bfbc3b6f6b6a5f63": "このキャプテンは別のマシンにいるため、スレッドは先にそのマシンへ移動し、作業を続けます。",
+  "301a2c82021bac83": "このスレッドのマシンは、キャプテンのマシンにリンクされていません。",
+  "77608c353bcce43b": "設定でリンクする"
 }

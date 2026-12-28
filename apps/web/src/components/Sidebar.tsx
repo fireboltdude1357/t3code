@@ -2353,7 +2353,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const captainMove = resolveCaptainMove(point);
     if (captainMove) {
       clearSelection();
-      moveToCaptain(threadRefsOf(captainMove.threads), { to: captainMove.captain.id });
+      moveToCaptain(threadRefsOf(captainMove.threads), { to: captainMove.captain });
       return true;
     }
     const folderMove = resolveFolderMove(point);
@@ -3341,7 +3341,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const captain = captainOfMenu(clicked.value, readCaptainsFor(selectedThreads));
       if (captain) {
         clearSelection();
-        moveToCaptain(threadRefsOf(selectedThreads), { to: captain.id });
+        moveToCaptain(threadRefsOf(selectedThreads), { to: captain });
         return;
       }
       if (joined || clicked.value === "group" || clicked.value === "ungroup") {
@@ -3647,7 +3647,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
         const captain = captainOfMenu(clicked.value, readCaptainsFor([thread]));
         if (captain) {
-          moveToCaptain([threadRef], { to: captain.id });
+          moveToCaptain([threadRef], { to: captain });
           return;
         }
         switch (clicked.value) {
