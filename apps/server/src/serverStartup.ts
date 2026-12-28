@@ -9,7 +9,7 @@ import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRu
 import * as ServerConfig from "./config.ts";
 import { fixPath } from "./os-jank.ts";
 import * as ProcessLauncher from "./process/ProcessLauncher.ts";
-import * as SpawnWorker from "./process/SpawnWorker.ts";
+import * as SpawnHost from "./process/SpawnHost.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 
@@ -48,6 +48,6 @@ const layerServer = Layer.unwrap(
 export const runServer = Layer.launch(
   layerServer.pipe(
     // For the application's layers whose spawner requirement is not met by one of them.
-    Layer.provide(ProcessLauncher.layerServer.pipe(Layer.provide(SpawnWorker.layerServer))),
+    Layer.provide(ProcessLauncher.layerServer.pipe(Layer.provide(SpawnHost.layerServer))),
   ),
 );
