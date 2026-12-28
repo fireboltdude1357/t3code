@@ -10,6 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -116,7 +117,7 @@ export function createThreadFamilyAtoms<R, ER, E>(
         threadId: input.threadId,
         compactShell: true,
         compactIds: true,
-      });
+      }).pipe(Effect.retry({ times: 2, schedule: Schedule.spaced("250 millis") }));
     }),
   });
   const queryFor = (environmentId: EnvironmentId, threadId: ThreadId, generation: number) =>
@@ -149,6 +150,10 @@ export function createThreadFamilyAtoms<R, ER, E>(
   const mountsAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make(EMPTY_MOUNTS).pipe(Atom.keepAlive),
   );
+  const mountedAtom = Atom.family((key: string) => {
+    const [environmentId] = JSON.parse(key) as [EnvironmentId, ThreadId];
+    return Atom.make((get) => get(mountsAtom(environmentId)).has(`family:${key}`));
+  });
 
   const familyRowsAtom = Atom.family((key: string) =>
     Atom.make((get): ReadonlyArray<OrchestrationV2ThreadFamily> => {
@@ -341,6 +346,8 @@ export function createThreadFamilyAtoms<R, ER, E>(
     /** The current generation's family read, for decisions that need a settled answer. */
     familyAtom: (environmentId: EnvironmentId, threadId: ThreadId) =>
       familyAtom(familyKey(environmentId, threadId)),
+    mountedAtom: (environmentId: EnvironmentId, threadId: ThreadId) =>
+      mountedAtom(familyKey(environmentId, threadId)),
     /** Atom that mounts a thread's family for as long as it has a subscriber (for `useAtomMount`). */
     mountAtom: (environmentId: EnvironmentId, threadId: ThreadId, scope = "default") =>
       mountAtom(JSON.stringify([environmentId, threadId, scope])),
