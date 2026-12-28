@@ -170,11 +170,11 @@ export const Thread = {
       readonly interactionMode?: ProviderInteractionMode;
       readonly branch?: string;
       readonly worktreePath?: string;
+      readonly captain?: boolean;
       readonly importedNativeThread?: Extract<
         OrchestrationV2Command,
         { type: "thread.create" }
       >["importedNativeThread"];
-      readonly captain?: boolean;
     } = {},
   ): CommandBuilder => ({
     _tag: "CommandBuilder",
@@ -192,10 +192,10 @@ export const Thread = {
         interactionMode: options.interactionMode ?? "default",
         branch: options.branch ?? null,
         worktreePath: options.worktreePath ?? null,
+        ...(options.captain === undefined ? {} : { captain: options.captain }),
         ...(options.importedNativeThread === undefined
           ? {}
           : { importedNativeThread: options.importedNativeThread }),
-        ...(options.captain === undefined ? {} : { captain: options.captain }),
         createdBy: "user",
         creationSource: "web",
       }),

@@ -2574,7 +2574,7 @@ it.effect("ending a wait on or stopping a subagent does not read old records", (
     assert.deepEqual(yield* stop("stop-follow-up", followUp.delegatedTaskId!), []);
     const { delegatedTaskId } = followUp;
     const event = { threadId: parentThreadId, runId: parentRun.id, occurredAt: now };
-    // An update never drops the binding, so only a stored row can lack it.
+    // Run updates keep the binding, so only the stored row can lose it.
     yield* sql`UPDATE orchestration_v2_projection_runs
       SET payload_json = json_remove(payload_json, '$.delegatedTaskId')
       WHERE run_id = ${followUp.id}`;

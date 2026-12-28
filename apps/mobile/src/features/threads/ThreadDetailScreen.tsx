@@ -6,7 +6,6 @@ import {
   type CaptainCounts,
   captainMenuState,
   canRemoveFromCaptain,
-  pickCaptainRequest,
   captainStatus,
   captainStatusText,
   composerQuestions,
@@ -570,19 +569,16 @@ function ThreadTimelineFeed(
     feedProps.queuedMessages.length === 0 &&
     pendingAcknowledgments.length === 0 &&
     hasPendingMergeBack(feedProps.threadId, structure?.projection.contextTransfers);
-  if (captain === null) {
-    return (
-      <ThreadFeed
-        {...feedProps}
-        feed={feed}
-        cutOffRun={cutOffRun(
-          feedProps.historyControls?.hasMoreHistory ? timelineVisibleTurnItems[0]?.item : undefined,
-          structure?.projection.runs ?? [],
-        )}
-        mergeBackPending={mergeBackPending}
-      />
-    );
-  }
+  const threadFeedProps = {
+    ...feedProps,
+    feed,
+    cutOffRun: cutOffRun(
+      feedProps.historyControls?.hasMoreHistory ? timelineVisibleTurnItems[0]?.item : undefined,
+      structure?.projection.runs ?? [],
+    ),
+    mergeBackPending,
+  };
+  if (captain === null) return <ThreadFeed {...threadFeedProps} />;
   const status = captainStatus(
     {
       rows: timelineVisibleTurnItems,
@@ -595,8 +591,7 @@ function ThreadTimelineFeed(
   );
   return (
     <ThreadFeed
-      {...feedProps}
-      feed={feed}
+      {...threadFeedProps}
       // Its turns are hidden, so the line below stands in for the feed's own working row.
       activeWorkStartedAt={null}
       runlessWorkActive={false}
@@ -619,11 +614,6 @@ function ThreadTimelineFeed(
             ]),
         ...(feedProps.statusLines ?? []),
       ]}
-      cutOffRun={cutOffRun(
-        feedProps.historyControls?.hasMoreHistory ? timelineVisibleTurnItems[0]?.item : undefined,
-        structure?.projection.runs ?? [],
-      )}
-      mergeBackPending={mergeBackPending}
     />
   );
 }
@@ -634,18 +624,10 @@ export function ThreadDetailScreen(props: ThreadDetailScreenProps) {
   const [statusRequests, setStatusRequests] = useState<
     Record<string, BackgroundWorkStopRequest | undefined>
   >({});
-  // What a captain's thread asks is answered in the captain's chat.
-  const askedElsewhere =
-    useAtomValue(
-      props.selectedThreadDetailRef === null
-        ? NO_RUNNING_CAPTAIN_ATOM
-        : runningCaptainAtom(props.selectedThreadDetailRef),
-    ) !== null;
   return (
     <ThreadDetailBody
       key={scopedThreadKey(props.environmentId, props.selectedThread.id)}
       {...props}
-      {...(askedElsewhere ? { activePendingApproval: null, activePendingUserInput: null } : {})}
       statusRequests={statusRequests}
       setStatusRequests={setStatusRequests}
     />
@@ -782,17 +764,11 @@ function ThreadDetailBody(
       ? NO_RUNNING_CAPTAIN_ATOM
       : runningCaptainAtom(props.selectedThreadDetailRef),
   );
-  const isReadOnly = isProviderSubagent || runningCaptain !== null;
   const isCaptain = props.selectedThread.captain != null;
   const captainRequestThreads = useAtomValue(
     isCaptain && props.selectedThreadDetailRef !== null
       ? captainRequestThreadsAtom(props.selectedThreadDetailRef)
-      : runningCaptain !== null
-        ? captainRequestThreadsAtom({
-            environmentId: runningCaptain.environmentId,
-            threadId: runningCaptain.id,
-          })
-        : NO_REQUEST_THREADS_ATOM,
+      : NO_REQUEST_THREADS_ATOM,
   );
   const editingRunId = props.queuedRunEdit?.runId ?? null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the composer editor on the next animation frame when a queued run edit starts
@@ -1356,7 +1332,7 @@ function ThreadDetailBody(
   const composerOverlapHeight =
     composerHeight ??
     COMPOSER_COLLAPSED_CHROME +
-      (!isReadOnly && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
+      (!isProviderSubagent && (deviceType === "pad" || hasSidebarTabBar) ? 14 : 0) +
       composerBottomInset;
   // The last collapse toggle; it only applies to the request it was made on.
   const [userInputToggle, setUserInputToggle] = useState<{
@@ -1839,7 +1815,7 @@ function ThreadDetailBody(
 
   const canCiteInThread =
     props.composerDraftKey !== null &&
-    !isReadOnly &&
+    !isProviderSubagent &&
     !composerSlotHidden &&
     !props.draftMode?.interactionLocked;
   const canCiteAssistantText =
@@ -1984,7 +1960,8 @@ function ThreadDetailBody(
     dispatchingMessageId: props.dispatchingMessageId,
     // A native subagent has no composer to edit a pending message in;
     // Cancel on the edit banner would discard it.
-    onEditPendingMessage: isReadOnly || pendingMessageEditBlocked ? null : handleEditPendingMessage,
+    onEditPendingMessage:
+      isProviderSubagent || pendingMessageEditBlocked ? null : handleEditPendingMessage,
     contentPresentation: props.contentPresentation,
     syncing: props.syncing,
     threadTitle: props.selectedThread.title,
@@ -2017,7 +1994,7 @@ function ThreadDetailBody(
     onCiteAssistantText: canCiteAssistantText ? handleCiteAssistantText : undefined,
     onAttachPreviewFile:
       props.canOperateThread &&
-      !isReadOnly &&
+      !isProviderSubagent &&
       !composerSlotHidden &&
       !props.isSavingQueuedEdit &&
       props.composerDraftKey !== null
@@ -2409,49 +2386,7 @@ function ThreadDetailBody(
                 </View>
 
                 <View style={composerSlotHidden ? { display: "none" } : undefined}>
-                  {runningCaptain !== null && !isProviderSubagent ? (
-                    <View
-                      className="self-center px-3 pt-1.5"
-                      style={{
-                        width: "100%",
-                        maxWidth: contentMaxWidth,
-                        paddingBottom: composerBottomInset + 6,
-                      }}
-                    >
-                      <CaptainWorkerBar
-                        captainTitle={runningCaptain.title}
-                        onRemove={
-                          props.canOperateThread &&
-                          canRemoveFromCaptain(props.selectedThread.source, runningCaptain.id)
-                            ? () =>
-                                void moveThreadToCaptain(
-                                  props.selectedThread,
-                                  { from: runningCaptain.id },
-                                  messages,
-                                )
-                            : undefined
-                        }
-                        needsYou={captainRequestThreads.some(
-                          (thread) => thread.id === props.selectedThread.id,
-                        )}
-                        onOpenCaptain={() => {
-                          const { environmentId } = props;
-                          pickCaptainRequest(
-                            appAtomRegistry,
-                            {
-                              environmentId: runningCaptain.environmentId,
-                              threadId: runningCaptain.id,
-                            },
-                            threadKey({ environmentId, threadId: props.selectedThread.id }),
-                          );
-                          openLinkedThread({
-                            environmentId: String(runningCaptain.environmentId),
-                            threadId: String(runningCaptain.id),
-                          });
-                        }}
-                      />
-                    </View>
-                  ) : isProviderSubagent ? (
+                  {isProviderSubagent ? (
                     <View
                       className="self-center px-3 pt-1.5"
                       style={{
@@ -2494,6 +2429,33 @@ function ThreadDetailBody(
                     </View>
                   ) : (
                     <>
+                      {runningCaptain !== null ? (
+                        <View
+                          className="self-center"
+                          style={{ width: "100%", maxWidth: contentMaxWidth }}
+                        >
+                          <CaptainWorkerBar
+                            captainTitle={runningCaptain.title}
+                            onRemove={
+                              props.canOperateThread &&
+                              canRemoveFromCaptain(props.selectedThread.source, runningCaptain.id)
+                                ? () =>
+                                    void moveThreadToCaptain(
+                                      props.selectedThread,
+                                      { from: runningCaptain.id },
+                                      messages,
+                                    )
+                                : undefined
+                            }
+                            onOpenCaptain={() =>
+                              openLinkedThread({
+                                environmentId: String(runningCaptain.environmentId),
+                                threadId: String(runningCaptain.id),
+                              })
+                            }
+                          />
+                        </View>
+                      ) : null}
                       <ThreadComposer
                         isDraft={Boolean(props.draftMode)}
                         canOperateThread={props.canOperateThread}

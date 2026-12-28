@@ -56,7 +56,6 @@ export function ThreadTimeline({
   captainCounts: CaptainCounts;
   onShowCaptainActivity: () => void;
 }) {
-  const nodes = useThreadNodes(threadDetailRef);
   const m = useMessages();
   const allTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
   const visibleTurnItems = selectCaptainConversation(allTurnItems, captain);
@@ -73,6 +72,7 @@ export function ThreadTimeline({
           },
           m,
         );
+  const nodes = useThreadNodes(threadDetailRef);
   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
   const serverEntries = useIncrementalTimelineEntries(
     activeThreadKey,

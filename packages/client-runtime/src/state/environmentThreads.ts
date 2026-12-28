@@ -2039,11 +2039,15 @@ export class EnvironmentThreads extends Context.Service<
     /**
      * The thread's state, then each change, for as long as the stream runs. `shellEntry` is the
      * environment shell's entry for the thread, or null while unlisted; a deleted thread asks
-     * the server again as soon as it lists one.
+     * the server again as soon as it lists one. With `onlyIfOpen`, leaves an unopened thread alone
+     * and returns an empty stream.
      */
     readonly changes: (
       ref: ScopedThreadRef,
-      shellEntry?: Stream.Stream<EnvironmentThreadShell | null>,
+      options?: {
+        readonly onlyIfOpen?: boolean;
+        readonly shellEntry?: Stream.Stream<EnvironmentThreadShell | null>;
+      },
     ) => Stream.Stream<EnvironmentThreadState>;
     /**
      * Loads the open thread's earlier history, or with `workAnchorId` that fold's deferred work
@@ -2181,9 +2185,20 @@ const make = Effect.gen(function* () {
     idleTimeToLive: 0,
   });
   return EnvironmentThreads.of({
-    changes: (ref, shellEntry) => {
+    changes: (ref, options) => {
+      const { onlyIfOpen, shellEntry } = options ?? {};
       const key = threadKey(ref);
-      const changes = Stream.unwrap(Effect.map(RcMap.get(states, key), SubscriptionRef.changes));
+      const changes = onlyIfOpen
+        ? Stream.unwrap(
+            Effect.map(
+              RcMap.getOption(states, key),
+              Option.match({
+                onNone: () => Stream.empty,
+                onSome: (state) => SubscriptionRef.changes(state),
+              }),
+            ),
+          )
+        : Stream.unwrap(Effect.map(RcMap.get(states, key), SubscriptionRef.changes));
       if (shellEntry === undefined) return changes;
       return Stream.unwrap(
         Effect.sync(() => {

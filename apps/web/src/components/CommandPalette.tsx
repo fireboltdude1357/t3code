@@ -1090,6 +1090,7 @@ function OpenCommandPaletteDialog(props: {
   const openingOrderThreadItems = useOrderWhileOpen(
     buildNewThreadInProjectItems({
       entries: projectPickerEntries,
+      searchScope: "group",
       isScratch: (project) =>
         isScratchProject(project, scratchWorkspaceRootFor(project.environmentId)),
       currentProjectKey: currentProjectEntry
@@ -1594,9 +1595,9 @@ function OpenCommandPaletteDialog(props: {
         title: (
           <T>
             New captain in{" "}
-            <span className="font-semibold">
+            <bdi className="font-semibold">
               <Var>{activeProjectTitle}</Var>
-            </span>
+            </bdi>
           </T>
         ),
         searchTitle: gt`New captain in ${{ project: activeProjectTitle }}`,

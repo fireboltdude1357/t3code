@@ -34,8 +34,8 @@ export type ComposerSlashCommand =
   | "btw"
   | "clear"
   | "fork"
-  | "wrapped"
-  | "captain";
+  | "captain"
+  | "wrapped";
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
 
 /** Past a space, an `@` search that no name fits may be prose, so it shows no menu and owns no keys. */

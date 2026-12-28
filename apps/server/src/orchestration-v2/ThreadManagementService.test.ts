@@ -1537,13 +1537,14 @@ it.effect.each([
   }).pipe(Effect.provide(makeLayer())),
 );
 
-const startedBy = (
-  parentThreadId: ThreadId,
-  child: ReturnType<typeof makeThread>,
-): ReturnType<typeof makeThread> => ({
-  ...child,
-  lineage: { parentThreadId, relationshipToParent: "subagent", rootThreadId: parentThreadId },
-});
+const makeChildThread = (parentThreadId: ThreadId, threadId: ThreadId, now: DateTime.Utc) =>
+  makeThread(threadId, now, {
+    lineage: {
+      rootThreadId: parentThreadId,
+      parentThreadId,
+      relationshipToParent: "subagent",
+    },
+  });
 
 // Every run here has ended; `older` sits below the child's newest run.
 it.effect.each([
@@ -1579,7 +1580,7 @@ it.effect.each([
     const sql = yield* SqlClient.SqlClient;
     const now = yield* DateTime.now;
     const parent = makeThread(ThreadId.make("thread:stop-parent"), now);
-    const child = startedBy(parent.id, makeThread(ThreadId.make("thread:stop-child"), now));
+    const child = makeChildThread(parent.id, ThreadId.make("thread:stop-child"), now);
     const parentRun = makeRun(parent.id, RunId.make("parent-run"), now);
     const older = makeRun(child.id, RunId.make("older"), now, {
       ordinal: 2,
@@ -1668,7 +1669,7 @@ it.effect("stopDelegatedTasks reads no finished child on its own", () =>
         events: [
           threadCreatedEvent(parentId, makeThread(parentId, now)),
           ...childIds.flatMap((childId) => [
-            threadCreatedEvent(`created:${childId}`, startedBy(parentId, makeThread(childId, now))),
+            threadCreatedEvent(`created:${childId}`, makeChildThread(parentId, childId, now)),
             runEvent(`run:${childId}`, "run.created", makeRun(childId, RunId.make(childId), now)),
             {
               id: EventId.make(`task:${childId}`),
@@ -1777,7 +1778,7 @@ it.effect("stopDelegatedTasks stops running work before finished remote tasks at
     yield* sink.write({
       events: [
         threadCreatedEvent("parent", makeThread(stopHistoryId, now)),
-        threadCreatedEvent("child", startedBy(stopHistoryId, makeThread(childId, now))),
+        threadCreatedEvent("child", makeChildThread(stopHistoryId, childId, now)),
         runEvent("child-run", "run.created", makeRun(childId, RunId.make("child-run"), now)),
         delegatedTaskEvent("remote-old", now, { remoteChild: finishedRemoteChild }),
         delegatedTaskEvent("remote-new", now, {
@@ -1785,7 +1786,7 @@ it.effect("stopDelegatedTasks stops running work before finished remote tasks at
           startedAt: DateTime.add(now, { seconds: 1 }),
         }),
         // Walked before the running tasks, with a finished remote task of its own.
-        threadCreatedEvent("nested", startedBy(stopHistoryId, makeThread(nestedId, now))),
+        threadCreatedEvent("nested", makeChildThread(stopHistoryId, nestedId, now)),
         { ...nestedTask, threadId: nestedId },
         delegatedTaskEvent("nested", now, {
           childThreadId: nestedId,

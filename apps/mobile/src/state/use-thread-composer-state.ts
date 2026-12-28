@@ -750,7 +750,10 @@ export function useThreadComposerState(input: {
       becomingCaptainRef.current = true;
       const became = await setThreadCaptain(thread, true, resolve);
       becomingCaptainRef.current = false;
-      if (!became || getComposerDraftSnapshot(threadKey).text !== draft.text) return null;
+      const current = getComposerDraftSnapshot(threadKey);
+      if (!became || current.text !== draft.text || current.attachments !== draft.attachments) {
+        return null;
+      }
       // The role is set, so only the words after the command are left to send, now or on a retry.
       setComposerDraftText(threadKey, captainCommand.prompt);
       return onSendMessage(followUpOverride, beforeDispatch, onWillEnqueue);
@@ -987,7 +990,8 @@ export function useThreadComposerState(input: {
     // An approval redirect must steer the waiting turn instead of queueing behind it.
     const activeTurnDefault = beforeDispatch !== undefined ? "steer" : followUpBehavior;
     const followUpAction = resolveComposerDispatchMode({
-      running: activeThreadBusy && canSteerActiveTurn,
+      running: activeThreadBusy,
+      canSteer: canSteerActiveTurn,
       alternateModifier: followUpOverride !== undefined && followUpOverride !== activeTurnDefault,
       activeTurnDefault,
     });

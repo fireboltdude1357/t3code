@@ -5,10 +5,8 @@ import {
   composerQuestions,
   captainStatus,
   captainStatusText,
-  pickCaptainRequest,
   selectCaptainConversation,
 } from "@t3tools/client-runtime/state/captain";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { cutOffRun } from "@t3tools/client-runtime/state/thread-history-merge";
@@ -299,13 +297,13 @@ type Rows = { [Type in EntryCellType]: TimelineRow } & {
   history: { readonly loading: boolean; readonly error: string | null; readonly hasMore: boolean };
   worktreeSetup: { readonly setup: WorktreeSetupCardProps | null; readonly chipCarried: boolean };
   pendingGuest: { readonly guestName: string; readonly message: ThreadGuestMessage };
-  mergeBack: null;
-  lifecycle: { readonly threadRef: ScopedThreadRef; readonly lifecycle: ThreadLifecycle };
   captainStatus: {
     readonly kind: CaptainStatus["kind"];
     readonly needsYou: boolean;
     readonly text: string;
   };
+  mergeBack: null;
+  lifecycle: { readonly threadRef: ScopedThreadRef; readonly lifecycle: ThreadLifecycle };
 };
 
 const renderEntry = ({ item }: { readonly item: { readonly data: TimelineRow } }) => (
@@ -372,12 +370,12 @@ const renderers = {
   pendingGuest: ({ item }: { readonly item: { readonly data: Rows["pendingGuest"] } }) => (
     <PendingGuestMessageRow guestName={item.data.guestName} message={item.data.message} />
   ),
+  captainStatus: ({ item }: { readonly item: { readonly data: Rows["captainStatus"] } }) => (
+    <CaptainStatusRow {...item.data} />
+  ),
   mergeBack: () => <PendingMergeBackRow />,
   lifecycle: ({ item }: { readonly item: { readonly data: Rows["lifecycle"] } }) => (
     <ThreadLifecycleRow {...item.data} />
-  ),
-  captainStatus: ({ item }: { readonly item: { readonly data: Rows["captainStatus"] } }) => (
-    <CaptainStatusRow {...item.data} />
   ),
 } satisfies ListRenderers<Rows>;
 
@@ -636,14 +634,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const runningCaptain = useAtomValue(runningCaptainAtom(threadRef));
   const isCaptain = shell?.captain != null;
   const captainRequestThreads = useAtomValue(
-    isCaptain
-      ? captainRequestThreadsAtom(threadRef)
-      : runningCaptain !== null
-        ? captainRequestThreadsAtom({
-            environmentId: runningCaptain.environmentId,
-            threadId: runningCaptain.id,
-          })
-        : NO_REQUEST_THREADS_ATOM,
+    isCaptain ? captainRequestThreadsAtom(threadRef) : NO_REQUEST_THREADS_ATOM,
   );
   const counts =
     shell === null
@@ -808,7 +799,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const sideChats = useAtomValue(environmentThreadShells.sideChatsAtom(threadRef));
   const pendingSideChats = sideChats.filter(resolveThreadRequest);
   const backgroundTasks = shell?.pendingBackgroundTasks ?? [];
-  const hasComposer = !isProviderSubagent && runningCaptain === null && !handoffClosesComposer;
+  const hasComposer = !isProviderSubagent && !handoffClosesComposer;
   // Work waiting on the user always shows its own line; the toggle is for the rest.
   const canShowBackground =
     hasComposer && backgroundTasks.some((task) => task.needsUserAction !== true);
@@ -1414,6 +1405,22 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           onOpenAgents={canUseInspectorColumn ? toggleAgentsInspector : undefined}
         />
         <PendingReviewComments threadRef={threadRef} onOpenReview={openThreadReview} />
+        {runningCaptain !== null && shell ? (
+          <CaptainWorkerBar
+            captainTitle={runningCaptain.title}
+            onRemove={
+              canOperate && canRemoveFromCaptain(shell.source, runningCaptain.id)
+                ? () => void moveThreadToCaptain(threadRef, { from: runningCaptain.id })
+                : undefined
+            }
+            onOpenCaptain={() =>
+              openThread(
+                { environmentId: runningCaptain.environmentId, threadId: runningCaptain.id },
+                runningCaptain.title,
+              )
+            }
+          />
+        ) : null}
         {approval ? (
           <PendingApprovalCard
             key={approval.requestId}
@@ -1431,6 +1438,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       canOperate,
       isCaptain,
       openThread,
+      runningCaptain,
       userInput,
       canUseInspectorColumn,
       environmentId,
@@ -1575,34 +1583,6 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   ? null
                   : () => openThread({ environmentId, threadId: shell.lineage.parentThreadId! }, "")
               }
-            />
-          </View>
-        ) : runningCaptain !== null && shell ? (
-          <View
-            layout={{
-              position: "absolute",
-              left: contentSides.left + 12,
-              right: contentSides.right + 12,
-              bottom: bottomInset + 8,
-              gap: 6,
-            }}
-          >
-            <CaptainWorkerBar
-              captainTitle={runningCaptain.title}
-              onRemove={
-                canOperate && canRemoveFromCaptain(shell.source, runningCaptain.id)
-                  ? () => void moveThreadToCaptain(threadRef, { from: runningCaptain.id })
-                  : undefined
-              }
-              needsYou={captainRequestThreads.some((thread) => thread.id === threadId)}
-              onOpenCaptain={() => {
-                const captain = {
-                  environmentId: runningCaptain.environmentId,
-                  threadId: runningCaptain.id,
-                };
-                pickCaptainRequest(appAtomRegistry, captain, threadKey(threadRef));
-                openThread(captain, runningCaptain.title);
-              }}
             />
           </View>
         ) : handoffClosesComposer && shell ? (
@@ -1773,9 +1753,9 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           history: sameHistoryRow,
           worktreeSetup: sameWorktreeSetupRow,
           pendingGuest: samePendingGuestRow,
+          captainStatus: sameCaptainStatusRow,
           mergeBack: () => true,
           lifecycle: (left, right) => left.data.lifecycle === right.data.lifecycle,
-          captainStatus: sameCaptainStatusRow,
         },
       }),
   );
@@ -2033,13 +2013,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
         },
       });
     }
-    if (lifecycle !== null && projection !== null) {
-      listed.push({
-        type: "lifecycle",
-        key: `lifecycle:${threadId}`,
-        data: { threadRef, lifecycle },
-      });
-    }
     if (captainLine !== null) {
       listed.push({
         type: "captainStatus",
@@ -2049,6 +2022,13 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           needsYou: captainLine.kind === "threads" && captainLine.needsYou,
           text: captainStatusText(captainLine, m),
         },
+      });
+    }
+    if (lifecycle !== null && projection !== null) {
+      listed.push({
+        type: "lifecycle",
+        key: `lifecycle:${threadId}`,
+        data: { threadRef, lifecycle },
       });
     }
 
@@ -2191,19 +2171,19 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
             !samePendingGuestRow(previous, item)
           );
         }
+        if (previous.type === "captainStatus" || item.type === "captainStatus") {
+          return (
+            previous.type !== "captainStatus" ||
+            item.type !== "captainStatus" ||
+            !sameCaptainStatusRow(previous, item)
+          );
+        }
         if (previous.type === "mergeBack" || item.type === "mergeBack") return false;
         if (previous.type === "lifecycle" || item.type === "lifecycle") {
           return (
             previous.type !== "lifecycle" ||
             item.type !== "lifecycle" ||
             previous.data.lifecycle !== item.data.lifecycle
-          );
-        }
-        if (previous.type === "captainStatus" || item.type === "captainStatus") {
-          return (
-            previous.type !== "captainStatus" ||
-            item.type !== "captainStatus" ||
-            !sameCaptainStatusRow(previous, item)
           );
         }
         return !sameEntryRow(previous, item);

@@ -2116,7 +2116,13 @@ export const layer: Layer.Layer<
       const notedText =
         projection.thread.captain == null || plainText
           ? askedText
-          : withUntoldMoves(withCaptainNote(askedText, providerMessage), untoldMoves);
+          : withUntoldMoves(
+              withCaptainNote(
+                manualResume && askedText === "" ? RESUME_PROMPT : askedText,
+                providerMessage,
+              ),
+              untoldMoves,
+            );
       const compactedAt =
         projection.thread.captain == null
           ? null
@@ -3337,7 +3343,13 @@ export const layer: Layer.Layer<
             (hasFullSummary || isForkHistoryOfRewoundRun(handoff)) && !deliveredToTarget(handoff),
         );
       };
+      // A native resume sends no text, so it cannot tell a captain what it has yet to hear.
+      const resumesUntold =
+        manualResume &&
+        projection.thread.captain != null &&
+        (untoldMoves.length > 0 || brief !== "");
       const carriesPendingContext =
+        resumesUntold ||
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
         pendingAttachments(retryHandoff).length > 0 ||
@@ -3685,7 +3697,7 @@ export const layer: Layer.Layer<
                     !turnInput.message.attachments.some((current) => current.id === missed.id),
                 );
           // Like pending history, pending images need a prompt; native resume carries none.
-          const prompted = context !== "" || missedAttachments.length > 0;
+          const prompted = resumesUntold || context !== "" || missedAttachments.length > 0;
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           // A resume has no text of its own; any other start may have steers joined to it.
           const ownText = turnInput.resume ? userText : turnInput.message.text;
@@ -3960,7 +3972,6 @@ export const layer: Layer.Layer<
       const deliverySession = carriesPendingContext
         ? makeDeliverySession(session, startWithHandoffs)
         : session;
-      // A refused start and a resume without a prompt told the captain nothing.
       const recordTold = markMovesTold(projectionStore, providerMessage, untoldMoves).pipe(
         Effect.flatMap((events) =>
           events.length === 0 ? Effect.void : eventSink.write({ events }),
@@ -3992,14 +4003,7 @@ export const layer: Layer.Layer<
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
         providerSessionId,
-        session:
-          untoldMoves.length === 0
-            ? deliverySession
-            : {
-                ...deliverySession,
-                startTurn: (input) =>
-                  deliverySession.startTurn(input).pipe(Effect.tap(() => recordTold)),
-              },
+        session: deliverySession,
         run: runningRun,
         rootNode: runningRootNode,
         checkpointScope,
@@ -4054,9 +4058,14 @@ export const layer: Layer.Layer<
             }),
           ),
         loadUnsettledWork: runControls.loadUnsettledWork,
-        ...(prompt.steers.length === 0
+        ...(prompt.steers.length === 0 && untoldMoves.length === 0
           ? {}
-          : { onPromptAccepted: settleJoinedSteers(run, prompt.steers) }),
+          : {
+              onPromptAccepted: Effect.andThen(
+                prompt.steers.length === 0 ? Effect.void : settleJoinedSteers(run, prompt.steers),
+                recordTold,
+              ),
+            }),
         message: {
           messageId: message.id,
           text: prompt.promptText,

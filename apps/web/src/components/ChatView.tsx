@@ -159,7 +159,7 @@ import {
   threadCanSteer,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
-import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
+import { canContinueConversation, resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
 import { HandoffRow, PendingMergeBackRow } from "./chat/V2LifecycleRow";
 import {
   codexFeedbackMessage,
@@ -401,7 +401,7 @@ import type {
 } from "./chat/MessagesTimeline";
 import { ThreadTimeline } from "./chat/ThreadTimeline";
 import { NativeChildWorkDialog } from "./chat/NativeChildWorkDialog";
-import { CaptainRequests, focusCaptainRequest } from "./chat/CaptainRequests";
+import { CaptainRequests } from "./chat/CaptainRequests";
 import { CaptainWorkerBar } from "./chat/CaptainWorkerBar";
 import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
@@ -430,10 +430,8 @@ import {
   captainCounts,
   captainMenuState,
   composerQuestions,
-  pickCaptainRequest,
   type CaptainCounts,
 } from "@t3tools/client-runtime/state/captain";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { useMoveToCaptain } from "../hooks/useMoveToCaptain";
 import { useSetThreadCaptain } from "../hooks/useSetThreadCaptain";
 import { NoActiveThreadState } from "./NoActiveThreadState";
@@ -768,10 +766,9 @@ export default function ChatView(props: ChatViewProps) {
     threadDraftTarget: baseComposerDraftTarget,
     activeThreadId: serverThread !== null || draftThread !== null ? threadId : null,
     serverProjection,
-    openQuestionCount: (serverThread?.captain
-      ? composerQuestions(serverPendingRequests?.userInputs ?? [])
-      : (serverPendingRequests?.userInputs ?? [])
-    ).length,
+    openQuestionCount: serverThread?.captain
+      ? composerQuestions(serverPendingRequests?.userInputs ?? []).length
+      : (serverPendingRequests?.userInputs.length ?? 0),
     promptRef,
     composerRef,
   });
@@ -1305,12 +1302,8 @@ export default function ChatView(props: ChatViewProps) {
   const captainRequestThreads = useAtomValue(
     activeCaptain !== null && activeThreadRef !== null
       ? captainRequestThreadsAtom(activeThreadRef)
-      : runningCaptain !== null
-        ? captainRequestThreadsAtom(scopeThreadRef(runningCaptain.environmentId, runningCaptain.id))
-        : NO_REQUEST_THREADS_ATOM,
+      : NO_REQUEST_THREADS_ATOM,
   );
-  const threadNeedsYou =
-    runningCaptain !== null && captainRequestThreads.some((thread) => thread.id === threadId);
   const activeCaptainCounts =
     activeThreadShell === null
       ? NO_CAPTAIN_COUNTS
@@ -2207,8 +2200,7 @@ export default function ChatView(props: ChatViewProps) {
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
-  const showCaptainWorkerBar = runningCaptain !== null;
-  const composerMounted = !showProviderSubagentBar && !showCaptainWorkerBar;
+  const composerMounted = !showProviderSubagentBar;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -2803,7 +2795,7 @@ export default function ChatView(props: ChatViewProps) {
     shouldShowComposerContextStrip({
       isDraftHeroState,
       persistInActiveThreads: settings.persistComposerContextStrip,
-      hasActiveProject: activeProject !== null && !showProviderSubagentBar,
+      hasActiveProject: activeProject !== null && composerMounted,
       workspaceModesOffered,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
     });
@@ -3116,17 +3108,9 @@ export default function ChatView(props: ChatViewProps) {
   const askCaptainStable = useStableCallback(() => {
     if (runningCaptain === null || activeThread === undefined) return;
     const captainRef = scopeThreadRef(runningCaptain.environmentId, runningCaptain.id);
-    if (threadNeedsYou) {
-      pickCaptainRequest(
-        appAtomRegistry,
-        captainRef,
-        threadKey({ environmentId, threadId: activeThread.id }),
-      );
-      if (parentPanel === undefined)
-        onOpenRelatedThreadStable(runningCaptain.id, runningCaptain.environmentId);
-      else focusCaptainRequest();
-      return;
-    }
+    const besideCaptain =
+      parentPanel !== undefined &&
+      scopedThreadKey(parentPanel.hostRef) === scopedThreadKey(captainRef);
     useComposerDraftStore
       .getState()
       .addThreadContexts(
@@ -3134,7 +3118,7 @@ export default function ChatView(props: ChatViewProps) {
         [threadContextRecord(scopeThreadRef(environmentId, activeThread.id), activeThread.title)],
         { insertAtCaret: false },
       );
-    if (parentPanel !== undefined) parentPanel.focusComposer();
+    if (besideCaptain) parentPanel.focusComposer();
     else onOpenRelatedThreadStable(runningCaptain.id, runningCaptain.environmentId);
   });
   // A fork names its source where it branched off, and a launch in its first message.
@@ -3170,6 +3154,17 @@ export default function ChatView(props: ChatViewProps) {
       entry.enabled &&
       entry.isAvailable,
   );
+  // The active provider thread stays the previous provider's until the new one's run starts, which
+  // is after the pending handoff is committed.
+  const contextWindowIsSelectedProviders =
+    activeProviderThread === undefined ||
+    !pendingHandoffSelectionUsable ||
+    pendingHandoffSelection == null ||
+    canContinueConversation(
+      activeProviderThread.providerInstanceId,
+      pendingHandoffSelection.instanceId,
+      providerStatuses,
+    );
   const pendingHandoff = usePendingHandoffRow(
     environmentId,
     providerEnvironmentId,
@@ -4686,10 +4681,9 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
-                            {showCaptainWorkerBar && !showProviderSubagentBar ? (
+                            {runningCaptain !== null && composerMounted ? (
                               <CaptainWorkerBar
                                 captainTitle={runningCaptain.title}
-                                needsYou={threadNeedsYou}
                                 onAsk={askCaptainStable}
                                 onRemove={
                                   canOperateThread &&
@@ -5081,7 +5075,7 @@ export default function ChatView(props: ChatViewProps) {
                       providerInstanceId: activeProviderInstanceId,
                       model: activeUsageModel,
                       sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
-                      contextWindow: activeContextWindow,
+                      contextWindow: contextWindowIsSelectedProviders ? activeContextWindow : null,
                     }}
                     taskList={detailsTaskList}
                   />

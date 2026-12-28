@@ -25,7 +25,7 @@ export { TREE_TEXT_INSET, TreeBranch } from "./TreeRow.shared";
  * sibling over that slot so TalkBack gets its own focus stop without nesting Pressables.
  */
 export function TreeRow(props: TreeRowProps) {
-  const { onPress, stop, onDelete, menuAction } = props;
+  const { onPress, stop, menuActions = [] } = props;
   const { buttonSize } = useAndroidControlSizing();
   const { fontScale } = useWindowDimensions();
   const [headerBandHeight, setHeaderBandHeight] = useState<number | null>(null);
@@ -57,13 +57,9 @@ export function TreeRow(props: TreeRowProps) {
       accessibilityLabel={props.accessibilityLabel}
       accessibilityHint={props.accessibilityHint}
       accessibilityState={props.accessibilityState}
-      accessibilityActions={[
-        ...(menuAction ? [{ name: "menu", label: menuAction.label }] : []),
-        ...(onDelete ? [{ name: "delete", label: onDelete.label }] : []),
-      ]}
+      accessibilityActions={menuActions.map(({ id, label }) => ({ name: id, label }))}
       onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "menu") menuAction?.run();
-        if (event.nativeEvent.actionName === "delete") onDelete?.onPress();
+        menuActions.find((action) => action.id === event.nativeEvent.actionName)?.onPress();
       }}
       onPress={onPress}
       className="active:opacity-70"
@@ -80,15 +76,15 @@ export function TreeRow(props: TreeRowProps) {
     </View>
   );
 
-  const row = onPress ? (
-    <TreeRowMenu title={props.title} action={menuAction} onDelete={onDelete}>
-      {mainRow}
-    </TreeRowMenu>
-  ) : (
-    mainRow
-  );
-
-  if (!stop) return row;
+  if (!stop) {
+    return onPress && menuActions.length > 0 ? (
+      <TreeRowMenu title={props.title} actions={menuActions}>
+        {mainRow}
+      </TreeRowMenu>
+    ) : (
+      mainRow
+    );
+  }
 
   const endOffset = TREE_PAD_X + (onPress ? TREE_DISCLOSURE_SIZE : 0);
   // Before the first layout pass, estimate from footnote (19) + gap (2) + caption1 (17);
@@ -101,7 +97,7 @@ export function TreeRow(props: TreeRowProps) {
 
   return (
     <View className="relative">
-      {row}
+      {mainRow}
       <View
         pointerEvents="box-none"
         className="absolute justify-center"

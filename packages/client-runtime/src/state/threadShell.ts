@@ -1132,7 +1132,6 @@ export function createEnvironmentThreadShellAtoms(input: {
           environmentId,
           threadId: thread.id,
           since: resolveThreadWorkingStartedAt(shell),
-          providerInstanceId: shell.runtime?.providerInstanceId ?? shell.modelSelection.instanceId,
         });
       }
       if (sameData(previous, next)) return previous;

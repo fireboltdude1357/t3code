@@ -14,7 +14,7 @@ export { TREE_TEXT_INSET, TreeBranch } from "./TreeRow.shared";
  * action. Its 44pt box is a real layout box, so a touch anywhere in it never reaches the row.
  */
 export function TreeRow(props: TreeRowProps) {
-  const { onPress, stop, onDelete } = props;
+  const { onPress, stop, menuActions = [] } = props;
   const body = (
     <TreeRowBody
       {...props}
@@ -37,29 +37,27 @@ export function TreeRow(props: TreeRowProps) {
     accessibilityActions: [
       ...(onPress ? [{ name: "activate" }] : []),
       ...(stop && !stop.disabled ? [{ name: "stop", label: stop.accessibilityLabel }] : []),
-      ...(onDelete ? [{ name: "delete", label: onDelete.label }] : []),
-      ...(props.menuAction ? [{ name: "menu", label: props.menuAction.label }] : []),
+      ...menuActions.map((action) => ({ name: action.id, label: action.label })),
     ],
     onAccessibilityAction: (event: AccessibilityActionEvent) => {
       if (event.nativeEvent.actionName === "activate") onPress?.();
       if (event.nativeEvent.actionName === "stop" && stop && !stop.disabled) stop.onPress();
-      if (event.nativeEvent.actionName === "delete") onDelete?.onPress();
-      if (event.nativeEvent.actionName === "menu") props.menuAction?.run();
+      menuActions.find((action) => action.id === event.nativeEvent.actionName)?.onPress();
     },
   };
   if (!onPress) return <View {...accessibility}>{body}</View>;
-  return (
+  const row = (
+    <RowPressable {...accessibility} onPress={onPress} className="active:opacity-70">
+      {body}
+    </RowPressable>
+  );
+  return menuActions.length > 0 ? (
     // iOS exposes the menu around the row to VoiceOver, not the row, so both carry the actions.
-    <TreeRowMenu
-      title={props.title}
-      action={props.menuAction}
-      onDelete={onDelete}
-      accessibility={accessibility}
-    >
-      <RowPressable {...accessibility} onPress={onPress} className="active:opacity-70">
-        {body}
-      </RowPressable>
+    <TreeRowMenu title={props.title} actions={menuActions} accessibility={accessibility}>
+      {row}
     </TreeRowMenu>
+  ) : (
+    row
   );
 }
 
