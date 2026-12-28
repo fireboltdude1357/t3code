@@ -1,5 +1,6 @@
 import type { GuideDiffFocus } from "@t3tools/client-runtime/review-guide-tour";
 import type { ScheduledTaskTemplate } from "@t3tools/client-runtime/scheduled-task-templates";
+import type { ListedCaptain } from "@t3tools/client-runtime/state/captain";
 import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues";
 import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/state/vcs";
 import type { AssetResource } from "@t3tools/contracts/assets";
@@ -253,7 +254,12 @@ export type DetailRoutes = AddProjectRoutes & {
   ThreadBackgroundWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadPullRequests: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadGuestShare: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
-  ThreadHandoff: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  ThreadHandoff: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    /** The move goes to this captain's machine, and the thread joins it there. */
+    readonly captain?: ListedCaptain;
+  };
   ThreadWorkspace: {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;

@@ -2016,9 +2016,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const captainMove = useMemo(
     () =>
       props.captainModeEnabled === true
-        ? captainMoveMenu(captainsFor([thread], listedCaptains), m)
+        ? captainMoveMenu(captainsFor([thread], listedCaptains, props.canMoveThreads), m)
         : null,
-    [listedCaptains, m, props.captainModeEnabled, thread],
+    [listedCaptains, m, props.canMoveThreads, props.captainModeEnabled, thread],
   );
   const canMarkUnread = canMarkThreadUnread(thread);
   const secondaryMetaItems = useMemo<MenuAction[]>(
@@ -2269,6 +2269,14 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         nativeEvent.event,
         appAtomRegistry.get(environmentThreadShells.listedCaptainsAtom),
       );
+      if (target && target.environmentId !== thread.environmentId) {
+        navigation.navigate("ThreadHandoff", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+          captain: target,
+        });
+        return;
+      }
       if (target) {
         void moveThreadToCaptain(thread, { to: target.id }, m);
         return;

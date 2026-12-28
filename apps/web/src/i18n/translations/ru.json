@@ -13993,5 +13993,7 @@
   "c53a265b6fc88071": "Default machine",
   "038e4f6b5fc0bfb4": "Unavailable machine",
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
-  "415be9664d98e332": "Это устройство"
+  "415be9664d98e332": "Это устройство",
+  "20f61ab9628a01d8": "Этот капитан находится на другой машине, поэтому тред сначала нужно перенести туда.",
+  "942f8191a9347330": "Машина капитана не привязана к машине этого треда."
 }

@@ -66,10 +66,13 @@ type MovableThread = Pick<
 /**
  * The captains that can take over all of these threads. The server checks the same rules. Captains
  * among the threads stay where they are: the open thread joins a selection, and it can be one.
+ * A captain runs only threads on its own machine. With `canChangeMachine`, a lone thread is also
+ * offered captains elsewhere: the client moves it to that machine first, then hands it over.
  */
 export function captainsFor(
   threads: ReadonlyArray<MovableThread>,
   captains: ReadonlyArray<ListedCaptain>,
+  canChangeMachine: boolean,
 ): ReadonlyArray<ListedCaptain> {
   const moving = threads.filter((thread) => thread.captain == null);
   const [first] = moving;
@@ -82,9 +85,10 @@ export function captainsFor(
       thread.handoff == null &&
       thread.archivedAt === null,
   );
-  return first !== undefined && movable
-    ? captains.filter((captain) => captain.environmentId === first.environmentId)
-    : [];
+  if (first === undefined || !movable) return [];
+  return canChangeMachine && moving.length === 1
+    ? captains
+    : captains.filter((captain) => captain.environmentId === first.environmentId);
 }
 
 /**

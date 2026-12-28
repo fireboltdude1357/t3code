@@ -88,9 +88,8 @@ export function isShownUnderParent(
 
 /**
  * Keys of the copies that moved threads left behind, where this client also lists the thread
- * they continue as. The two are one conversation, so lists show only where it continues. A copy
- * whose continuation the client cannot list stays, and opening it follows the move, unless
- * `movedCopyKeysAtom` dropped it because the continuation was archived or deleted.
+ * they continue as: the two are one conversation. A copy whose continuation the client cannot
+ * list stays, unless `movedCopyKeysAtom` dropped it.
  */
 export function movedThreadCopyKeys(
   threads: ReadonlyArray<
@@ -1303,16 +1302,19 @@ export function createEnvironmentThreadShellAtoms(input: {
     for (const environmentId of enabled) {
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         const handoff = thread.handoff;
-        if (
-          handoff?.state === "departed" &&
-          enabled.has(handoff.environmentId) &&
-          !get(environmentThreadIndexAtom(handoff.environmentId)).has(handoff.threadId) &&
-          get(
-            continuationGoneAtom(
-              threadKey({ environmentId: handoff.environmentId, threadId: handoff.threadId }),
-            ),
-          )
-        ) {
+        if (handoff?.state !== "departed" || !enabled.has(handoff.environmentId)) continue;
+        const continuation = get(environmentThreadIndexAtom(handoff.environmentId)).get(
+          handoff.threadId,
+        );
+        // A captain that took the continuation over lists it, so no list row stands for it.
+        const unlisted = continuation
+          ? continuation.lineage.relationshipToParent === "subagent"
+          : get(
+              continuationGoneAtom(
+                threadKey({ environmentId: handoff.environmentId, threadId: handoff.threadId }),
+              ),
+            );
+        if (unlisted) {
           next.add(threadKey({ environmentId, threadId: thread.id }));
         }
       }
@@ -1335,7 +1337,7 @@ export function createEnvironmentThreadShellAtoms(input: {
 
   /**
    * threadShellsAtom without the threads the tag filter hides or moved copies whose continuation
-   * was archived or deleted, for pickers and palettes.
+   * was archived, deleted or taken over by a captain, for pickers and palettes.
    */
   const visibleThreadShellsAtom = Atom.make((get) => {
     const threads = get(threadShellsAtom);

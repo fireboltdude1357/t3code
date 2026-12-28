@@ -8386,5 +8386,9 @@
   "883a983b7d95bde8": "Dirige ce fil",
   "62231e7cc643ba4d": "Démarrer un fil ordinaire",
   "b164cc32c7c39093": "Mode capitaine",
-  "14dc0e2fd88eb0f5": "Un capitaine dirige d’autres fils pour vous et ne vous écrit que quand c’est important. Saisissez /captain dans un fil, ou appuyez longuement sur un fil et choisissez Nommer capitaine."
+  "14dc0e2fd88eb0f5": "Un capitaine dirige d’autres fils pour vous et ne vous écrit que quand c’est important. Saisissez /captain dans un fil, ou appuyez longuement sur un fil et choisissez Nommer capitaine.",
+  "20f61ab9628a01d8": "Ce capitaine est sur une autre machine, le fil doit donc d’abord y être déplacé.",
+  "452f1849146dc30e": "Ce capitaine est sur une autre machine, le fil doit donc d’abord y être déplacé.",
+  "0ca069908dd35897": "La machine du capitaine n’est pas associée à celle de ce fil. Associez-la dans les Paramètres de l’app de bureau ou du web.",
+  "33a8e2040f4a2af1": "La machine du capitaine n’est pas associée à celle de ce fil. Associez-la dans les Paramètres de l’app de bureau ou du web."
 }

@@ -8366,5 +8366,9 @@
   "883a983b7d95bde8": "Dirige este hilo",
   "62231e7cc643ba4d": "Iniciar un hilo normal",
   "b164cc32c7c39093": "Modo capitán",
-  "14dc0e2fd88eb0f5": "Un capitán dirige otros hilos por ti y solo te escribe cuando importa. Escribe /captain en un hilo, o mantén pulsado uno y elige Convertir en capitán."
+  "14dc0e2fd88eb0f5": "Un capitán dirige otros hilos por ti y solo te escribe cuando importa. Escribe /captain en un hilo, o mantén pulsado uno y elige Convertir en capitán.",
+  "20f61ab9628a01d8": "Este capitán está en otra máquina, así que el hilo tiene que moverse allí primero.",
+  "452f1849146dc30e": "Este capitán está en otra máquina, así que el hilo tiene que moverse allí primero.",
+  "0ca069908dd35897": "La máquina del capitán no está vinculada a la de este hilo. Vincúlala en Ajustes desde la app de escritorio o la web.",
+  "33a8e2040f4a2af1": "La máquina del capitán no está vinculada a la de este hilo. Vincúlala en Ajustes desde la app de escritorio o la web."
 }

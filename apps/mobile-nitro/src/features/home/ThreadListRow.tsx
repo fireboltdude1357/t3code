@@ -1555,6 +1555,14 @@ function ThreadListRowView(props: ThreadRowData) {
       id,
       appAtomRegistry.get(environmentThreadShells.listedCaptainsAtom),
     );
+    if (captain && captain.environmentId !== thread.environmentId) {
+      navigation.push("ThreadHandoff", {
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+        captain,
+      });
+      return;
+    }
     if (captain) {
       void moveThreadToCaptain(
         { environmentId: thread.environmentId, threadId: thread.id },
@@ -1642,6 +1650,7 @@ function ThreadListRowView(props: ThreadRowData) {
               captainsFor(
                 [thread],
                 appAtomRegistry.get(environmentThreadShells.listedCaptainsAtom),
+                canContinueElsewhere,
               ),
               m,
             )

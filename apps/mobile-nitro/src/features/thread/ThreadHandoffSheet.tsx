@@ -26,6 +26,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic } from "../../ui/uikit.ts";
+import { moveThreadToCaptain } from "./threadCaptainActions.ts";
 import { useHandoffProject } from "./useHandoffProject.tsx";
 
 /**
@@ -38,7 +39,7 @@ export function ThreadHandoffSheet() {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const focused = useIsFocused();
   const params = useRoute().params as DetailRoutes["ThreadHandoff"];
-  const { environmentId, threadId } = params;
+  const { environmentId, threadId, captain } = params;
   const targets = useAtomValue(
     threadHandoffEnvironment.options({ environmentId, input: { threadId } }),
   );
@@ -72,17 +73,27 @@ export function ThreadHandoffSheet() {
       },
       { reportFailure: false },
     );
-    setStarting(null);
     if (result._tag === "Success") {
+      const moved = result.value;
+      if (captain && moved.state === "departed") {
+        await moveThreadToCaptain(
+          { environmentId: moved.environmentId, threadId: moved.threadId },
+          { to: captain.id },
+        );
+      }
+      setStarting(null);
       if (focused) navigation.goBack();
       return;
     }
+    setStarting(null);
     if (isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
     setError(failure instanceof Error ? failure.message : mNow(msg("Could not move the thread.")));
   };
 
-  const options = targetsData?.options ?? [];
+  const options = (targetsData?.options ?? []).filter(
+    (option) => captain === undefined || option.environmentId === captain.environmentId,
+  );
   const chosen = options.find((option) => option.environmentId === picked);
   const needsProject = chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
@@ -101,6 +112,11 @@ export function ThreadHandoffSheet() {
       paddingHorizontal={20}
       background={theme.sheet}
     >
+      {captain ? (
+        <Text fontSize={14} lineHeight={20} color={theme.secondary}>
+          {m(msg("This captain is on another machine, so the thread has to move there first."))}
+        </Text>
+      ) : null}
       <Text fontSize={14} lineHeight={20} color={theme.secondary}>
         {m(
           msg(
@@ -119,7 +135,15 @@ export function ThreadHandoffSheet() {
         </Text>
       ) : options.length === 0 ? (
         <Text fontSize={14} color={theme.muted}>
-          {m(msg("This machine has no linked machines. Link one in Settings on desktop or web."))}
+          {captain
+            ? m(
+                msg(
+                  "The captain’s machine is not linked to this thread’s machine. Link it in Settings on desktop or web.",
+                ),
+              )
+            : m(
+                msg("This machine has no linked machines. Link one in Settings on desktop or web."),
+              )}
         </Text>
       ) : (
         <GroupedSection>

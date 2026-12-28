@@ -8126,5 +8126,9 @@
   "883a983b7d95bde8": "Leder den här tråden",
   "62231e7cc643ba4d": "Starta en vanlig tråd",
   "b164cc32c7c39093": "Kaptensläge",
-  "14dc0e2fd88eb0f5": "En kapten leder andra trådar åt dig och skriver bara när det är viktigt. Skriv /captain i en tråd, eller håll ned en tråd och välj Gör till kapten."
+  "14dc0e2fd88eb0f5": "En kapten leder andra trådar åt dig och skriver bara när det är viktigt. Skriv /captain i en tråd, eller håll ned en tråd och välj Gör till kapten.",
+  "20f61ab9628a01d8": "Den här kaptenen finns på en annan dator, så tråden måste flyttas dit först.",
+  "452f1849146dc30e": "Den här kaptenen finns på en annan dator, så tråden måste flyttas dit först.",
+  "0ca069908dd35897": "Kaptenens dator är inte länkad till den här trådens dator. Länka den i Inställningar på datorn eller webben.",
+  "33a8e2040f4a2af1": "Kaptenens dator är inte länkad till den här trådens dator. Länka den i Inställningar på datorn eller webben."
 }

@@ -1,4 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { ListedCaptain } from "@t3tools/client-runtime/state/captain";
 import { defaultHandoffTarget } from "@t3tools/client-runtime/state/peerLinks";
 import {
   isAtomCommandInterrupted,
@@ -10,6 +12,7 @@ import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
+import { useMoveToCaptain } from "~/hooks/useMoveToCaptain";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useEnvironmentMachines } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
@@ -38,16 +41,18 @@ export function ThreadHandoffDialogHost() {
   const close = () => threadHandoffDialog.close(request);
   return (
     <DialogWindow key={request.id} onWindowClosed={close}>
-      <ThreadHandoffDialog threadRef={request.threadRef} onClose={close} />
+      <ThreadHandoffDialog threadRef={request.threadRef} captain={request.detail} onClose={close} />
     </DialogWindow>
   );
 }
 
 function ThreadHandoffDialog({
   threadRef,
+  captain,
   onClose,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly captain: ListedCaptain | undefined;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -60,8 +65,11 @@ function ThreadHandoffDialog({
     }),
   );
   const start = useAtomCommand(threadHandoffEnvironment.start, { reportFailure: false });
+  const moveToCaptain = useMoveToCaptain();
   const [picked, setPicked] = useState<EnvironmentId | null>(null);
-  const options = targets.data?.options ?? [];
+  const options = (targets.data?.options ?? []).filter(
+    (option) => captain === undefined || option.environmentId === captain.environmentId,
+  );
   const chosen = defaultHandoffTarget(options, picked);
   const needsProject = chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
@@ -84,7 +92,14 @@ function ThreadHandoffDialog({
         ...(projectId === undefined ? {} : { projectId }),
       },
     }).then((result) => {
-      if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+      if (result._tag === "Success") {
+        const moved = result.value;
+        if (captain && moved.state === "departed") {
+          moveToCaptain([scopeThreadRef(moved.environmentId, moved.threadId)], { to: captain });
+        }
+        return;
+      }
+      if (isAtomCommandInterrupted(result)) return;
       const error = squashAtomCommandFailure(result);
       toastManager.add(
         stackedThreadToast({
@@ -106,9 +121,20 @@ function ThreadHandoffDialog({
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            <T>Continue on another machine</T>
+            {captain ? (
+              gt`Move to ${{ captain: captain.title }}`
+            ) : (
+              <T>Continue on another machine</T>
+            )}
           </DialogTitle>
           <DialogDescription>
+            {captain ? (
+              <>
+                <T>
+                  This captain is on another machine, so the thread has to move there first.
+                </T>{" "}
+              </>
+            ) : null}
             <T>
               The thread moves with its conversation and its code, including commits you have not
               pushed and uncommitted changes. This copy becomes read-only.
@@ -127,7 +153,9 @@ function ThreadHandoffDialog({
             </p>
           ) : options.length === 0 ? (
             <p className="text-muted-foreground text-sm">
-              {gt`This machine has no linked machines.`}{" "}
+              {captain
+                ? gt`The captain’s machine is not linked to this thread’s machine.`
+                : gt`This machine has no linked machines.`}{" "}
               <Link
                 to="/settings/connections"
                 className="underline"
