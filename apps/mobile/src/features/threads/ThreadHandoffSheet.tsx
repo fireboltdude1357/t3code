@@ -132,7 +132,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
         <Text className="pt-4 text-sm text-foreground-muted">
           {captain ? (
             <T>
-              The captain’s machine is not linked to this thread’s machine. Link it in Settings on
+              This thread’s machine is not linked to the captain’s machine. Link it in Settings on
               desktop or web.
             </T>
           ) : (

@@ -23,9 +23,10 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg, part, plural, type M } from "gt-i18n";
 
 import { deadlineStore } from "../clock.ts";
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { LinkRequestItem } from "../linkRequest.ts";
 import type { SecretRequestItem } from "../secretRequest.ts";
-import { parseThreadKey, threadKey } from "./entities.ts";
+import { arrayElementsEqual, parseThreadKey, threadKey } from "./entities.ts";
 import {
   type EnvironmentThreadShell,
   type EnvironmentThreadStructure,
@@ -61,6 +62,9 @@ export type ListedCaptain = Pick<EnvironmentThreadShell, "environmentId" | "id" 
 /** The listed captains this client can hand a thread to: each one's own machine decides. */
 export const createJoinableCaptainsAtom = (input: {
   readonly listedCaptainsAtom: Atom.Atom<ReadonlyArray<ListedCaptain>>;
+  readonly connectionPhaseAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
   readonly serverConfigAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
   readonly sessionStateAtom: (
     environmentId: EnvironmentId,
@@ -70,12 +74,16 @@ export const createJoinableCaptainsAtom = (input: {
     get(input.listedCaptainsAtom).filter(({ environmentId }) => {
       const session = AsyncResult.getOrElse(get(input.sessionStateAtom(environmentId)), () => null);
       return (
+        get(input.connectionPhaseAtom(environmentId)) === "connected" &&
         session !== null &&
         sessionGrantsScope(session, AuthOrchestrationOperateScope) &&
         get(input.serverConfigAtom(environmentId))?.settings.captainModeEnabled === true
       );
     }),
-  ).pipe(Atom.withLabel("environment-joinable-captains"));
+  ).pipe(
+    Atom.withEquality(arrayElementsEqual<ListedCaptain>),
+    Atom.withLabel("environment-joinable-captains"),
+  );
 
 type MovableThread = Pick<
   EnvironmentThreadShell,

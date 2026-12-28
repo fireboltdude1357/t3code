@@ -155,7 +155,7 @@ function ThreadHandoffDialog({
           ) : options.length === 0 ? (
             <p className="text-muted-foreground text-sm">
               {captain
-                ? gt`The captain’s machine is not linked to this thread’s machine.`
+                ? gt`This thread’s machine is not linked to the captain’s machine.`
                 : gt`This machine has no linked machines.`}{" "}
               <Link
                 to="/settings/connections"

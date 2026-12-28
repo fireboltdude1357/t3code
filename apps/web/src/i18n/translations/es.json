@@ -13240,5 +13240,5 @@
   "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
   "415be9664d98e332": "Este dispositivo",
   "bfbc3b6f6b6a5f63": "Este capitán está en otra máquina, así que el hilo se mueve primero allí y continúa su trabajo.",
-  "942f8191a9347330": "La máquina del capitán no está vinculada a la de este hilo."
+  "301a2c82021bac83": "La máquina de este hilo no está vinculada a la del capitán."
 }

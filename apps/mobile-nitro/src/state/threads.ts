@@ -265,6 +265,7 @@ export const { captainRequestThreadsAtom, captainRequestsAtom, shownCaptainReque
     assistantMessageTextAtom: environmentThreadDetails.assistantMessageTextAtom,
   });
 export const joinableCaptainsAtom = createJoinableCaptainsAtom({
+  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   listedCaptainsAtom: environmentThreadShells.listedCaptainsAtom,
   serverConfigAtom: serverEnvironment.configValueAtom,
   sessionStateAtom: environmentSession.sessionStateAtom,
