@@ -37,6 +37,7 @@ import type {
   ThreadPendingUserInput,
 } from "./threadRequests.ts";
 import { resolveSubagentMetadata } from "./subagentDisplay.ts";
+import { threadCanStartHandoff } from "./peerLinks.ts";
 import { isAnsweringChildQuestion } from "./threadShell.ts";
 import type { ThreadListStatus } from "./threadStatus.ts";
 import type { ThreadSubagentOverviewRow } from "./threadSubagents.ts";
@@ -107,13 +108,16 @@ export function captainsFor(
       isListedThreadLineage(thread.lineage) &&
       thread.delegatedFrom == null &&
       thread.workflowRun == null &&
-      thread.handoff == null &&
+      threadCanStartHandoff(thread.handoff) &&
       thread.archivedAt === null,
   );
   if (first === undefined || !movable) return [];
-  return canChangeMachine && moving.length === 1
-    ? captains
-    : captains.filter((captain) => captain.environmentId === first.environmentId);
+  // The server refuses a hand-over while a failed move is on record, but not another move.
+  const local = moving.every((thread) => thread.handoff == null);
+  const remote = canChangeMachine && moving.length === 1;
+  return captains.filter((captain) =>
+    captain.environmentId === first.environmentId ? local : remote,
+  );
 }
 
 /**
