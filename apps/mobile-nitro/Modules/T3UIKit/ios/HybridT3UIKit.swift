@@ -511,6 +511,10 @@ final class HybridT3UIKit: HybridT3UIKitSpec {
     }
   }
 
+  func reducesMotion() throws -> Bool {
+    MainActor.assumeIsolated { UIAccessibility.isReduceMotionEnabled }
+  }
+
   func isListScrolling() throws -> Bool {
     MainActor.assumeIsolated { ListScrollActivity.phase != nil }
   }
