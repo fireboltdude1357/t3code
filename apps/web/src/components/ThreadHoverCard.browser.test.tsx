@@ -1,8 +1,8 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "./ThreadHoverCard";
 import { SharedTooltipProvider, SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -111,11 +111,27 @@ it("waits for a rest on each covered row instead of following a sweep", async ()
   observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   using _observer = { [Symbol.dispose]: () => observer.disconnect() };
 
-  // The pointer passes through the card to the rows under it.
-  await userEvent.hover(screen.getByRole("group", { name: "Second" }));
-  await expect.element(page.getByText("First details")).not.toBeInTheDocument();
   const third = screen.getByRole("group", { name: "Third" });
-  await userEvent.hover(third);
+  {
+    // Vitest ticks fake timers during a hover. Keep browser latency out of the rest time.
+    using _timers = fakeTimers();
+    const advance = vi.advanceTimersByTime.bind(vi);
+    using _ticks = vi.spyOn(vi, "advanceTimersByTime").mockReturnValue(vi);
+    await userEvent.hover(screen.getByRole("group", { name: "Second" }));
+
+    // Allow a frame for removal, less than the close grace period.
+    await act(() => advance(50));
+    await expect.element(page.getByText("First details")).not.toBeInTheDocument();
+    await act(() => advance(450));
+    await userEvent.hover(third);
+
+    // Neither row has had a full 600 ms rest.
+    await act(() => advance(500));
+    expect([...shown]).toEqual([]);
+    await act(() => advance(100));
+    // Let the entrance animation start on the next frame.
+    await act(() => advance(50));
+  }
   await expect.element(page.getByText("Third details")).toBeVisible();
   expect([...shown]).toEqual(["Third"]);
   await expect
