@@ -10,6 +10,7 @@ import {
   createPeerLinkEnvironmentAtoms,
   linkThroughRoutes,
 } from "@t3tools/client-runtime/state/peerLinks";
+import { isUnknownRequestTag } from "@t3tools/client-runtime/state/server";
 import { AuthAccessReadScope, AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
@@ -82,6 +83,7 @@ export function useReadLinkedEnvironmentIds() {
   const registry = useContext(RegistryContext);
   const readNames = useAtomQueryRunner(peerLinkEnvironment.names, {
     reportFailure: false,
+    reportDefect: false,
     refresh: true,
   });
   return async (environmentId: EnvironmentId): Promise<ReadonlySet<EnvironmentId> | null> => {
@@ -92,9 +94,10 @@ export function useReadLinkedEnvironmentIds() {
       { environmentId, input: {} },
       { signal: AbortSignal.timeout(5_000) },
     );
-    return result._tag === "Success"
-      ? new Set(result.value.links.map((link) => link.environmentId))
-      : null;
+    if (result._tag === "Success")
+      return new Set(result.value.links.map((link) => link.environmentId));
+    // A server too old to answer can never confirm a link, and sending would refuse the thread.
+    return isUnknownRequestTag(result.cause) ? new Set() : null;
   };
 }
 
