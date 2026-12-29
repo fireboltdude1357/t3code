@@ -33,6 +33,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import { botThreadId } from "@t3tools/contracts/botThreads";
 import { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -1379,6 +1380,124 @@ describe("Working section beta", () => {
     const off = build({ workingShelfEnabled: false });
     expect(ids(off)).toContain("working");
     expect(off.workingCount).toBe(0);
+  });
+});
+
+describe("Bots shelf", () => {
+  const running = {
+    status: "running" as const,
+    activeRunId: null,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    providerName: "Codex",
+    lastError: null,
+    updatedAt: NOW,
+  };
+  const botThread = (id: string, input: Partial<EnvironmentThreadShell> = {}) =>
+    makeThread({ id: ThreadId.make(botThreadId("warden", id)), title: id, ...input });
+  const build = (
+    threads: EnvironmentThreadShell[],
+    input: Partial<Parameters<typeof buildThreadListItems>[0]> = {},
+  ) =>
+    buildThreadListItems({
+      threads,
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      botShelfExpanded: false,
+      ...input,
+    });
+  const titles = (layout: ReturnType<typeof buildThreadListItems>) =>
+    layout.items.map((item) => item.thread.title);
+
+  it("folds a running bot thread onto the Bots shelf instead of the inbox or Working", () => {
+    const threads = [
+      makeThread({ id: ThreadId.make("human"), title: "human" }),
+      botThread("running", { runtime: running }),
+    ];
+    for (const workingShelfEnabled of [false, true]) {
+      const layout = build(threads, { workingShelfEnabled });
+      expect(titles(layout)).toEqual(["human"]);
+      expect(layout.botCount).toBe(1);
+      expect(layout.botShelfHeaderIndex).toBe(1);
+      expect(layout.workingCount).toBe(0);
+    }
+    expect(build(threads, { botShelfExpanded: true }).items.at(-1)).toMatchObject({
+      thread: { title: "running" },
+      variant: "card",
+    });
+    expect(
+      getThreadListOrderedSection({ threads, section: "active", now: NOW }).map(
+        (thread) => thread.title,
+      ),
+    ).toEqual(["human"]);
+  });
+
+  it("lists an open bot thread only where the list has a Bots shelf", () => {
+    const threads = [botThread("open")];
+    const selectedThreadKey = `${environmentId}:${threads[0]!.id}`;
+    expect(titles(build(threads, { selectedThreadKey }))).toEqual(["open"]);
+    const withoutShelf = build(threads, { selectedThreadKey, botShelfExpanded: undefined });
+    expect(withoutShelf.items).toEqual([]);
+    expect(withoutShelf.botShelfHeaderIndex).toBeNull();
+  });
+
+  it("keeps a bot thread waiting on an approval in the inbox", () => {
+    const layout = build([botThread("asks", { runtime: running, hasPendingApprovals: true })], {
+      workingShelfEnabled: true,
+    });
+    expect(titles(layout)).toEqual(["asks"]);
+    expect(layout.items[0]).toMatchObject({ pinned: false, variant: "card" });
+    expect(layout.botCount).toBe(0);
+  });
+
+  it("keeps a pinned bot thread pinned", () => {
+    const layout = build([botThread("pinned", { pinnedAt: "2026-06-01T00:00:00.000Z" })]);
+    expect(layout.items).toEqual([expect.objectContaining({ pinned: true, variant: "card" })]);
+    expect(layout.botCount).toBe(0);
+  });
+
+  it("places the shelf after Working and before snoozed threads", () => {
+    const layout = build(
+      [
+        makeThread({ id: ThreadId.make("working"), title: "working", runtime: running }),
+        botThread("bot"),
+        makeThread({
+          id: ThreadId.make("snoozed"),
+          title: "snoozed",
+          snoozedUntil: "2026-06-03T09:00:00.000Z",
+          snoozedAt: "2026-06-01T12:00:00.000Z",
+        }),
+      ],
+      {
+        workingShelfEnabled: true,
+        workingShelfExpanded: true,
+        botShelfExpanded: true,
+        snoozedShelfExpanded: true,
+      },
+    );
+    const items = buildThreadListRowItems({
+      items: layout.items,
+      pendingTasks: [],
+      workingCount: layout.workingCount,
+      workingShelfExpanded: true,
+      workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
+      botCount: layout.botCount,
+      botShelfExpanded: true,
+      botShelfHeaderIndex: layout.botShelfHeaderIndex,
+      snoozedCount: layout.snoozedCount,
+      snoozedShelfExpanded: true,
+      snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
+    });
+    expect(
+      items.map((item) => (item.type === "list-thread" ? item.item.thread.title : item.type)),
+    ).toEqual([
+      "list-working-shelf",
+      "working",
+      "list-bot-shelf",
+      "bot",
+      "list-snoozed-shelf",
+      "snoozed",
+    ]);
   });
 });
 
