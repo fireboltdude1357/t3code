@@ -28,9 +28,9 @@ export function isPreviewFocused(doc: Document = document): boolean {
 }
 
 /** Narrower than isPreviewFocused, whose panel also hosts PR, diff, files and other surfaces. */
-export function isBrowserSurfaceFocused(): boolean {
+export function isBrowserSurfaceFocused(doc: Document = document): boolean {
   if (isForwardingKey()) return false;
-  const activeElement = document.activeElement;
+  const activeElement = doc.activeElement;
   if (!(activeElement instanceof HTMLElement) || !activeElement.isConnected) return false;
   if (activeElement.tagName.toLowerCase() === "webview") return true;
   if (activeElement.closest("[data-browser-surface-overlay]")) return true;
