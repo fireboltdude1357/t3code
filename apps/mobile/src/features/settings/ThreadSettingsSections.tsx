@@ -108,6 +108,13 @@ export function SettingsLabsRouteScreen() {
           }
         />
         <MachineBetaSection
+          title={gt`Captain mode`}
+          icon="square.stack.3d.up"
+          capability="captainMode"
+          setting="captainModeEnabled"
+          description={gt`A captain runs other threads for you and messages you only when it matters. Type /captain in a thread, or long-press one and choose Make captain.`}
+        />
+        <MachineBetaSection
           title={gt`Fast worktree checkout`}
           icon="bolt.circle"
           capability="fastWorktreeCheckout"
@@ -403,6 +410,7 @@ type MachineBetaSetting =
   | "fastWorktreeCheckout"
   | "deleteOldToolCalls"
   | "threadGroupsEnabled"
+  | "captainModeEnabled"
   | "backgroundCompactionEnabled";
 
 /** One switch per connected machine that offers the beta, since each machine's own setting decides. */
@@ -415,7 +423,11 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability?: "fastWorktreeCheckout" | "deleteOldToolCalls" | "threadGroups";
+  readonly capability?:
+    | "fastWorktreeCheckout"
+    | "deleteOldToolCalls"
+    | "threadGroups"
+    | "captainMode";
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {
