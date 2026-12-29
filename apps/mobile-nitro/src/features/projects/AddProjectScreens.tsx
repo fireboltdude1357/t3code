@@ -78,6 +78,7 @@ import { Switch } from "../../ui/Switch.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, dismissKeyboard } from "../../ui/uikit.ts";
 import { Note, SettingsPage } from "../settings/controls.tsx";
+import { moveThreadToCaptain } from "../thread/threadCaptainActions.ts";
 import {
   type AddProjectEnvironment,
   addProjectEnvironmentsAtom,
@@ -708,7 +709,8 @@ export function AddProjectDestinationScreen() {
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation<AnyStack>();
-  const params = useRoute().params as AddProjectRoutes["AddProjectDestination"];
+  const route = useRoute();
+  const params = route.params as AddProjectRoutes["AddProjectDestination"];
   const environment = useEnvironmentFromParam(params.environmentId);
   const canCreate = useEnvironmentScope(
     environment?.environmentId ?? null,
@@ -744,8 +746,10 @@ export function AddProjectDestinationScreen() {
     }
     dismissKeyboard();
     setError(null);
+    // Focus is also lost to another tab, which leaves this screen open.
+    const isOpen = () => navigation.getState().routes.at(-1)?.key === route.key;
     const finishHandoff = async (projectId: ProjectId) => {
-      if (!handoff) return;
+      if (!handoff || !isOpen()) return;
       const result = await runAtomCommand(
         appAtomRegistry,
         threadHandoffEnvironment.start,
@@ -762,9 +766,19 @@ export function AddProjectDestinationScreen() {
       );
       if (result._tag === "Failure") {
         setError(failureMessage(result));
-      } else if (navigation.isFocused()) {
-        navigation.goBack();
-        if (handoff.turnItemId === undefined) navigation.goBack();
+      } else {
+        // Close first: the Undo notice shows on the screen under the sheet.
+        if (isOpen()) {
+          navigation.goBack();
+          if (handoff.turnItemId === undefined) navigation.goBack();
+        }
+        const moved = result.value;
+        if (handoff.captain && moved.state === "departed") {
+          await moveThreadToCaptain(
+            { environmentId: moved.environmentId, threadId: moved.threadId },
+            { to: handoff.captain.id },
+          );
+        }
       }
     };
     if (clonedProject !== null && handoff) {
