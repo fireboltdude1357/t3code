@@ -71,8 +71,8 @@ export function ThreadHandoffSheet() {
       },
       { reportFailure: false },
     );
+    setStarting(null);
     if (result._tag === "Success") {
-      setStarting(null);
       // Close first: the Undo notice shows on the screen under the sheet.
       if (navigation.isFocused()) navigation.goBack();
       const moved = result.value;
@@ -84,7 +84,6 @@ export function ThreadHandoffSheet() {
       }
       return;
     }
-    setStarting(null);
     if (isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
     setError(failure instanceof Error ? failure.message : mNow(msg("Could not move the thread.")));
