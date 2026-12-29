@@ -590,6 +590,15 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "captain-mode",
+    title: msg("Captain mode"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("beta captain coordinator orchestrator manager agents delegate threads message user"),
+    ],
+  },
+  {
     id: "thread-group-tint",
     title: msg("Group color background"),
     to: "/settings/labs",

@@ -53,16 +53,22 @@ export function retainThreadOverlaysForThread(threadKey: string | null): void {
  * Even the same thread can open the dialog again from another window. `container` is the
  * popped-out sidebar's root when the request came from there.
  */
-export function createThreadDialog(label: string) {
+export function createThreadDialog<Detail = never>(label: string) {
   type Request = {
     readonly id: number;
     readonly threadRef: ScopedThreadRef;
+    readonly detail: Detail | undefined;
     readonly container: HTMLElement | null;
   };
   const atom = Atom.make<Request | null>(null).pipe(Atom.keepAlive, Atom.withLabel(label));
   let id = 0;
-  function open(threadRef: ScopedThreadRef) {
-    appAtomRegistry.set(atom, { id: ++id, threadRef, container: focusedSidebarPopoutRoot() });
+  function open(threadRef: ScopedThreadRef, detail?: Detail) {
+    appAtomRegistry.set(atom, {
+      id: ++id,
+      threadRef,
+      detail,
+      container: focusedSidebarPopoutRoot(),
+    });
   }
   function close(request: Request) {
     if (appAtomRegistry.get(atom) === request) appAtomRegistry.set(atom, null);
