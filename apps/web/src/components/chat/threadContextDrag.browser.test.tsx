@@ -85,26 +85,28 @@ describe("dropThreadContext", () => {
       outerHeight: 630,
       innerWidth: 200,
       innerHeight: 300,
-      document: child,
+      document,
     } as unknown as Window;
-    const popout = {
-      isMinimized: () => minimized,
-      window: {
-        screenX: 5500,
-        screenY: 1000,
-        outerWidth: 800,
-        outerHeight: 600,
-        innerWidth: 400,
-        innerHeight: 300,
-        document: child,
-      },
-    } as unknown as ThreadPopout;
+    const chat = {
+      screenX: 5500,
+      screenY: 1000,
+      outerWidth: 800,
+      outerHeight: 600,
+      innerWidth: 400,
+      innerHeight: 300,
+      document: child,
+    };
+    const popout = { isMinimized: () => minimized, window: chat } as unknown as ThreadPopout;
     useThreadPopoutStore.setState({ popouts: [popout] });
     try {
       const thread = { environmentId: ENVIRONMENT_ID, threadId: "dragged" as ThreadId };
       const over = { x: (500 + 201 * 2) / 2, y: (101 * 2 - 30) / 2 };
       expect(dropThreadContext(from, over, [thread])).toBe(true);
       expect(dropThreadContext(from, { ...over, y: over.y - 2 }, [thread])).toBe(false);
+      // The source's own title bar, with the composer behind it.
+      Object.assign(chat, { screenX: 4790, screenY: 780 });
+      expect(dropThreadContext(from, { x: 100, y: -10 }, [thread])).toBe(false);
+      Object.assign(chat, { screenX: 5500, screenY: 1000 });
       minimized = true;
       expect(dropThreadContext(from, over, [thread])).toBe(false);
       minimized = false;

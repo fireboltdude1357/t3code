@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { isElectron } from "./env";
 import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
 import { trackPenPresses } from "./lib/pressPointer";
+import { noteWindowFocus } from "./lib/windowFocusOrder";
 
 export interface ThreadPopout {
   readonly key: string;
@@ -32,7 +33,6 @@ export interface ThreadPopout {
  * background page, which would freeze the pop-outs it draws. The desktop app keeps its page running.
  */
 export const useThreadPopoutStore = create<{
-  /** The one the user focused last comes last, so it is the front one where two overlap. */
   readonly popouts: ReadonlyArray<ThreadPopout>;
   /**
    * The quote each pop-out last went to, by thread key. The main window keeps a quote in its URL;
@@ -334,15 +334,11 @@ export async function openThreadPopout(
     // The user closing the window returns the thread to the main window.
     child.addEventListener("pagehide", () => closeThreadPopout(threadRef));
     watchMainWindowFocus();
-    child.addEventListener("focus", () =>
-      useThreadPopoutStore.setState((state) => ({
-        popouts:
-          state.popouts.at(-1) === popout || !state.popouts.includes(popout)
-            ? state.popouts
-            : [...state.popouts.filter((entry) => entry !== popout), popout],
-        workingKey: key,
-      })),
-    );
+    noteWindowFocus(child);
+    child.addEventListener("focus", () => {
+      noteWindowFocus(child);
+      useThreadPopoutStore.setState({ workingKey: key });
+    });
     // A new window opens in front, but the user can leave it while the chat loads.
     useThreadPopoutStore.setState((state) => ({
       popouts: [...state.popouts, popout],
