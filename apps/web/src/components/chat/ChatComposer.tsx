@@ -272,9 +272,9 @@ import {
 } from "~/lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
-import { droppedThreadContextRecord } from "./threadContextDrop.logic";
+import { droppedThreadContextRecord, type ThreadContextDropRef } from "./threadContextDrop.logic";
 import { readThreadShell } from "~/state/entities";
-import { useLinkedEnvironments } from "~/state/peerLinks";
+import { useLinkedEnvironments, useReadLinkedEnvironmentIds } from "~/state/peerLinks";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import { threadContextAttachment } from "~/lib/threadContextAttachment";
 import {
@@ -4523,21 +4523,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   );
 
-  useThreadContextDrop(composerFormRef, environmentId, attachmentTargetKey, (refs, isActive) => {
-    if (speechInput.freezesEditor) return;
-    const records = refs.flatMap((ref) => {
-      // The agent reads a linked machine's thread itself, like the `@` picker's; any other
-      // machine's comes in as its transcript.
-      if (ref.environmentId !== environmentId && !linkedEnvironments.has(ref.environmentId)) {
-        void importDroppedThread(
-          ref,
-          () => isActive() && attachmentTargetKeyRef.current === attachmentTargetKey,
-        );
-        return [];
-      }
-      const record = droppedThreadContextRecord(ref, readThreadShell(ref));
-      return record ? [record] : [];
-    });
+  const readLinkedEnvironmentIds = useReadLinkedEnvironmentIds();
+  const droppedThreadRecords = (refs: ReadonlyArray<ThreadContextDropRef>) =>
+    refs.flatMap((ref) => droppedThreadContextRecord(ref, readThreadShell(ref)) ?? []);
+  const addDroppedThreads = useEffectEvent((refs: ReadonlyArray<ThreadContextDropRef>) => {
+    const records = droppedThreadRecords(refs);
     if (records.length === 0) return;
     if (questionAttachmentTarget !== null) {
       const canAnswer =
@@ -4571,6 +4561,43 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     } else {
       addComposerDraftThreadContexts(composerDraftTarget, records);
     }
+  });
+  useThreadContextDrop(composerFormRef, environmentId, attachmentTargetKey, (refs, isActive) => {
+    if (speechInput.freezesEditor) return;
+    const isReadable = (ref: ScopedThreadRef) =>
+      ref.environmentId === environmentId || linkedEnvironments.has(ref.environmentId);
+    addDroppedThreads(refs.filter(isReadable));
+    const unknown = refs.filter((ref) => !isReadable(ref));
+    if (unknown.length === 0) return;
+    const targetKey = attachmentTargetKey;
+    const dropTarget = composerDraftTarget;
+    const isSameTarget = () => attachmentTargetKeyRef.current === targetKey;
+    // The send guard that catches an unreadable thread does not cover answers to a question.
+    const keepsUnconfirmed = questionAttachmentTarget === null;
+    // The names at hand can be stale or still loading, so only a fresh answer makes a machine
+    // unlinked. The draft waits for it, or a send would leave the thread behind.
+    pendingDraftWork.begin(targetKey);
+    void readLinkedEnvironmentIds(environmentId)
+      .then((linked) => {
+        const isLinked = (ref: ScopedThreadRef) =>
+          linked === null ? keepsUnconfirmed : linked.has(ref.environmentId);
+        if (!isSameTarget()) {
+          invalidatePendingSubmit(targetKey);
+          // The user moved to another chat; the thread still belongs to the one it was dropped on.
+          const dropped = keepsUnconfirmed ? resolveLiveComposerDraftTarget(dropTarget) : null;
+          const records = droppedThreadRecords(unknown.filter(isLinked));
+          if (dropped !== null && records.length > 0)
+            addComposerDraftThreadContexts(dropped, records, { insertAtCaret: false });
+          return;
+        }
+        addDroppedThreads(unknown.filter(isLinked));
+        // The agent reads a linked machine's thread itself, like the `@` picker's; any other
+        // machine's comes in as its transcript.
+        for (const ref of unknown) {
+          if (!isLinked(ref)) void importDroppedThread(ref, () => isActive() && isSameTarget());
+        }
+      })
+      .finally(() => pendingDraftWork.end(targetKey));
   });
 
   const onComposerMentionDragLeaveCapture = (event: React.DragEvent<HTMLFormElement>) => {
