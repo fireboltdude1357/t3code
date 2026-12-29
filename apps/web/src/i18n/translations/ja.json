@@ -1,4 +1,13 @@
 {
+  "74f17ae01b3c5212": "Unavailable machine",
+  "6e6ebe7b5468423d": "Where new projects and threads without a project start.",
+  "d63f4204b8084327": [["machine"], " isn't connected."],
+  "d76c0f530d2e26e0": [["machine"], " isn't connected, so new work starts on this device for now."],
+  "0d8b563b387f3e85": "Reset default machine to default",
+  "c53a265b6fc88071": "Default machine",
+  "038e4f6b5fc0bfb4": "Unavailable machine",
+  "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
+  "415be9664d98e332": "このデバイス",
   "aba00bc39c08e837": [["environments"], " に追加済み"],
   "6b938dd7b55e7e27": [["environments"], " では利用できません"],
   "a412efdadf33bfca": "このモデルは音声に対応しています。音声設定で「音声をそのまま送信」をオンにできます。",
@@ -13261,14 +13270,5 @@
   "eff7084a512aa140": ["「プロジェクトを追加」はこのフォルダーから始まります。空欄の場合は ", ["path"], " を使用します。"],
   "f40146e8bbf3761e": "なし",
   "3eb70b43b74b6b09": "カスタム",
-  "20a81e67862a0c7b": "タイトルの指示",
-  "74f17ae01b3c5212": "Unavailable machine",
-  "6e6ebe7b5468423d": "Where new projects and threads without a project start.",
-  "d63f4204b8084327": [["machine"], " isn't connected."],
-  "d76c0f530d2e26e0": [["machine"], " isn't connected, so new work starts on this device for now."],
-  "0d8b563b387f3e85": "Reset default machine to default",
-  "c53a265b6fc88071": "Default machine",
-  "038e4f6b5fc0bfb4": "Unavailable machine",
-  "dcd2d2eadff1586f": "environment server remote new project thread without project scratch",
-  "415be9664d98e332": "このデバイス"
+  "20a81e67862a0c7b": "タイトルの指示"
 }
