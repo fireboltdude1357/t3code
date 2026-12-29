@@ -273,6 +273,7 @@ const Preferences = Schema.Struct({
   pullRequestSavedViews: Schema.Array(PullRequestSavedView),
   issueSavedViews: Schema.Array(IssueSavedView),
   sidebarThreadGroupTint: Schema.Boolean,
+  threadGroupProjectIcons: Schema.Boolean,
   workingShelfEnabled: Schema.Boolean,
   boringSidebarEnabled: Schema.Boolean,
   foldBackgroundUpdates: Schema.Boolean,
@@ -355,6 +356,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   pullRequestSavedViews: [],
   issueSavedViews: [],
   sidebarThreadGroupTint: false,
+  threadGroupProjectIcons: true,
   workingShelfEnabled: true,
   boringSidebarEnabled: false,
   foldBackgroundUpdates: false,
@@ -548,6 +550,10 @@ export function decodePreferences(raw: string | undefined): Preferences {
     sidebarThreadGroupTint: boolOr(
       record.sidebarThreadGroupTint,
       DEFAULT_PREFERENCES.sidebarThreadGroupTint,
+    ),
+    threadGroupProjectIcons: boolOr(
+      record.threadGroupProjectIcons,
+      DEFAULT_PREFERENCES.threadGroupProjectIcons,
     ),
     workingShelfEnabled: boolOr(
       record.workingShelfEnabled,
