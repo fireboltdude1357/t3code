@@ -1,6 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type RefObject, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
+import { type AppWindowPoint, appWindowAtPoint } from "../../lib/appWindowAtPoint";
 import type { ThreadContextDropRef } from "./threadContextDrop.logic";
 
 export const THREAD_CONTEXT_DROP_EVENT = "t3-thread-context-drop";
@@ -36,6 +37,8 @@ const DROP_TARGET_ATTRIBUTE = "data-thread-context-drop";
 const DROP_OVER_ATTRIBUTE = "data-thread-context-over";
 
 export interface ThreadContextDragGhost {
+  /** In the window under the pointer. */
+  readonly container: HTMLElement;
   readonly x: number;
   readonly y: number;
   readonly title: string;
@@ -64,25 +67,26 @@ export function useThreadContextDragGhost(): ThreadContextDragGhost | null {
 
 let overTarget: HTMLElement | null = null;
 
-function findDropTarget(point: { x: number; y: number }): HTMLElement | null {
+function findDropTarget({ view, x, y }: AppWindowPoint): HTMLElement | null {
   return (
-    document
-      .elementFromPoint(point.x, point.y)
-      ?.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) ?? null
+    view.document.elementFromPoint(x, y)?.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) ?? null
   );
 }
 
+/** `from` is the window the drag started in, whose viewport `point` is in. */
 export function moveThreadContextDrag(
+  from: Window,
   point: { x: number; y: number },
   label: { title: string; count: number },
 ) {
-  const target = findDropTarget(point);
+  const over = appWindowAtPoint(from, point);
+  const target = findDropTarget(over);
   if (target !== overTarget) {
     overTarget?.removeAttribute(DROP_OVER_ATTRIBUTE);
     target?.setAttribute(DROP_OVER_ATTRIBUTE, "true");
     overTarget = target;
   }
-  setGhost({ x: point.x, y: point.y, ...label });
+  setGhost({ container: over.container, x: over.x, y: over.y, ...label });
 }
 
 export function endThreadContextDrag() {
@@ -92,10 +96,11 @@ export function endThreadContextDrag() {
 }
 
 export function dropThreadContext(
+  from: Window,
   point: { x: number; y: number },
   threads: ReadonlyArray<ThreadContextDropRef>,
 ): boolean {
-  const target = findDropTarget(point);
+  const target = findDropTarget(appWindowAtPoint(from, point));
   if (!target || threads.length === 0) return false;
   target.dispatchEvent(new CustomEvent(THREAD_CONTEXT_DROP_EVENT, { detail: threads }));
   return true;

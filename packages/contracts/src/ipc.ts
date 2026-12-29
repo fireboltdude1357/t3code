@@ -1164,6 +1164,8 @@ export interface DesktopBridge {
   getPreferredSystemLanguages: () => readonly string[];
   /** False when the OS turned off middle-click PRIMARY paste (`gtk-enable-primary-paste`). */
   getPrimaryPasteEnabled?: () => boolean;
+  /** False on Wayland, which hides window positions: `screenX` and `screenY` are made up there. */
+  getWindowPositionsKnown?: () => boolean;
   getLocalEnvironmentBootstraps: () => readonly DesktopEnvironmentBootstrap[];
   getLocalEnvironmentEnabled: () => boolean;
   setLocalEnvironmentEnabled: (enabled: boolean) => Promise<void>;
@@ -1260,9 +1262,13 @@ export interface DesktopBridge {
   getWindowZoomFactor: () => number;
   /**
    * Whether the main window is out of view, which its page cannot see while a pop-out is open or
-   * an agent captures a browser tab.
+   * an agent captures a browser tab. With `threadPopoutName`, whether that pop-out is minimized,
+   * which its own document never reports.
    */
-  onWindowHiddenStateChange: (listener: (hidden: boolean) => void) => () => void;
+  onWindowHiddenStateChange: (
+    listener: (hidden: boolean) => void,
+    threadPopoutName?: string,
+  ) => () => void;
   getUpdateState: () => Promise<DesktopUpdateState>;
   /** `minimumVersion` is a track switch's checked release; nothing older is offered after. */
   setUpdateChannel: (

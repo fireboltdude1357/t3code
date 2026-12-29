@@ -1,10 +1,16 @@
 import { memo, useRef } from "react";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { act, render } from "../../../test/render";
-import { THREAD_CONTEXT_DROP_EVENT, useThreadContextDrop } from "./threadContextDrag";
+import { type ThreadPopout, useThreadPopoutStore } from "../../threadPopoutStore";
+import {
+  dropThreadContext,
+  THREAD_CONTEXT_DROP_EVENT,
+  threadContextDropTargetProps,
+  useThreadContextDrop,
+} from "./threadContextDrag";
 
 const ENVIRONMENT_ID = "environment-local" as EnvironmentId;
 
@@ -47,5 +53,68 @@ describe("useThreadContextDrop", () => {
 
     expect(drafts.get("thread-b")).toEqual(["thread-dropped"]);
     expect(drafts.get("thread-a")).toEqual([]);
+  });
+});
+
+describe("dropThreadContext", () => {
+  it("drops into the window under a pointer that left the one it started in", () => {
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "width: 400px; height: 300px";
+    document.body.append(frame);
+    const child = frame.contentDocument!;
+    const target = child.createElement("div");
+    target.style.cssText = "position: fixed; left: 200px; top: 100px; width: 50px; height: 50px";
+    for (const [name, value] of Object.entries(threadContextDropTargetProps())) {
+      target.setAttribute(name, value);
+    }
+    child.body.append(target);
+    let drops = 0;
+    target.addEventListener(THREAD_CONTEXT_DROP_EVENT, () => (drops += 1));
+
+    let minimized = false;
+    let positionsKnown = true;
+    vi.stubGlobal("desktopBridge", {
+      getWindowZoomFactor: () => 2,
+      getWindowPositionsKnown: () => positionsKnown,
+    });
+    // A sidebar window with a 30px title bar, left of a chat window without one. Both at 200% zoom.
+    const from = {
+      screenX: 5000,
+      screenY: 1000,
+      outerWidth: 400,
+      outerHeight: 630,
+      innerWidth: 200,
+      innerHeight: 300,
+      document: child,
+    } as unknown as Window;
+    const popout = {
+      isMinimized: () => minimized,
+      window: {
+        screenX: 5500,
+        screenY: 1000,
+        outerWidth: 800,
+        outerHeight: 600,
+        innerWidth: 400,
+        innerHeight: 300,
+        document: child,
+      },
+    } as unknown as ThreadPopout;
+    useThreadPopoutStore.setState({ popouts: [popout] });
+    try {
+      const thread = { environmentId: ENVIRONMENT_ID, threadId: "dragged" as ThreadId };
+      const over = { x: (500 + 201 * 2) / 2, y: (101 * 2 - 30) / 2 };
+      expect(dropThreadContext(from, over, [thread])).toBe(true);
+      expect(dropThreadContext(from, { ...over, y: over.y - 2 }, [thread])).toBe(false);
+      minimized = true;
+      expect(dropThreadContext(from, over, [thread])).toBe(false);
+      minimized = false;
+      positionsKnown = false;
+      expect(dropThreadContext(from, over, [thread])).toBe(false);
+      expect(drops).toBe(1);
+    } finally {
+      vi.unstubAllGlobals();
+      useThreadPopoutStore.setState({ popouts: [] });
+      frame.remove();
+    }
   });
 });
