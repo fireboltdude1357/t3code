@@ -1,3 +1,4 @@
+import { sourceControlProviderName } from "@t3tools/client-runtime/source-control-clients";
 import { useAtomValue } from "@effect/atom-react";
 import {
   addProjectRemoteSourceLabel,
@@ -997,7 +998,7 @@ export function AddProjectNewScreen() {
         if (published._tag === "Failure") {
           alert(
             mNow(
-              msg`Could not create the ${{ provider: publishTarget.definition.label }} repository`,
+              msg`Could not create the ${{ provider: sourceControlProviderName(publishTarget.definition.kind) }} repository`,
             ),
             failureMessage(published) ?? mNow(msg("An error occurred.")),
           );
@@ -1067,19 +1068,20 @@ export function AddProjectNewScreen() {
                 key="toggle"
                 icon={`sourcecontrol.${publishTarget.definition.kind}`}
                 title={m(
-                  msg`Create private repository on ${{ provider: publishTarget.definition.label }}`,
+                  msg`Create private repository on ${{ provider: sourceControlProviderName(publishTarget.definition.kind) }}`,
                 )}
                 subtitle={
                   trimmed.length > 0 && pathPreview !== null
                     ? getNewProjectRepository(publishTarget, pathPreview)
-                    : (publishTarget.owner ?? publishTarget.definition.label)
+                    : (publishTarget.owner ??
+                      sourceControlProviderName(publishTarget.definition.kind))
                 }
                 accessory={
                   <Switch
                     inRow
                     value={publishes}
                     accessibilityTitle={m(
-                      msg`Create private repository on ${{ provider: publishTarget.definition.label }}`,
+                      msg`Create private repository on ${{ provider: sourceControlProviderName(publishTarget.definition.kind) }}`,
                     )}
                     onChange={setPublishes}
                   />
@@ -1091,7 +1093,7 @@ export function AddProjectNewScreen() {
                     <GroupedRow
                       key={target.definition.kind}
                       icon={`sourcecontrol.${target.definition.kind}`}
-                      title={target.definition.label}
+                      title={sourceControlProviderName(target.definition.kind)}
                       disabled={submitting}
                       accessory={
                         target.definition.kind === publishTarget.definition.kind ? (
