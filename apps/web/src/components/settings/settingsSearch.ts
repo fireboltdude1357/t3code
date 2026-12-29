@@ -1139,6 +1139,12 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "default-machine",
+    title: msg("Default machine"),
+    to: "/settings/threads",
+    searchTerms: [msg("environment server remote new project thread without project scratch")],
+  },
+  {
     id: "add-project-starts-in",
     title: msg("Add project starts in"),
     to: "/settings/threads",
@@ -1885,7 +1891,7 @@ const SETTINGS_SUBSECTIONS = {
   },
   "new-projects": {
     title: msg("New projects"),
-    rows: ["add-project-starts-in", "ghq-clone-layout"],
+    rows: ["default-machine", "add-project-starts-in", "ghq-clone-layout"],
   },
   "usage-limits": {
     title: msg("Usage limits"),
