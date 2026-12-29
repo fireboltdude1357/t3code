@@ -8,6 +8,7 @@ import { isElectron } from "../../env";
 import { isElement } from "../../lib/domRealm";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { dispatchForwardedKey } from "../../lib/forwardedKeyScope";
+import { noteWindowFocus } from "../../lib/windowFocusOrder";
 import { getLocalStorageItem, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { resetShortcutModifierState } from "../../shortcutModifierState";
@@ -319,6 +320,9 @@ export function popOutSidebar(): boolean {
     // Plain focus: a right-click on the main window in the background must not activate the app.
     window.focus();
   };
+  const onPopoutFocus = () => noteWindowFocus(popout);
+  onPopoutFocus();
+  popout.addEventListener("focus", onPopoutFocus);
   popout.addEventListener("resize", onResize);
   popout.addEventListener("blur", onPopoutBlur);
   popout.addEventListener("pagehide", onPopoutHide);
@@ -329,6 +333,7 @@ export function popOutSidebar(): boolean {
     if (boundsTimer !== null) clearTimeout(boundsTimer);
     dispose();
     stopForwarding();
+    popout.removeEventListener("focus", onPopoutFocus);
     popout.removeEventListener("resize", onResize);
     popout.removeEventListener("blur", onPopoutBlur);
     popout.removeEventListener("pagehide", onPopoutHide);

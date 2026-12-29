@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { windowPositionsKnown } from "../lib/appWindowAtPoint";
 import { isPointerEvent } from "../lib/domRealm";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
@@ -10,6 +11,7 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import {
   dropThreadContext,
+  isOverOtherWindowComposer,
   endThreadContextDrag,
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
@@ -283,7 +285,6 @@ import {
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import { useInSidebarPopout } from "./sidebar/sidebarPopout";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
@@ -1239,8 +1240,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     readonly reach: number;
   } | null>(null);
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
-  // The composer is in the main window, whose coordinates and document the popout does not share.
-  const threadContextDragAvailable = !useInSidebarPopout();
   const contextDragKeyRef = useRef<string | null>(null);
   const moveTargetRowRef = useRef<HTMLElement | null>(null);
   const dragScrollRef = useRef<{
@@ -2260,7 +2259,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (
       !list ||
       dragKey === null ||
-      pointerOutsideThreadList(point) ||
+      pointerLeftThreadList(point) ||
       // A captain can be scrolled out of sight under the sidebar's own header or footer.
       (viewport && (point.y < viewport.top || point.y > viewport.bottom))
     ) {
@@ -2301,11 +2300,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     return null;
   };
-  const pointerOutsideThreadList = (point: { x: number; y: number }) => {
-    // Search results replace the thread list, so only one of them is mounted.
-    const bounds = (threadListRef.current ?? searchResultsListRef.current)?.getBoundingClientRect();
+  // Search results replace the thread list, so only one of them is mounted.
+  const mountedList = () => threadListRef.current ?? searchResultsListRef.current;
+  // The popped-out sidebar is drawn in its own window.
+  const sidebarWindow = () => mountedList()?.ownerDocument.defaultView ?? window;
+  const pointerBesideThreadList = (point: { x: number; y: number }) => {
+    const bounds = mountedList()?.getBoundingClientRect();
     return bounds !== undefined && (point.x < bounds.left || point.x > bounds.right);
   };
+  // A popped-out sidebar has no composer of its own. Where no other window can be found, it sorts.
+  const canDragToComposer = () => sidebarWindow() === window || windowPositionsKnown();
+  // Past the top or bottom the drag still sorts, unless a composer in another window lies there.
+  const pointerLeftThreadList = (point: { x: number; y: number }) =>
+    pointerBesideThreadList(point) || isOverOtherWindowComposer(sidebarWindow(), point);
   // The path out of the list often crosses dnd-kit's edge zone, which autoscrolls the sidebar.
   const restoreDragScroll = () => {
     const scroll = dragScrollRef.current;
@@ -2337,8 +2344,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
     // Search results cannot reorder, so their context preview starts inside the list.
     const contextDrag =
-      threadContextDragAvailable &&
-      (searchResultsListRef.current !== null || pointerOutsideThreadList(point));
+      canDragToComposer() &&
+      (searchResultsListRef.current !== null || pointerLeftThreadList(point));
     if (!contextDrag) returnDragToList();
     const captainMove = contextDrag ? null : resolveCaptainMove(point);
     const overCaptain = captainMove !== null;
@@ -2355,7 +2362,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showMoveTarget(captainMove?.row ?? folderMove?.row ?? null);
     if (!contextDrag) {
       if (captainMove !== null) {
-        moveThreadContextDragGhost(point, {
+        moveThreadContextDragGhost(sidebarWindow(), point, {
           title: contextDragTitle(captainMove.threads),
           count: captainMove.threads.length,
           action: gt`Move to ${{ captain: captainMove.captain.title }}`,
@@ -2366,21 +2373,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         endThreadContextDrag();
         return false;
       }
-      moveThreadContextDragGhost(point, {
+      moveThreadContextDragGhost(sidebarWindow(), point, {
         title: folderMove.thread.title.trim() || gt`Thread`,
         count: 1,
       });
       return true;
     }
     restoreDragScroll();
-    moveThreadContextDragGhost(point, {
+    moveThreadContextDragGhost(sidebarWindow(), point, {
       title: contextDragTitle(),
       count: contextDragThreads().length,
     });
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
-    if (!pointerOutsideThreadList(point)) returnDragToList();
+    if (!pointerLeftThreadList(point)) returnDragToList();
     const captainMove = resolveCaptainMove(point);
     if (captainMove) {
       clearSelection();
@@ -2397,9 +2404,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       return true;
     }
-    if (!threadContextDragAvailable || !pointerOutsideThreadList(point)) return false;
+    if (!canDragToComposer() || !pointerLeftThreadList(point)) return false;
     restoreDragScroll();
-    dropThreadContext(point, contextDragThreads());
+    dropThreadContext(sidebarWindow(), point, contextDragThreads());
     return true;
   };
   // useSensor memoizes options identity; fresh options rebuild DndContext and every sortable row.
@@ -2454,13 +2461,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           },
           // Leaving the list backs out of the press: show no sweep, and a release there applies nothing.
           onMove: (point) => {
-            if (!pointerOutsideThreadList(point)) return false;
+            if (!pointerBesideThreadList(point)) return false;
             targetKey = null;
             sweptKeys = [];
             setActionSweep(null);
             return true;
           },
-          onDrop: pointerOutsideThreadList,
+          onDrop: pointerBesideThreadList,
         },
         onPending: () => {},
         onStart: () => sweepTo(originKey),
