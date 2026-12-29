@@ -87,14 +87,12 @@ const canFocus = (el: HTMLElement | null): el is HTMLElement =>
   !!(el && el !== el.ownerDocument.body && !el.closest(":disabled,[inert]")) &&
   el.checkVisibility({ visibilityProperty: true });
 // Rendered inside the portal, so it mounts each time the palette opens.
-// The palette renders in the popped-out sidebar's window when opened there, so the open popup
-// and its trigger live in that window's document.
 function CloseOpenPopups({
-  triggerRef,
   ownerDocument,
+  triggerRef,
 }: {
-  triggerRef: React.RefObject<HTMLElement | null>;
   ownerDocument: Document;
+  triggerRef: React.RefObject<HTMLElement | null>;
 }) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- capture the open popup trigger before focus moves or popups close
   useLayoutEffect(() => {
@@ -121,7 +119,7 @@ function CommandDialogPopup({
 }) {
   const popupRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
-  const portalContainer = usePortalContainer();
+  const ownerDocument = usePortalContainer()?.ownerDocument ?? document;
   // A popup open under the palette had focus, and that element is hidden once the popup closes,
   // so fall back to the popup's trigger.
   const resolveFinalFocus: CommandDialogPrimitive.Popup.Props["finalFocus"] = (closeType) => {
@@ -129,7 +127,6 @@ function CommandDialogPopup({
     if (next === false || next === undefined) return false;
     // A function makes the return explicit, which drops Base UI's check that focus has not
     // already moved elsewhere; keep that check for the default.
-    const ownerDocument = popupRef.current?.ownerDocument ?? document;
     const active = ownerDocument.activeElement;
     if (
       next === true &&
@@ -145,11 +142,8 @@ function CommandDialogPopup({
     return canFocus(trigger) ? trigger : (target ?? true);
   };
   return (
-    <CommandDialogPortal container={portalContainer}>
-      <CloseOpenPopups
-        triggerRef={triggerRef}
-        ownerDocument={portalContainer?.ownerDocument ?? document}
-      />
+    <CommandDialogPortal>
+      <CloseOpenPopups ownerDocument={ownerDocument} triggerRef={triggerRef} />
       <CommandDialogBackdrop onPointerDown={onBackdropPointerDown} />
       <CommandDialogViewport>
         <CommandDialogPrimitive.Popup
