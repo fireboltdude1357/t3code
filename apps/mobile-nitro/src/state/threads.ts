@@ -51,49 +51,8 @@ import { readPreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { serverEnvironment } from "./server.ts";
 
-export const threadFamilies = createThreadFamilyAtoms(
-  connectionAtomRuntime,
-  environmentShell.stateAtom,
-);
-export const threadEnvironment = createThreadEnvironmentAtoms(
-  connectionAtomRuntime,
-  threadFamilies.snapshotAtom,
-  environmentShell.commandHistoryAtom,
-);
-
-// The trial has no thread-tag filter setting, so no tag hides a thread.
-const NO_HIDDEN_TAGS = Atom.make<ReadonlyArray<string> | null>(null);
-
-/** When the app was last opened: null in the background, 0 since its launch. */
-const appOpenedAtAtom = Atom.make((get) => {
-  let openedAt = currentAppState() === "background" ? null : 0;
-  get.addFinalizer(
-    onAppStateChange((state) => {
-      openedAt = state === "background" ? null : (openedAt ?? Date.now());
-      get.setSelf(openedAt);
-    }),
-  );
-  return openedAt;
-}).pipe(Atom.keepAlive, Atom.withLabel("nitro:app-opened-at"));
-export const appReturningAtom = createAppReturningAtom(appOpenedAtAtom);
-
-export const shownConnectionPhaseAtom = createShownConnectionPhaseAtom({
-  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
-  appReturningAtom,
-});
-
-/** Threads across every connected environment, with run and request state for list rows. */
-export const environmentThreadShells = createEnvironmentThreadShellAtoms({
-  catalogValueAtom: environmentCatalog.catalogValueAtom,
-  connectionPhaseAtom: shownConnectionPhaseAtom,
-  snapshotAtom: threadEnvironment.snapshotAtom,
-  shellStateAtom: environmentShell.stateValueAtom,
-  threadFamilyAtom: threadFamilies.familyAtom,
-  hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
-  threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
-});
 export const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime, {
-  threadShellAtom: environmentThreadShells.threadShellAtom,
+  threadShellAtom: (ref) => environmentThreadShells.threadShellAtom(ref),
 });
 export const olderSettledThreads = createOlderSettledThreadAtoms(
   connectionAtomRuntime,
@@ -149,6 +108,44 @@ export const threadStateAtom = (environmentId: EnvironmentId, threadId: ThreadId
 
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(threadStateAtom);
 
+export const threadFamilies = createThreadFamilyAtoms(
+  connectionAtomRuntime,
+  environmentShell.stateAtom,
+);
+export const threadEnvironment = createThreadEnvironmentAtoms(
+  connectionAtomRuntime,
+  threadFamilies.snapshotAtom,
+  environmentShell.commandHistoryAtom,
+);
+
+/** When the app was last opened: null in the background, 0 since its launch. */
+const appOpenedAtAtom = Atom.make((get) => {
+  let openedAt = currentAppState() === "background" ? null : 0;
+  get.addFinalizer(
+    onAppStateChange((state) => {
+      openedAt = state === "background" ? null : (openedAt ?? Date.now());
+      get.setSelf(openedAt);
+    }),
+  );
+  return openedAt;
+}).pipe(Atom.keepAlive, Atom.withLabel("nitro:app-opened-at"));
+export const appReturningAtom = createAppReturningAtom(appOpenedAtAtom);
+
+export const shownConnectionPhaseAtom = createShownConnectionPhaseAtom({
+  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
+  appReturningAtom,
+});
+
+/** Threads across every connected environment, with run and request state for list rows. */
+export const environmentThreadShells = createEnvironmentThreadShellAtoms({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  connectionPhaseAtom: shownConnectionPhaseAtom,
+  snapshotAtom: threadEnvironment.snapshotAtom,
+  shellStateAtom: environmentShell.stateValueAtom,
+  threadFamilyAtom: threadFamilies.familyAtom,
+  hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
+  threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+});
 export const projectHasThreadsAtom = createProjectHasThreadsAtom({
   threadRefsByProject: environmentThreadShells.environmentThreadRefsByProjectAtom,
   olderSettled: olderSettledThreads.olderSettledAtom,
@@ -269,7 +266,7 @@ export const steadyNavigationThreadShellsAtom = createEnvironmentThreadShellAtom
   snapshotAtom: steadyShells.snapshotAtom,
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,
-  hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
+  hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 }).navigationThreadShellsAtom;
 
