@@ -1,5 +1,8 @@
 import type { HomeProjectScope } from "@t3tools/client-runtime/state/home-project-scopes";
-import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  groupIconFallbacks,
+  type ThreadGroupHeadingProjects,
+} from "@t3tools/client-runtime/state/project-grouping";
 import {
   THREAD_LIST_SETTLED_PAGE_COUNT,
   resolveThreadListSnoozeMenuSelection,
@@ -113,6 +116,11 @@ const GROUP_MENU_ACTION_IDS = {
 const GROUP_HEADER_MIN_HEIGHT = Platform.OS === "android" ? 48 : 44;
 const GROUP_CHEVRON_LAYOUT = { width: 20, alignItems: "flex-start" as const };
 const GROUP_TITLE_LAYOUT = { flex: 1 } as const;
+const GROUP_PROJECTS_LAYOUT = {
+  flexDirection: "row" as const,
+  alignItems: "center" as const,
+  gap: 2,
+};
 const GROUP_DOT_LAYOUT = { width: 6, height: 6 } as const;
 const GROUP_WAKE_LAYOUT = { flexDirection: "row" as const, alignItems: "center" as const, gap: 4 };
 const GROUP_PR_LAYOUT = { flexDirection: "row" as const, alignItems: "center" as const, gap: 2 };
@@ -137,6 +145,8 @@ const GROUP_PRESSABLE_LAYOUT = {
  */
 export function ThreadGroupHeader(props: {
   readonly heading: ThreadListGroupHeading;
+  /** Null while project icons are off. */
+  readonly projects: ThreadGroupHeadingProjects | null;
   readonly sharedWakeLabelText: string | undefined;
   /** Every machine under the heading lets this connection change its threads. */
   readonly canEdit: boolean;
@@ -155,7 +165,7 @@ export function ThreadGroupHeader(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { heading } = props;
+  const { heading, projects } = props;
   const sidebarPane = props.sidebarPane === true;
   const titleColor = sidebarPane ? theme.drawerForeground : theme.foreground;
   const mutedColor = sidebarPane ? theme.drawerForegroundMuted : theme.muted;
@@ -376,6 +386,27 @@ export function ThreadGroupHeader(props: {
           >
             {heading.group.name}
           </Text>
+          {projects !== null ? (
+            <View layout={GROUP_PROJECTS_LAYOUT}>
+              {projects.shown.map(({ key, project, fallbackProjects }) => (
+                <ProjectFavicon
+                  key={key}
+                  environmentId={project.environmentId}
+                  projectTitle={project.title}
+                  workspaceRoot={project.workspaceRoot}
+                  faviconPath={project.faviconPath}
+                  projectIcon={project.projectIcon}
+                  size={16}
+                  fallbackProjects={fallbackProjects}
+                />
+              ))}
+              {projects.hiddenCount > 0 ? (
+                <Text fontSize={12} color={mutedColor} numberOfLines={1} iosRenderer="core-text">
+                  {`+${projects.hiddenCount}`}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
           {heading.dot !== null ? (
             <View
               layout={GROUP_DOT_LAYOUT}
@@ -415,7 +446,11 @@ export function ThreadGroupHeader(props: {
         <MenuOverlay
           items={overflowMenuItems}
           onSelect={handleMenuAction}
-          accessibilityTitle={m(msg`Group actions for ${{ name: heading.group.name }}`)}
+          // Nitro Text and View carry no accessibility label, so this button names the projects.
+          accessibilityTitle={[
+            m(msg`Group actions for ${{ name: heading.group.name }}`),
+            ...(projects === null ? [] : [m(msg`Projects: ${{ names: projects.names }}`)]),
+          ].join(", ")}
         />
       </View>
     </View>
