@@ -2232,7 +2232,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return null;
     }
     // A lifted pinned row lies between the pointer and the folder.
-    const row = (threadListRef.current?.ownerDocument ?? document)
+    const row = document
       .elementsFromPoint(point.x, point.y)
       .find((element) => element.closest("[data-project-folder]"))
       ?.closest<HTMLElement>("[data-project-folder]");
