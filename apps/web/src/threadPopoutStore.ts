@@ -291,6 +291,9 @@ export async function openThreadPopout(
     if (cancelled) return true;
     const child = window.open("about:blank", name, "popup");
     if (child === null) return false;
+    // It opens in front, and the user can go back to another window while the chat loads.
+    noteWindowFocus(child);
+    child.addEventListener("focus", () => noteWindowFocus(child));
     makeNodesWithThisDocument(child.document);
     trackPenPresses(child.document);
     const stopMirroringDocument = mirrorDocumentStyles(child.document);
@@ -334,11 +337,7 @@ export async function openThreadPopout(
     // The user closing the window returns the thread to the main window.
     child.addEventListener("pagehide", () => closeThreadPopout(threadRef));
     watchMainWindowFocus();
-    noteWindowFocus(child);
-    child.addEventListener("focus", () => {
-      noteWindowFocus(child);
-      useThreadPopoutStore.setState({ workingKey: key });
-    });
+    child.addEventListener("focus", () => useThreadPopoutStore.setState({ workingKey: key }));
     // A new window opens in front, but the user can leave it while the chat loads.
     useThreadPopoutStore.setState((state) => ({
       popouts: [...state.popouts, popout],
