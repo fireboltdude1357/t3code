@@ -4,6 +4,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { act, render } from "../../../test/render";
+import { noteWindowFocus } from "../../lib/windowFocusOrder";
 import { type ThreadPopout, useThreadPopoutStore } from "../../threadPopoutStore";
 import {
   dropThreadContext,
@@ -71,7 +72,7 @@ describe("dropThreadContext", () => {
     let drops = 0;
     target.addEventListener(THREAD_CONTEXT_DROP_EVENT, () => (drops += 1));
 
-    let minimized = false;
+    let hidden = false;
     let positionsKnown = true;
     vi.stubGlobal("desktopBridge", {
       getWindowZoomFactor: () => 2,
@@ -96,7 +97,7 @@ describe("dropThreadContext", () => {
       innerHeight: 300,
       document: child,
     };
-    const popout = { isMinimized: () => minimized, window: chat } as unknown as ThreadPopout;
+    const popout = { isHidden: () => hidden, window: chat } as unknown as ThreadPopout;
     useThreadPopoutStore.setState({ popouts: [popout] });
     try {
       const thread = { environmentId: ENVIRONMENT_ID, threadId: "dragged" as ThreadId };
@@ -107,12 +108,22 @@ describe("dropThreadContext", () => {
       Object.assign(chat, { screenX: 4790, screenY: 780 });
       expect(dropThreadContext(from, { x: 100, y: -10 }, [thread])).toBe(false);
       Object.assign(chat, { screenX: 5500, screenY: 1000 });
-      minimized = true;
+      // Another chat over the same spot, with no composer there, blocks it only while in front.
+      const cover = { ...chat, document } as unknown as Window;
+      useThreadPopoutStore.setState({
+        popouts: [popout, { isHidden: () => false, window: cover } as unknown as ThreadPopout],
+      });
+      noteWindowFocus(cover);
       expect(dropThreadContext(from, over, [thread])).toBe(false);
-      minimized = false;
+      noteWindowFocus(chat as unknown as Window);
+      expect(dropThreadContext(from, over, [thread])).toBe(true);
+      useThreadPopoutStore.setState({ popouts: [popout] });
+      hidden = true;
+      expect(dropThreadContext(from, over, [thread])).toBe(false);
+      hidden = false;
       positionsKnown = false;
       expect(dropThreadContext(from, over, [thread])).toBe(false);
-      expect(drops).toBe(1);
+      expect(drops).toBe(2);
     } finally {
       vi.unstubAllGlobals();
       useThreadPopoutStore.setState({ popouts: [] });

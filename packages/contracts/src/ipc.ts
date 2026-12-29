@@ -1262,8 +1262,8 @@ export interface DesktopBridge {
   getWindowZoomFactor: () => number;
   /**
    * Whether the main window is out of view, which its page cannot see while a pop-out is open or
-   * an agent captures a browser tab. With `threadPopoutName`, whether that pop-out is minimized,
-   * which its own document never reports.
+   * an agent captures a browser tab. With `threadPopoutName`, whether that pop-out is out of
+   * view, which its own document never reports.
    */
   onWindowHiddenStateChange: (
     listener: (hidden: boolean) => void,

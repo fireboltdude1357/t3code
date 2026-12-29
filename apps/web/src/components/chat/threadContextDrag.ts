@@ -1,7 +1,11 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type RefObject, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
-import { type AppWindowPoint, appWindowAtPoint } from "../../lib/appWindowAtPoint";
+import {
+  type AppWindowPoint,
+  appWindowAtPoint,
+  otherAppWindowAtPoint,
+} from "../../lib/appWindowAtPoint";
 import type { ThreadContextDropRef } from "./threadContextDrop.logic";
 
 export const THREAD_CONTEXT_DROP_EVENT = "t3-thread-context-drop";
@@ -71,6 +75,12 @@ function findDropTarget({ view, x, y }: AppWindowPoint): HTMLElement | null {
   return (
     view.document.elementFromPoint(x, y)?.closest<HTMLElement>(`[${DROP_TARGET_ATTRIBUTE}]`) ?? null
   );
+}
+
+/** Whether the point is over a composer in another window than `from`. */
+export function isOverOtherWindowComposer(from: Window, point: { x: number; y: number }): boolean {
+  const over = otherAppWindowAtPoint(from, point);
+  return over !== null && findDropTarget(over) !== null;
 }
 
 /** `from` is the window the drag started in, whose viewport `point` is in. */

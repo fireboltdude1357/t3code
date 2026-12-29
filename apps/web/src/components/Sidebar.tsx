@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
-import { otherAppWindowAtPoint, windowPositionsKnown } from "../lib/appWindowAtPoint";
+import { windowPositionsKnown } from "../lib/appWindowAtPoint";
 import { isPointerEvent } from "../lib/domRealm";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
@@ -11,6 +11,7 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import {
   dropThreadContext,
+  isOverOtherWindowComposer,
   endThreadContextDrag,
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
@@ -2216,14 +2217,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const bounds = mountedList()?.getBoundingClientRect();
     return bounds !== undefined && (point.x < bounds.left || point.x > bounds.right);
   };
-  // A popped-out sidebar has no composer beside it. Where none can be found either, the drag sorts.
-  const pointerLeftThreadList = (point: { x: number; y: number }) => {
-    const view = sidebarWindow();
-    return (
-      (pointerBesideThreadList(point) && (view === window || windowPositionsKnown())) ||
-      otherAppWindowAtPoint(view, point) !== null
-    );
-  };
+  // A popped-out sidebar has no composer of its own. Where no other window can be found, it sorts.
+  const canDragToComposer = () => sidebarWindow() === window || windowPositionsKnown();
+  // Past the top or bottom the drag still sorts, unless a composer in another window lies there.
+  const pointerLeftThreadList = (point: { x: number; y: number }) =>
+    pointerBesideThreadList(point) || isOverOtherWindowComposer(sidebarWindow(), point);
   // The path out of the list often crosses dnd-kit's edge zone, which autoscrolls the sidebar.
   const restoreDragScroll = () => {
     const scroll = dragScrollRef.current;
@@ -2233,7 +2231,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
     // Search results cannot reorder, so their context preview starts inside the list.
-    const contextDrag = searchResultsListRef.current !== null || pointerLeftThreadList(point);
+    const contextDrag =
+      canDragToComposer() &&
+      (searchResultsListRef.current !== null || pointerLeftThreadList(point));
     const folderMove = contextDrag ? null : resolveFolderMove(point);
     const overFolder = folderMove !== null;
     const scroll = dragScrollRef.current;
@@ -2285,7 +2285,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       return true;
     }
-    if (!pointerLeftThreadList(point)) return false;
+    if (!canDragToComposer() || !pointerLeftThreadList(point)) return false;
     restoreDragScroll();
     dropThreadContext(sidebarWindow(), point, contextDragThreads());
     return true;

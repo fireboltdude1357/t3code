@@ -1157,13 +1157,18 @@ export const make = Effect.gen(function* () {
         if (window.isDestroyed()) return;
         runFork(zoomWindow(window, direction));
       });
-      const sendMinimized = (minimized: boolean) => () => {
-        if (!window.isDestroyed()) {
-          window.webContents.send(WINDOW_HIDDEN_STATE_CHANNEL, minimized, frameName);
-        }
+      const sendPopoutHiddenState = () => {
+        if (window.isDestroyed() || popout.isDestroyed()) return;
+        window.webContents.send(
+          WINDOW_HIDDEN_STATE_CHANNEL,
+          popout.isMinimized() || !popout.isVisible(),
+          frameName,
+        );
       };
-      popout.on("minimize", sendMinimized(true));
-      popout.on("restore", sendMinimized(false));
+      popout.on("minimize", sendPopoutHiddenState);
+      popout.on("restore", sendPopoutHiddenState);
+      popout.on("hide", sendPopoutHiddenState);
+      popout.on("show", sendPopoutHiddenState);
       if (environment.platform === "darwin") {
         syncMacosWindowButtons(popout);
         // The page that draws the pop-out runs in this window, so it hears the pop-out's state here.

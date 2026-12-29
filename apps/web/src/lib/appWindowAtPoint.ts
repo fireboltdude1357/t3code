@@ -36,7 +36,7 @@ function viewportOnScreen(view: Window) {
 
 function appWindowsInView(): ReadonlyArray<AppWindow> {
   const sidebar = getSidebarPopoutState();
-  const threads = useThreadPopoutStore.getState().popouts.filter((popout) => !popout.isMinimized());
+  const threads = useThreadPopoutStore.getState().popouts.filter((popout) => !popout.isHidden());
   return [
     ...(isWindowInView(window) ? [{ view: window, container: document.body }] : []),
     ...(sidebar.status === "popped" ? [{ view: sidebar.window, container: sidebar.root }] : []),

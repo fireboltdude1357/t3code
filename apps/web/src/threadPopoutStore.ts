@@ -15,7 +15,7 @@ export interface ThreadPopout {
   readonly name: string;
   readonly threadRef: ScopedThreadRef;
   readonly window: Window;
-  readonly isMinimized: () => boolean;
+  readonly isHidden: () => boolean;
   /** Where React draws the chat. */
   readonly chat: HTMLElement;
   /** Where the chat's menus, popovers, tooltips and dialogs mount. */
@@ -298,14 +298,14 @@ export async function openThreadPopout(
     trackPenPresses(child.document);
     const stopMirroringDocument = mirrorDocumentStyles(child.document);
     const stopTrackingWindowButtons = trackWindowButtons(child.document, name);
-    let minimized = false;
-    const stopTrackingMinimized = window.desktopBridge?.onWindowHiddenStateChange?.((hidden) => {
-      minimized = hidden;
+    let hidden = false;
+    const stopTrackingHidden = window.desktopBridge?.onWindowHiddenStateChange?.((next) => {
+      hidden = next;
     }, name);
     const stopMirroringStyles = () => {
       stopMirroringDocument();
       stopTrackingWindowButtons();
-      stopTrackingMinimized?.();
+      stopTrackingHidden?.();
     };
     pending = { window: child, stopMirroringStyles };
     // A window closed while it gets ready never reports its styles as loaded.
@@ -328,7 +328,7 @@ export async function openThreadPopout(
       name,
       threadRef,
       window: child,
-      isMinimized: () => minimized,
+      isHidden: () => hidden,
       chat: createPopoutContainer(child.document),
       popups: createPopoutContainer(child.document),
       ChatView: ready[0].ChatView,
