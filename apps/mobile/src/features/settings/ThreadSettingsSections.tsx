@@ -172,6 +172,7 @@ export function AutoSettleSettingsRows(props: {
     patch: Partial<AutoSettleSettings> & {
       autoResumeLimitedThreads?: boolean;
       snoozeLimitedThreads?: boolean;
+      cacheExpiryCompactionMinTokens?: number | null;
       sidebarAutoSettleKeepPullRequests?: boolean;
     },
   ) => props.write(patch);
@@ -249,6 +250,34 @@ export function AutoSettleSettingsRows(props: {
             gt`Snooze threads`,
             gt`Until their limits reset`,
           )}
+        </SettingsSection>
+      ) : null}
+      {!projectSelected ? (
+        <SettingsSection separated title="Context">
+          <ScopedSwitchRow
+            icon="clock"
+            label="Compact before cache expires"
+            state={{
+              ...settingSwitch(
+                displayTargets,
+                (settings) => settings.cacheExpiryCompactionMinTokens !== null,
+                managed("cacheExpiryCompactionMinTokens"),
+                m,
+              ),
+              disabled: disabledFor("cacheExpiryCompactionMinTokens"),
+            }}
+            saving={false}
+            onChange={(on) =>
+              // Turning it on reuses a minimum a target already has, or 150k.
+              writeToAll({
+                cacheExpiryCompactionMinTokens: on
+                  ? (displayTargets.find(
+                      (target) => target.settings.cacheExpiryCompactionMinTokens !== null,
+                    )?.settings.cacheExpiryCompactionMinTokens ?? 150_000)
+                  : null,
+              })
+            }
+          />
         </SettingsSection>
       ) : null}
       <SettingsSection separated title={gt`Auto-settle`}>
