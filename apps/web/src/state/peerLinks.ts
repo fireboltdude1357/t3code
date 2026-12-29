@@ -25,6 +25,7 @@ import { relayEnvironmentDiscovery } from "./relay";
 import { useEnvironmentQuery } from "./query";
 import { useEnvironmentsWithScope } from "./session";
 import { useAtomCommand } from "./use-atom-command";
+import { useAtomQueryRunner } from "./use-atom-query-runner";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
 
@@ -71,6 +72,30 @@ export function useLinkedEnvironments(
     links: offered ? (links.data?.links ?? []) : [],
     environments: identities,
   });
+}
+
+/**
+ * Asks a machine which machines it links to, however fresh the names already read are. Null when
+ * it gave no answer, which does not mean it has no links.
+ */
+export function useReadLinkedEnvironmentIds() {
+  const registry = useContext(RegistryContext);
+  const readNames = useAtomQueryRunner(peerLinkEnvironment.names, {
+    reportFailure: false,
+    refresh: true,
+  });
+  return async (environmentId: EnvironmentId): Promise<ReadonlySet<EnvironmentId> | null> => {
+    const config = registry.get(environmentPresentations.serverConfigsAtom).get(environmentId);
+    if (!config) return null;
+    if (!offersLinkedEnvironments(config)) return new Set();
+    const result = await readNames(
+      { environmentId, input: {} },
+      { signal: AbortSignal.timeout(5_000) },
+    );
+    return result._tag === "Success"
+      ? new Set(result.value.links.map((link) => link.environmentId))
+      : null;
+  };
 }
 
 /**
