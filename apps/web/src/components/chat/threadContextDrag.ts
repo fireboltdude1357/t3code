@@ -89,7 +89,7 @@ export function isOverOtherWindowComposer(from: Window, point: { x: number; y: n
 export function moveThreadContextDrag(
   from: Window,
   point: { x: number; y: number },
-  label: Omit<ThreadContextDragGhost, "x" | "y">,
+  label: Omit<ThreadContextDragGhost, "container" | "x" | "y">,
 ) {
   const over = appWindowAtPoint(from, point);
   const target = findDropTarget(over);
