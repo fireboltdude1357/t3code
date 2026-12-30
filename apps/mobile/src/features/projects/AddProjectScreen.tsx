@@ -53,6 +53,7 @@ import {
   isExplicitRelativeProjectPath,
   isWindowsPlatform,
 } from "@t3tools/client-runtime/state/projects";
+import type { ListedCaptain } from "@t3tools/client-runtime/state/captain";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import {
   AuthOrchestrationOperateScope,
@@ -116,6 +117,7 @@ import {
 } from "../../state/use-remote-environment-registry";
 import { chooserDraftKey } from "./AddProjectScreen.logic";
 import { readNewTaskFlowState } from "../threads/new-task-flow-state";
+import { moveThreadToCaptain } from "../threads/threadCaptainActions";
 import {
   createNewTaskDraft,
   retargetSavedNewTaskDraft,
@@ -1657,7 +1659,9 @@ export function AddProjectDestinationScreen(props: {
   readonly repositoryTitle?: string | string[];
   readonly repositoryName?: string | string[];
   readonly prompt?: string | string[];
-  readonly handoff?: (ScopedThreadRef & { readonly turnItemId?: TurnItemId }) | undefined;
+  readonly handoff?:
+    | (ScopedThreadRef & { readonly turnItemId?: TurnItemId; readonly captain?: ListedCaptain })
+    | undefined;
   /** Folder below the repository root the cloned project opens at. */
   readonly subdirectory?: string;
 }) {
@@ -1730,8 +1734,19 @@ export function AddProjectDestinationScreen(props: {
           ...(handoff.turnItemId === undefined ? {} : { turnItemId: handoff.turnItemId }),
         },
       });
-      if (AsyncResult.isFailure(result)) setError(errorMessage(Cause.squash(result.cause), m));
-      else if (navigation.isFocused()) {
+      if (AsyncResult.isFailure(result)) {
+        setError(errorMessage(Cause.squash(result.cause), m));
+        return;
+      }
+      const moved = result.value;
+      if (handoff.captain && moved.state === "departed") {
+        await moveThreadToCaptain(
+          { environmentId: moved.environmentId, id: moved.threadId },
+          { to: handoff.captain.id },
+          m,
+        );
+      }
+      if (navigation.isFocused()) {
         navigation.dispatch(StackActions.pop(handoff.turnItemId === undefined ? 2 : 1));
       }
     };
