@@ -3592,14 +3592,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           const load = mcpStartupLoads.get(nativeThreadId);
           for (const [name, needsAuth] of failures) {
             if (needsAuth === null) {
-              yield* mcpSessions.reportStartup(
-                threadId,
-                adapterOptions.instanceId,
-                name,
-                null,
-                undefined,
+              yield* mcpSessions.reportStartup(threadId, adapterOptions.instanceId, name, null, {
                 load,
-              );
+              });
               continue;
             }
             const signIn = needsAuth || (yield* gatewaySignInRequired(threadId, name));
@@ -3615,8 +3610,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 canDisable: !name.includes("."),
                 ...(signIn ? { signIn: { threadId, providerThreadId } } : {}),
               },
-              yield* serverSettings.getSettings.pipe(Effect.orElseSucceed(() => undefined)),
-              load,
+              {
+                settings: yield* serverSettings.getSettings.pipe(
+                  Effect.orElseSucceed(() => undefined),
+                ),
+                load,
+              },
             );
           }
         });
