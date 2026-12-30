@@ -28,6 +28,16 @@ For a missing workspace, restore it and choose **Check again**, **Choose folder*
 - Expand **Bots** below **Active** to find threads that bots start through T3 Code's agent tools. Threads appear together by bot, with the bot's name first on each row. Bot threads don't notify you when they finish or fail. If a thread needs approval, an answer or a decision on a plan, it moves to **Active** and notifies you. It returns to **Bots** after you reply. You can pin, snooze or settle bot threads like any other thread.
 - Enable **Settings → Labs → Thread groups** on each machine. From the thread menu choose **Add to group**, **Move to group** or **Remove from group** (long-press → **More** on mobile). Use the group menu to start a thread, edit or ungroup. Reopen a settled member to find a fully settled group. Joining an entirely snoozed group can snooze the new member too.
 
+### Pop out the sidebar
+
+On web or desktop, choose **Pop out sidebar** at the bottom of the sidebar or in the command palette. In a browser, allow pop-ups for the site first. Choose **Dock sidebar** or close the window to bring the sidebar back.
+
+Select a thread to open it in the main window. Settings, Pull requests, Issues and Usage stay there. You can drag a thread onto a composer in another T3 Code window except on Wayland or in a Linux browser.
+
+Shortcuts that act on the main window, such as `mod+shift+o`, move keyboard focus there. On macOS, when you return to T3 Code with Cmd-Tab, the main composer gets focus even if you left the sidebar focused.
+
+The desktop app remembers the sidebar window's position. On Wayland, the window manager places it.
+
 ## Settle, snooze, and archive
 
 Use the thread menu. On web and desktop, `mod+z` undoes a change while the notice is visible.
