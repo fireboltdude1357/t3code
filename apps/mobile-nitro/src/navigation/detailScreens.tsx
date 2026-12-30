@@ -313,7 +313,11 @@ export function detailScreens(m: MessageResolver) {
       <DetailStack.Screen
         name="ThreadHandoff"
         component={ThreadHandoffSheet}
-        options={{ title: m(msg("Continue on another machine")) }}
+        options={({ route }) => ({
+          title: route.params.captain
+            ? m(msg`Move to ${{ captain: route.params.captain.title }}`)
+            : m(msg("Continue on another machine")),
+        })}
       />
       <DetailStack.Screen
         name="ThreadWorkspace"
