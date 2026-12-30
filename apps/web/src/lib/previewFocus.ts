@@ -1,3 +1,5 @@
+import { isForwardingKey } from "./forwardedKeyScope";
+
 export const FILE_PREVIEW_DIALOG_ID = "file-preview-dialog";
 export const COMPOSER_FILE_PREVIEW_DIALOG_ID = "composer-file-preview-dialog";
 
@@ -11,6 +13,7 @@ export function isPreviewFocused(doc: Document = document): boolean {
   ) {
     return true;
   }
+  if (isForwardingKey()) return false;
   const activeElement = doc.activeElement;
   if (!(activeElement instanceof HTMLElement)) return false;
   if (!activeElement.isConnected) return false;
@@ -26,6 +29,7 @@ export function isPreviewFocused(doc: Document = document): boolean {
 
 /** Narrower than isPreviewFocused, whose panel also hosts PR, diff, files and other surfaces. */
 export function isBrowserSurfaceFocused(doc: Document = document): boolean {
+  if (isForwardingKey()) return false;
   const activeElement = doc.activeElement;
   if (!(activeElement instanceof HTMLElement) || !activeElement.isConnected) return false;
   if (activeElement.tagName.toLowerCase() === "webview") return true;
