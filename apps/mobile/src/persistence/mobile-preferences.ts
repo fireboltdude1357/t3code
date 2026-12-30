@@ -200,6 +200,8 @@ export interface Preferences {
   readonly threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
   /** When `threadRowLayout` was last set here or by an agent; only newer agent sets apply. */
   readonly threadRowLayoutSetAt?: string;
+  /** Unset means on. */
+  readonly threadGroupProjectIcons?: boolean;
   readonly workingShelfEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
   readonly foldBackgroundUpdates?: boolean;
@@ -327,6 +329,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadSwipes?: ThreadSwipePreferences;
     threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
     threadRowLayoutSetAt?: string;
+    threadGroupProjectIcons?: boolean;
     workingShelfEnabled?: boolean;
     boringSidebarEnabled?: boolean;
     foldBackgroundUpdates?: boolean;
@@ -547,6 +550,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadRowLayoutSetAt === "string") {
     preferences.threadRowLayoutSetAt = parsed.threadRowLayoutSetAt;
+  }
+  if (typeof parsed.threadGroupProjectIcons === "boolean") {
+    preferences.threadGroupProjectIcons = parsed.threadGroupProjectIcons;
   }
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;

@@ -272,6 +272,7 @@ const Preferences = Schema.Struct({
   pullRequestNewestFirst: Schema.Boolean,
   pullRequestSavedViews: Schema.Array(PullRequestSavedView),
   issueSavedViews: Schema.Array(IssueSavedView),
+  threadGroupProjectIcons: Schema.Boolean,
   workingShelfEnabled: Schema.Boolean,
   boringSidebarEnabled: Schema.Boolean,
   foldBackgroundUpdates: Schema.Boolean,
@@ -355,6 +356,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   pullRequestNewestFirst: true,
   pullRequestSavedViews: [],
   issueSavedViews: [],
+  threadGroupProjectIcons: true,
   workingShelfEnabled: true,
   boringSidebarEnabled: false,
   foldBackgroundUpdates: false,
@@ -546,6 +548,10 @@ export function decodePreferences(raw: string | undefined): Preferences {
       Array.isArray(record.issueSavedViews) && record.issueSavedViews.length > 0
         ? record.issueSavedViews.filter(cachedSchemaIs(IssueSavedView))
         : DEFAULT_PREFERENCES.issueSavedViews,
+    threadGroupProjectIcons: boolOr(
+      record.threadGroupProjectIcons,
+      DEFAULT_PREFERENCES.threadGroupProjectIcons,
+    ),
     workingShelfEnabled: boolOr(
       record.workingShelfEnabled,
       DEFAULT_PREFERENCES.workingShelfEnabled,
