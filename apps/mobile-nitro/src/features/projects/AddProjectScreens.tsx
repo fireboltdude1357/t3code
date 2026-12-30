@@ -107,6 +107,7 @@ function useEnvironmentFromParam(environmentId: EnvironmentId | undefined) {
 function Field(props: {
   readonly placeholder: string;
   readonly defaultValue: string;
+  readonly disabled?: boolean;
   readonly onChange: (text: string) => void;
   readonly inputRef?: Ref<TextInputRef>;
 }) {
@@ -117,6 +118,7 @@ function Field(props: {
           {...(props.inputRef === undefined ? {} : { ref: props.inputRef })}
           defaultValue={props.defaultValue}
           placeholder={props.placeholder}
+          onBeforeTextChange={(edit) => (props.disabled === true ? edit.text : edit.proposedText)}
           onTextChanged={(change) => props.onChange(change.text)}
           layout={{ height: 44 }}
         />
@@ -439,6 +441,7 @@ function FolderBrowser(props: {
   readonly onNavigate: (path: string) => void;
   /** A clone's folder name: browsing keeps it on the end of the path. */
   readonly pinnedDirectoryName?: string;
+  readonly disabled?: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -515,7 +518,13 @@ function FolderBrowser(props: {
         </View>
       ) : null}
       {browsePath.canBrowseUp ? (
-        <GroupedRow key="up" icon="arrow.turn.left.up" title=".." onPress={up} />
+        <GroupedRow
+          key="up"
+          icon="arrow.turn.left.up"
+          title=".."
+          disabled={props.disabled === true}
+          onPress={up}
+        />
       ) : null}
       {visibleEntries.map((entry) => (
         <GroupedRow
@@ -523,6 +532,7 @@ function FolderBrowser(props: {
           icon="folder"
           iconColor={theme.iconMuted}
           title={entry.name}
+          disabled={props.disabled === true}
           onPress={() => open(entry.name)}
         />
       ))}
@@ -895,6 +905,7 @@ export function AddProjectDestinationScreen() {
             inputRef={inputRef}
             placeholder="~/projects/my-app"
             defaultValue={seed}
+            disabled={submitting}
             onChange={onTextChanged}
           />
           <Button
@@ -913,6 +924,7 @@ export function AddProjectDestinationScreen() {
           environment={environment}
           path={path}
           pinnedDirectoryName={cloneDirectoryName}
+          disabled={submitting}
           onNavigate={browseTo}
         />
       )}
