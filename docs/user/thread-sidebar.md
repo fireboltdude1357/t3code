@@ -12,6 +12,8 @@ Press `Cmd/Ctrl+Enter` to send and open another draft or, from an idle thread, a
 
 Pick **No project** (`mod+alt+n` on web or desktop). **Turn into project** keeps the scratch folder in place. Use [Git actions](./source-control.md#show-git-actions) → **Initialize Git** for version control. Deleting the thread leaves its folder under `~/.t3/scratch`. Scratch threads aren't available inside a Git-managed T3 data directory.
 
+On web and desktop, scratch threads and new projects start on this device by default. To choose another machine, go to **Settings → Threads → New projects → Default machine**.
+
 ## Move or repair a thread
 
 Choose **Move to project…** on an idle thread. The conversation and link follow you. Files stay behind. [Moving between machines](./remote-access.md#continue-a-thread-on-another-machine) can transfer files too.
