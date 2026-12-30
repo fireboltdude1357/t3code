@@ -11942,12 +11942,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const boundary = yield* resolveCodexForkBoundary(threadInput);
               const forkCwd = threadInput.runtimePolicy?.cwd ?? cwdByNativeThread.get(threadId);
               const mcpServerNames = yield* readMcpServerNames(forkCwd, threadInput.targetThreadId);
+              const forkBackgroundCompaction = yield* backgroundCompactionEnabled;
               const mcpSession = yield* readThreadMcpSession(
                 threadInput.targetThreadId,
                 forkCwd,
                 mcpServerNames,
               );
-              const forkBackgroundCompaction = yield* backgroundCompactionEnabled;
               const loadId = String(++loadSequence);
               const fork = client.request("thread/fork", {
                 threadId,
