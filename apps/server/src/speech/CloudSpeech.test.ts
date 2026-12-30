@@ -331,14 +331,17 @@ it.effect.each(["xai", "elevenlabs"] as const)(
             Layer.provide(FetchHttpClient.layer),
             Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
             Layer.provide(
-              Layer.mock(SecretResolver.SecretResolver)({
-                read: () => Effect.sync(() => [(cachedVault ??= vaultSecret)]),
-                label: () => Effect.succeed("Work"),
-                invalidate: () =>
-                  Effect.sync(() => {
-                    cachedVault = undefined;
-                  }),
-              }),
+              Layer.succeed(
+                SecretResolver.SecretResolver,
+                SecretResolver.SecretResolver.of({
+                  read: () => Effect.sync(() => [(cachedVault ??= vaultSecret)]),
+                  label: () => Effect.succeed("Work"),
+                  invalidate: () =>
+                    Effect.sync(() => {
+                      cachedVault = undefined;
+                    }),
+                }),
+              ),
             ),
           ),
         ),
