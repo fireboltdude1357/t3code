@@ -167,7 +167,14 @@ final class HybridT3UIKit: HybridT3UIKitSpec {
               continuation.resume(returning: Double(index))
             })
         }
-        presenter.present(alert, animated: true)
+        // UIKit drops an alert presented while a sheet is still closing.
+        guard let coordinator = presenter.transitionCoordinator else {
+          presenter.present(alert, animated: true)
+          return
+        }
+        coordinator.animate(alongsideTransition: nil) { _ in
+          DispatchQueue.main.async { presenter.present(alert, animated: true) }
+        }
       }
     }
   }
@@ -691,7 +698,9 @@ func topViewController() -> UIViewController? {
     .compactMap { ($0 as? UIWindowScene)?.keyWindow }
     .first
   var top = window?.rootViewController
-  while let presented = top?.presentedViewController { top = presented }
+  while let presented = top?.presentedViewController, !presented.isBeingDismissed {
+    top = presented
+  }
   return top
 }
 
