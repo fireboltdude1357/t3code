@@ -32,6 +32,7 @@ import {
   classifyCodexManagedError,
   isCodexRejectedAudioInput,
 } from "../provider/CodexManagedErrors.ts";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
@@ -128,6 +129,7 @@ import {
   knownProviderFailureMessage,
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
+import { SNOOZED_WAKE_NOTE } from "./pullRequestWatch.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -2282,10 +2284,19 @@ export const layer: Layer.Layer<
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const plainText = goalCommand || isProviderCommand(providerMessage);
-      const askedText =
+      const request =
         run.outputSchema === undefined || plainText
           ? promptText
           : `${promptText}\n\n${outputInstructions(run.outputSchema)}`;
+      // Added here, not to the stored wake: the snooze can start or end while the wake is queued.
+      const wakeSource = providerMessage.notification?.source;
+      const askedText =
+        wakeSource?.kind === "monitor" &&
+        wakeSource.pullRequest !== undefined &&
+        projection.thread.snoozedUntil != null &&
+        DateTime.formatIso(projection.thread.snoozedUntil) === INDEFINITE_SNOOZE_UNTIL
+          ? `${request}\n\n${SNOOZED_WAKE_NOTE}`
+          : request;
       const untoldMoves =
         projection.thread.captain == null || plainText
           ? []
