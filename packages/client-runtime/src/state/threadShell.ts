@@ -87,9 +87,10 @@ export function isShownUnderParent(
 }
 
 /**
- * Keys of the copies that moved threads left behind, where this client also lists the thread
- * they continue as: the two are one conversation. A copy whose continuation the client cannot
- * list stays, unless `movedCopyKeysAtom` dropped it.
+ * Keys of the copies that moved threads left behind, where this client also lists a thread
+ * they continue as. They are one conversation, so lists show only where it continues. A copy
+ * whose continuation the client cannot list stays, and opening it follows the move, unless
+ * `movedCopyKeysAtom` dropped it because the continuation was archived or deleted.
  */
 export function movedThreadCopyKeys(
   threads: ReadonlyArray<
@@ -121,7 +122,8 @@ export function movedThreadCopyKeys(
     ),
   );
   for (const copy of departed) {
-    if (listed.has(copy.continuesAs)) copies.add(copy.key);
+    // After a second move, the latest thread names a middle copy this client may not have.
+    if (listed.has(copy.continuesAs) || copies.has(copy.continuesAs)) copies.add(copy.key);
   }
   return copies;
 }
