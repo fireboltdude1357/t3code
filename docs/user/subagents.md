@@ -15,7 +15,6 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 - Expand the work duration and select a subagent to see its timeline. Use **Show more** to reveal the remaining agents in place and **Show less** to shorten the list. On mobile, tap the agent count beside the collapsed duration to open **Agents**.
 - **Side panel vs. main view**: On web and desktop, subagents open as a tab in the right panel by default (`Cmd`/`Ctrl`-click or middle-click opens in the main view). Change the default in **Settings → Chat → Open subagents and side chats in**.
-- **Fewer status updates**: Turn on **Settings → Labs → Fold background updates** on each device to fold short subagent and pull request updates once a newer reply replaces them. Answers to your messages and longer updates stay in view.
 - **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. Wait for or cancel active delegated tasks before archiving the parent thread.
 - **Deleting**: On web and desktop, open the subagent in the main view and choose **Delete** from its title menu. On mobile, touch and hold a finished subagent in **Agents** and choose **Delete**.
 - **Permissions**: A delegated subagent can never exceed its parent thread's [permission mode](./permission-modes.md).
@@ -37,7 +36,7 @@ When a thread needs something only you can give, it shows up above the message b
 
 Its threads show only in the captain's thread details (**Agents** on a phone), with the ones that need you first and the model each one runs on. When they all run on the same model, it is named once at the top. Open one to read along, or click its pull request to review it. To change what a thread does, tell the captain, or write to the thread yourself: its message box works like any other. The captain hears what you wrote there with the next message it gets. **Ask the captain** in an open thread takes you to its chat.
 
-To hand a captain a thread you already have, drag the thread onto the captain in the sidebar, or right-click it (long-press on a phone) and choose **Move to captain**. It keeps its history and goes on with its work, and the captain hears about it with the next message it gets. To take a thread back, right-click it in the captain's thread details (long-press under **Agents** on a phone) and choose **Remove from captain**. You can take back threads the captain started, too.
+To hand a captain a thread you already have, drag the thread onto the captain in the sidebar, or right-click it (long-press on a phone) and choose **Move to captain**. It keeps its history and goes on with its work. The captain reads where it stands, tells you, and carries on with it or asks what you want. To take a thread back, right-click it in the captain's thread details (long-press under **Agents** on a phone) and choose **Remove from captain**. You can take back threads the captain started, too.
 
 A captain runs threads on its own machine. When you move a thread to a captain on another linked machine, T3 Code first asks to [move the thread there](./remote-access.md#continue-a-thread-on-another-machine) with its conversation and code, where it continues its work before the captain takes over. The thread has to be idle, and you move one at a time.
 
