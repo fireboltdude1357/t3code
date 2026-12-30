@@ -124,6 +124,7 @@ import {
   pickableProjectGroups,
   projectDisplayNamesByKey,
   selectProjectGroupingSettings,
+  threadGroupHeadingProjects,
 } from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectPickerEntries,
@@ -274,6 +275,7 @@ import {
   SidebarThreadGroup,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
+import { resolveThreadGroupHeadingItems } from "./sidebar/threadGroupHeadingItems";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -969,6 +971,13 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
       memberProjectRefs: group.memberProjectRefs,
     })),
   );
+  const logicalProjectKeyByKey = new Map(
+    projectGroups.flatMap((group) =>
+      group.memberProjectRefs.map(
+        (ref) => [`${ref.environmentId}:${ref.projectId}`, group.projectKey] as const,
+      ),
+    ),
+  );
   return {
     environments,
     projects,
@@ -979,6 +988,7 @@ function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
     projectByKey,
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
+    logicalProjectKeyByKey,
   };
 }
 
@@ -1040,6 +1050,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectByKey,
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
+    logicalProjectKeyByKey,
   } = useSidebarLookups(excludedEnvironmentIds);
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
@@ -1120,6 +1131,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (settings) => settings.sidebarProjectSortOrder === "manual",
   );
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
+  const headingItems = resolveThreadGroupHeadingItems(
+    useClientSettings((settings) => settings.sidebarThreadGroupItems),
+  );
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -4271,6 +4285,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           <SidebarThreadGroup
                             key={outline.id}
                             outline={outline}
+                            items={headingItems}
+                            projects={
+                              headingItems.projectIcons
+                                ? threadGroupHeadingProjects(outline.members, {
+                                    projectByKey,
+                                    projectDisplayNameByKey,
+                                    projectIconFallbacksByKey,
+                                    logicalProjectKeyByKey,
+                                  })
+                                : null
+                            }
                             canEdit={canOperateThreads(outline.members)}
                             canSettle={canOperateThreads(outline.members, true)}
                             canPin={
