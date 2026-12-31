@@ -1,3 +1,5 @@
+import { isHTMLElement } from "../lib/domRealm";
+
 const motionTiming = { duration: 150, easing: "ease-out" };
 const rowTravel = (height: number) => Math.min(height, 40);
 // Fades clone removed rows and animate clones and entries; intervening layout reads force reflows.
@@ -199,7 +201,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       trimReleasePadding();
       const next = new Map(
         Array.from(parent.children)
-          .filter((node): node is HTMLElement => node instanceof HTMLElement && !exiting.has(node))
+          .filter((node): node is HTMLElement => isHTMLElement(node) && !exiting.has(node))
           .map((node) => [
             node,
             {
@@ -365,9 +367,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       released = {
         tops: new Map(
           Array.from(parent.children)
-            .filter(
-              (node): node is HTMLElement => node instanceof HTMLElement && !exiting.has(node),
-            )
+            .filter((node): node is HTMLElement => isHTMLElement(node) && !exiting.has(node))
             // offsetTop units, as in update(): theme CSS can zoom the sidebar, which scales rects.
             .map((node) => {
               const { m42 } = new DOMMatrixReadOnly(getComputedStyle(node).transform);
