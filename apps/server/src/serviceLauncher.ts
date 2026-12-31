@@ -11,7 +11,7 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeUtil from "node:util";
 import { acquireServiceSelectionLock } from "./cloud/serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./cloud/userManagerOom.ts";
-import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import { windowsPowerShellPath, windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import { fileSystemBlockSize } from "./fileSystemBlockSize.ts";
 import { isNoCopyOnWrite, markNoCopyOnWrite, onBtrfs, setNoCopyOnWrite } from "./noCopyOnWrite.ts";
 
@@ -32,6 +32,9 @@ import {
   disabledServiceTask,
   encodeServiceTask,
   parseServiceState,
+  LIST_SCHEDULED_TASKS_SCRIPT,
+  schtasksArgsForRegisteredName,
+  schtasksMayNeedRegisteredName,
   serviceTaskIsDisabled,
   serviceUnitBaseDirOf,
   serviceUnitLogPathOf,
@@ -148,13 +151,29 @@ export interface ServiceUnit {
   readonly reload: () => Promise<void>;
 }
 
-const SCHTASKS = () => windowsSystem32Path(process.env, "schtasks.exe");
-
-const runSchtasks = (...args: ReadonlyArray<string>) =>
-  NodeUtil.promisify(NodeChildProcess.execFile)(SCHTASKS(), args, {
+const runWindowsTool = (command: string, args: ReadonlyArray<string>) =>
+  NodeUtil.promisify(NodeChildProcess.execFile)(command, args, {
     windowsHide: true,
     timeout: 30_000,
   });
+
+async function runSchtasks(...args: ReadonlyArray<string>): Promise<{ readonly stdout: string }> {
+  const schtasks = windowsSystem32Path(process.env, "schtasks.exe");
+  try {
+    return await runWindowsTool(schtasks, args);
+  } catch (cause) {
+    if (!schtasksMayNeedRegisteredName(args)) throw cause;
+    const listed = await runWindowsTool(windowsPowerShellPath(process.env), [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      LIST_SCHEDULED_TASKS_SCRIPT,
+    ]).catch(() => undefined);
+    const registeredArgs = schtasksArgsForRegisteredName(args, listed?.stdout ?? "");
+    if (registeredArgs === undefined) throw cause;
+    return await runWindowsTool(schtasks, registeredArgs);
+  }
+}
 
 /**
  * Registering replaces the task, so one the CLI disabled to keep the service stopped is
@@ -2514,10 +2533,7 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
     // lets the next repeating trigger start the service again.
     if (windows && options.serviceUnit !== undefined) {
       const taskName = serviceTaskName(process.env.USERDOMAIN ?? "", process.env.USERNAME ?? "");
-      NodeChildProcess.spawnSync(SCHTASKS(), ["/End", "/TN", taskName], {
-        stdio: "ignore",
-        windowsHide: true,
-      });
+      await runSchtasks("/End", "/TN", taskName).catch(() => undefined);
     }
     throw cause;
   } finally {
