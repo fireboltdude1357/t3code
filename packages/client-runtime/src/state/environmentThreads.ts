@@ -2184,6 +2184,8 @@ const make = Effect.gen(function* () {
           ? EMPTY_ENVIRONMENT_THREAD_STATE
           : cachedThreadState(resume.snapshot.state),
       );
+      const started = yield* Deferred.make<void>();
+      yield* Effect.addFinalizer(() => Deferred.succeed(started, undefined));
       yield* followStreamInEnvironment(
         environmentId,
         Stream.unwrap(
@@ -2203,10 +2205,14 @@ const make = Effect.gen(function* () {
           ),
         },
       ).pipe(
-        Stream.runForEach((next) => SubscriptionRef.set(state, next)),
+        Stream.runForEach((next) =>
+          SubscriptionRef.set(state, next).pipe(
+            Effect.andThen(Deferred.succeed(started, undefined)),
+          ),
+        ),
         Effect.forkScoped,
       );
-      return state;
+      return { state, started };
     }),
     // A thread's subscription and its large projection go when its last reader leaves.
     idleTimeToLive: 0,
@@ -2221,11 +2227,13 @@ const make = Effect.gen(function* () {
               RcMap.getOption(states, key),
               Option.match({
                 onNone: () => Stream.empty,
-                onSome: (state) => SubscriptionRef.changes(state),
+                onSome: ({ state }) => SubscriptionRef.changes(state),
               }),
             ),
           )
-        : Stream.unwrap(Effect.map(RcMap.get(states, key), SubscriptionRef.changes));
+        : Stream.unwrap(
+            Effect.map(RcMap.get(states, key), ({ state }) => SubscriptionRef.changes(state)),
+          );
       if (shellEntry === undefined) return changes;
       return Stream.unwrap(
         Effect.sync(() => {
@@ -2242,6 +2250,10 @@ const make = Effect.gen(function* () {
     },
     loadEarlier: Effect.fn("EnvironmentThreads.loadEarlier")(function* (ref, options) {
       if (Option.isNone(historyController)) return { _tag: "noop" } as const;
+      // A thread kept in memory shows before its sync registers the history loader. Wait without
+      // holding the sync open, so a reader that leaves still ends it.
+      const open = yield* Effect.scoped(RcMap.getOption(states, threadKey(ref)));
+      if (Option.isSome(open)) yield* Deferred.await(open.value.started);
       return yield* historyController.value.loadEarlier(
         ref.environmentId,
         ref.threadId,
