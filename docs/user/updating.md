@@ -4,6 +4,8 @@ On web or desktop hover over **Update** in the sidebar to preview affected apps,
 
 Use **Settings → Environments** for a single server or **Settings → Providers → Update** for one agent. Running chats keep their CLI until the session ends. On mobile use **Update all** in either section and the app store for the app itself.
 
+Fork builds update servers from the fork's GitHub releases. The fork publishes the CLI for Linux x64 only. On other platforms, update the server manually or through the desktop app.
+
 ## Switch between Stable and Nightly
 
 In the desktop app, change **Settings → About → Update track** to switch connected machines together.
