@@ -21,7 +21,6 @@ import {
   type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
-import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -62,8 +61,8 @@ import { useEnvironmentScope } from "~/state/session";
 import {
   captainRequestsAtom,
   captainRequestThreadsAtom,
+  environmentThreadShells,
   threadEnvironment,
-  threadFamilies,
 } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "~/textDirection";
@@ -248,9 +247,6 @@ export function CaptainThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
   const view = useOwnerWindow();
   const { environmentId, threadId } = threadRef;
   useOpenThreadFamily(threadRef, true);
-  const familyRead = threadFamilyRead(
-    useAtomValue(threadFamilies.familyAtom(environmentId, threadId)),
-  );
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
   const shells = useDescendantSubagentShells(threadRef);
   const hiddenKeys = useHiddenThreadKeys();
@@ -276,7 +272,7 @@ export function CaptainThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
     shells,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
     isThreadHidden: (id) => hiddenKeys.has(scopedThreadKey(scopeThreadRef(environmentId, id))),
-    childShellsComplete: familyRead === "settled",
+    excludedChildIds: useAtomValue(environmentThreadShells.excludedSubagentIdsAtom(threadRef)),
     resolve: m,
   });
   const models = new Map(
