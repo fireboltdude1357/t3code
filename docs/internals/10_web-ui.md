@@ -66,6 +66,15 @@ acts on the render it started in. A function that a child calls during render, o
 `await`, comes from a module-level factory memoized on its inputs, so its closure keeps only
 those inputs.
 
+## Sidebar pop-out window
+
+The **main window** owns the router, stores and connection. It keeps the composer and app
+controls and takes keyboard focus by default.
+
+The **sidebar pop-out window** shows only the thread list.
+[SidebarPopoutPortal](../../apps/web/src/components/sidebar/SidebarPopoutPortal.tsx) renders
+the sidebar from the main window so both windows share state. Closing the pop-out docks the sidebar.
+
 ## Thread pop-out windows
 
 [ThreadPopoutHost](../../apps/web/src/components/ThreadPopoutHost.tsx) portals a thread into an
