@@ -151,7 +151,7 @@ import {
   environmentFileUploadLimit,
   fileAttachmentCapabilityBlockReason,
 } from "./composerAttachmentFiles";
-import { useLinkedEnvironments } from "../../state/peerLinks";
+import { peerLinkEnvironment, useLinkedEnvironments } from "../../state/peerLinks";
 import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -686,6 +686,8 @@ export function useComposerSend(input: ComposerSendInput) {
         linkedEnvironments,
       })[0];
       if (!strandedThread) return false;
+      // The names can lack a linked machine after a failed read, so the next send asks again.
+      appAtomRegistry.refresh(peerLinkEnvironment.names({ environmentId, input: {} }));
       const owner =
         readEnvironmentPresentation(strandedThread.environmentId)?.entry.target.label ?? null;
       toastManager.add(
