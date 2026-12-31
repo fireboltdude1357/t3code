@@ -30,7 +30,6 @@ import {
   type ThreadSubagentOverviewRow,
   type ThreadTurnSubagents,
 } from "@t3tools/client-runtime/state/thread-subagents";
-import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -107,7 +106,7 @@ const EMPTY_DESCENDANT_SUBAGENTS_ATOM = Atom.make<ReadonlyArray<OrchestrationV2T
 const EMPTY_THREAD_SHELL_ATOM = Atom.make<EnvironmentThreadShell | null>(null);
 const NO_REQUEST_THREADS_ATOM = Atom.make<ReadonlyArray<EnvironmentThreadShell>>([]);
 const NO_CAPTAIN_REQUESTS_ATOM = Atom.make<ReadonlyArray<CaptainRequest>>([]);
-const NO_FAMILY_READ_ATOM = Atom.make(AsyncResult.initial());
+const NO_EXCLUDED_CHILDREN = Atom.make(null);
 const NO_FAMILY_MOUNT_ATOM = Atom.make(null);
 const NO_PRESENTATIONS_ATOM: typeof environmentPresentations.presentationsAtom = Atom.make(
   new Map(),
@@ -127,11 +126,10 @@ function useMountThreadFamily(threadRef: ScopedThreadRef | null, scope: "badge" 
 
 export function useThreadHasSubagents(threadRef: ScopedThreadRef | null): boolean {
   useMountThreadFamily(threadRef, "badge");
-  const familySettled = useAtomValue(
+  const excludedChildIds = useAtomValue(
     threadRef === null
-      ? NO_FAMILY_READ_ATOM
-      : threadFamilies.familyAtom(threadRef.environmentId, threadRef.threadId),
-    (result) => threadFamilyRead(result) === "settled",
+      ? NO_EXCLUDED_CHILDREN
+      : environmentThreadShells.excludedSubagentIdsAtom(threadRef),
   );
   const subagentsSource = useAtomValue(
     threadRef === null
@@ -156,17 +154,14 @@ export function useThreadHasSubagents(threadRef: ScopedThreadRef | null): boolea
       currentThreadId: threadRef.threadId,
       projection: subagentsSource,
       shells: descendantShells,
-      childShellsComplete: familySettled,
+      excludedChildIds,
     });
-  }, [descendantShells, familySettled, hasRunningSubagent, subagentsSource, threadRef]);
+  }, [descendantShells, excludedChildIds, hasRunningSubagent, subagentsSource, threadRef]);
 }
 
 /** This turn's agents, without the archived children the agents screen leaves out. */
 function useThreadTurnSubagents(threadRef: ScopedThreadRef): ThreadTurnSubagents | null {
-  const familySettled = useAtomValue(
-    threadFamilies.familyAtom(threadRef.environmentId, threadRef.threadId),
-    (result) => threadFamilyRead(result) === "settled",
-  );
+  const excludedChildIds = useAtomValue(environmentThreadShells.excludedSubagentIdsAtom(threadRef));
   const subagentsSource = useAtomValue(environmentThreadDetails.subagentsSourceAtom(threadRef));
   const descendantShells = useAtomValue(environmentThreadShells.descendantSubagentsAtom(threadRef));
   return useMemo(
@@ -175,9 +170,9 @@ function useThreadTurnSubagents(threadRef: ScopedThreadRef): ThreadTurnSubagents
         ? null
         : deriveThreadTurnSubagents(subagentsSource, {
             shells: descendantShells,
-            childShellsComplete: familySettled,
+            excludedChildIds,
           }),
-    [descendantShells, familySettled, subagentsSource],
+    [descendantShells, excludedChildIds, subagentsSource],
   );
 }
 
@@ -567,9 +562,7 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
   }));
 
   useMountThreadFamily(threadRef, "sheet");
-  const familyReadState = threadFamilyRead(
-    useAtomValue(threadFamilies.familyAtom(threadRef.environmentId, threadRef.threadId)),
-  );
+  const excludedChildIds = useAtomValue(environmentThreadShells.excludedSubagentIdsAtom(threadRef));
 
   const subagentsSource = useAtomValue(environmentThreadDetails.subagentsSourceAtom(threadRef));
   const descendantShells = useAtomValue(environmentThreadShells.descendantSubagentsAtom(threadRef));
@@ -604,10 +597,10 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
         currentThreadId: threadRef.threadId,
         projection: subagentsSource,
         shells: descendantShells,
-        childShellsComplete: familyReadState === "settled",
+        excludedChildIds,
         resolve: m,
       }),
-    [descendantShells, familyReadState, m, subagentsSource, threadRef.threadId],
+    [descendantShells, excludedChildIds, m, subagentsSource, threadRef.threadId],
   );
   const requests = useAtomValue(
     isCaptain ? captainRequestsAtom(threadRef) : NO_CAPTAIN_REQUESTS_ATOM,

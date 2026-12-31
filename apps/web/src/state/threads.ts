@@ -55,17 +55,8 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
   threadFamilies.snapshotAtom,
   environmentShell.commandHistoryAtom,
 );
-export const environmentThreadShells = createEnvironmentThreadShellAtoms({
-  catalogValueAtom: environmentCatalog.catalogValueAtom,
-  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
-  snapshotAtom: threadEnvironment.snapshotAtom,
-  shellStateAtom: environmentShell.stateValueAtom,
-  threadFamilyAtom: threadFamilies.familyAtom,
-  hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
-  threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
-});
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime, {
-  threadShellAtom: environmentThreadShells.threadShellAtom,
+  threadShellAtom: (ref) => environmentThreadShells.threadShellAtom(ref),
 });
 export const environmentThreadStateAtom = environmentThreads.stateAtom;
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
@@ -103,6 +94,16 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
   },
 };
 
+export const environmentThreadShells = createEnvironmentThreadShellAtoms({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
+  snapshotAtom: threadEnvironment.snapshotAtom,
+  shellStateAtom: environmentShell.stateValueAtom,
+  threadFamilyAtom: threadFamilies.familyAtom,
+  subagentsSourceAtom: environmentThreadDetails.subagentsSourceAtom,
+  hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
+  threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+});
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

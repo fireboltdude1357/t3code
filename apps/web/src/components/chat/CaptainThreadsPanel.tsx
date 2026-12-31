@@ -62,6 +62,7 @@ import { useEnvironmentScope } from "~/state/session";
 import {
   captainRequestsAtom,
   captainRequestThreadsAtom,
+  environmentThreadShells,
   threadEnvironment,
   threadFamilies,
 } from "~/state/threads";
@@ -276,7 +277,7 @@ export function CaptainThreadsPanel({ threadRef }: { readonly threadRef: ScopedT
     shells,
     reopenedRemoteTaskIds: reopenedRemoteTasks,
     isThreadHidden: (id) => hiddenKeys.has(scopedThreadKey(scopeThreadRef(environmentId, id))),
-    childShellsComplete: familyRead === "settled",
+    excludedChildIds: useAtomValue(environmentThreadShells.excludedSubagentIdsAtom(threadRef)),
     resolve: m,
   });
   const models = new Map(
