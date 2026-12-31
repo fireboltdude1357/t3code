@@ -50,6 +50,7 @@ import { deadlineAfter, deadlineStore, type ClockStore } from "@t3tools/client-r
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { legacyProjectCwdPreferenceKey } from "../uiStateStore";
 import { isElectron } from "../env";
+import { onDragEndInAnyWindow } from "../threadPopoutStore";
 import { shouldShowThreadJumpHintsForModifiers } from "../keybindings";
 import { isTerminalFocused, subscribeToTerminalFocusChanges } from "../lib/terminalFocus";
 import { isPreviewFocused } from "../lib/previewFocus";
@@ -119,7 +120,10 @@ export function useSidebarRowSubscriptionLease(isActive: boolean): {
 
 const fileDragClears = new Set<(active: false) => void>();
 const fileDragViews = new Set<Window>();
+let stopFileDragEnd: (() => void) | undefined;
 function stopWatchingFileDrags() {
+  stopFileDragEnd?.();
+  stopFileDragEnd = undefined;
   for (const view of fileDragViews) view.removeEventListener("dragend", clearFileDrags);
   fileDragViews.clear();
 }
@@ -132,7 +136,8 @@ function clearFileDrags() {
 
 /**
  * A file drag that ends outside every drop target (Escape, or a drop elsewhere) sends no
- * dragleave to the row it last entered, so the dragend in the row's own window clears it.
+ * dragleave to the row it last entered. Listen in the main window and thread popouts,
+ * plus the sidebar's own window when it is undocked.
  */
 export function setFileDragActive(
   setActive: (active: boolean) => void,
@@ -144,11 +149,13 @@ export function setFileDragActive(
     if (fileDragClears.delete(setActive) && fileDragClears.size === 0) stopWatchingFileDrags();
     return;
   }
+  if (typeof window !== "undefined" && fileDragClears.size === 0) {
+    stopFileDragEnd = onDragEndInAnyWindow(clearFileDrags);
+  }
   fileDragClears.add(setActive);
-  const target = view ?? (typeof window === "undefined" ? null : window);
-  if (target === null || fileDragViews.has(target)) return;
-  fileDragViews.add(target);
-  target.addEventListener("dragend", clearFileDrags);
+  if (view === null || view === globalThis.window || fileDragViews.has(view)) return;
+  fileDragViews.add(view);
+  view.addEventListener("dragend", clearFileDrags);
 }
 
 /**
