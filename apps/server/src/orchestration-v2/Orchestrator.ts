@@ -7,6 +7,7 @@ import {
   NodeId,
   type ProviderSessionId,
   type ProviderThreadId,
+  type RunAttemptId,
   CommandId,
   MessageId,
   RunId,
@@ -141,7 +142,11 @@ import {
   type PullRequestWatchWake,
 } from "./pullRequestWatch.ts";
 import { outputRequestProblem, wasCutOwingOutput } from "./runOutput.ts";
-import { BACKGROUND_WORK_REFUSALS, userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
+import {
+  BACKGROUND_WORK_REFUSALS,
+  SKILL_REQUIRES_NEW_TURN,
+  userFacingDispatchErrorMessage,
+} from "./UserFacingErrors.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { ServerActivation, withoutParentSpan } from "../serverActivation.ts";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
@@ -2983,9 +2988,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             messageId: yield* mapDelegatedCompletionError(
               idAllocator.allocate.message({
                 threadId,
-                ordinal:
-                  (yield* mapDelegatedCompletionError(projectionStore.getMessageCount(threadId))) +
-                  1,
+                ordinal: cohort.nextGeneration,
               }),
             ),
             taskIds: pendingTaskIds,
@@ -15981,6 +15984,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       return yield* unattendedRefusal;
     }
+    const restartAttempt = command.restartForSkillAttemptId;
+    const staleRestart = () =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The turn or queue changed. Check the queue and try again.",
+      });
+    if (
+      restartAttempt !== undefined &&
+      (command.unattended === true ||
+        target === undefined ||
+        !isLiveRun(target) ||
+        queuedRun.queueHeld === true ||
+        (targetMessage !== undefined && isCompactionCommandMessage(targetMessage)))
+    ) {
+      return yield* staleRestart();
+    }
     const releaseHold = Effect.gen(function* () {
       if (queuedRun.queueHeld !== true) return queuedRun;
       // Released first in line, a message that cannot start would keep the rest of the queue waiting.
@@ -16072,10 +16092,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             Effect.orElseSucceed(() => false),
           )
         : false;
-    if (isCommand || needsOwnTurn || answerForAnotherSession) {
+    if (isCommand || needsOwnTurn || answerForAnotherSession || restartAttempt !== undefined) {
       if (command.unattended === true) return yield* unattendedRefusal;
       if (goalCommand !== null) {
         yield* ensureGoalCommandSupported(command, queuedMessage, modelSelection.instanceId);
+      }
+      const queue = queuedRunsInDeliveryOrder(projection);
+      if (restartAttempt !== undefined) {
+        if (
+          !needsOwnTurn ||
+          answerForAnotherSession ||
+          queue[0]?.id !== queuedRun.id ||
+          (yield* stopReachedRun(command, command.threadId, command.targetRunId))
+        ) {
+          return yield* staleRestart();
+        }
+        yield* ensureQueueProviderAvailable(command, projection, modelSelection.instanceId, now);
+        // A plain interrupt drains the queue. Thread Stop would put the skill on hold.
+        return yield* dispatchRunInterrupt(
+          {
+            type: "run.interrupt",
+            commandId: command.commandId,
+            threadId: command.threadId,
+            runId: command.targetRunId,
+          },
+          events,
+          effects,
+          { attemptId: restartAttempt, stale: staleRestart },
+        );
       }
       const goal = projection.providerThreads.find(
         (candidate) => candidate.id === target?.providerThreadId,
@@ -16088,9 +16132,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (targetMessage === undefined || !isNativeMaintenanceCommand(targetMessage)) &&
         !(yield* stopReachedRun(command, command.threadId, target.id));
       const alreadyFirst =
-        queuedRunsInDeliveryOrder(projection).find(
-          (run) => !isAutomaticCompletionRun(projection, run),
-        )?.id === queuedRun.id;
+        queue.find((run) => !isAutomaticCompletionRun(projection, run))?.id === queuedRun.id;
       if (!stops && alreadyFirst && queuedRun.queueHeld !== true) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -16099,7 +16141,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? "Commands can't be sent into a running turn; it will run next."
             : answerForAnotherSession
               ? "An answer to a scheduled task's question can't join the running turn; it will run next."
-              : "Skills can't join a running turn; this message will run when the turn ends.",
+              : queue[0]?.id === queuedRun.id
+                ? SKILL_REQUIRES_NEW_TURN
+                : "This skill will run after earlier queued work finishes.",
         });
       }
       return yield* stopRunForQueuedCommand({
@@ -18195,6 +18239,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: RunInterruptCommand,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    skillRestart?: {
+      readonly attemptId: RunAttemptId;
+      readonly stale: () => OrchestratorDispatchError;
+    },
   ) {
     const { turnItems } = yield* loadProjectionForCommand(command, ["turnItems"], {
       turnItemTypes: [
@@ -18220,6 +18268,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const projection = { ...records, turnItems };
     const run = projection.runs.find((candidate) => candidate.id === command.runId);
+    // Validate the same snapshot that selects the provider turn to interrupt.
+    if (
+      skillRestart !== undefined &&
+      (run?.activeAttemptId !== skillRestart.attemptId || !isLiveRun(run))
+    ) {
+      return yield* skillRestart.stale();
+    }
     const {
       nodes: [rootNode],
     } = yield* loadProjectionForCommand(command, ["nodes"], {
@@ -18265,7 +18320,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (candidate) =>
           candidate.runAttemptId === run.activeAttemptId &&
           (run.status === "running" || candidate.status === "running" || hasBackgroundWork),
-      ) ?? (hasBackgroundWork ? yield* latestProviderTurn(providerThread.id) : undefined);
+      ) ??
+      (hasBackgroundWork && skillRestart === undefined
+        ? yield* latestProviderTurn(providerThread.id)
+        : undefined);
     const now = yield* DateTime.now;
     const {
       messages: [completionMessage],
@@ -19765,10 +19823,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const messageId = yield* mapDelegatedCompletionError(
       idAllocator.allocate.message({
         threadId: input.parentRun.threadId,
-        ordinal:
-          (yield* mapDelegatedCompletionError(
-            projectionStore.getMessageCount(input.parentRun.threadId),
-          )) + 1,
+        ordinal: generation,
       }),
     );
     const nextCohort = {
@@ -20616,10 +20671,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             messageId: yield* mapDelegatedCompletionError(
               idAllocator.allocate.message({
                 threadId,
-                ordinal:
-                  (yield* mapDelegatedCompletionError(
-                    projectionStore.getMessageCount(projection.thread.id),
-                  )) + 1,
+                ordinal: cohort.nextGeneration,
               }),
             ),
             taskIds: pendingTaskIds,
