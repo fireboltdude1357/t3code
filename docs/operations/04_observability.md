@@ -26,6 +26,8 @@ T3CODE_TRACE_FILE="$PWD/.t3/userdata/logs/server.trace.ndjson" t3 trace summary 
 - Metrics stay in-process without export. Active-span logs become span events unless
   `T3CODE_OTLP_LOGS_URL` exports them directly.
 
+The mobile app sends its connection timings to the server each one is about, which appends them to `client-timings.ndjson` beside the trace file (the current file plus 5 rotated 1 MB files). A reconnect during a send can save a record twice, so count records by `spanId`.
+
 ## Local OTLP stack (Grafana LGTM)
 
 ```sh
