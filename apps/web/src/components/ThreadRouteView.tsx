@@ -153,7 +153,7 @@ export function ThreadRouteView({
     unlistedThreadRef?.environmentId ?? null,
     unlistedThreadRef?.threadId ?? null,
   );
-  useOpenThreadFamily(serverThreadRef, bootstrapComplete && unlistedThreadRef !== null);
+  useOpenThreadFamily(serverThreadRef, true);
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const unlistedThread = Option.getOrNull(Option.map(unlistedThreadDetail.data, (p) => p.thread));
   const unlistedParentKey =
@@ -175,12 +175,19 @@ export function ThreadRouteView({
       unlistedParentShell !== null &&
       !hiddenKeys.has(unlistedParentKey)
     );
-  const checkingVisibility = useAtomValue(
-    needsVisibilityCheck
-      ? threadFamilies.familyAtom(unlistedThreadRef.environmentId, unlistedThreadRef.threadId)
-      : NO_THREAD,
-    (family) => family !== undefined && threadFamilyRead(family) === "pending",
+  const visibilityRef = needsVisibilityCheck || hiddenByTagFilter ? serverThreadRef : null;
+  const familyRead = useAtomValue(
+    visibilityRef === null
+      ? NO_THREAD
+      : threadFamilies.familyAtom(visibilityRef.environmentId, visibilityRef.threadId),
+    (family) => (family === undefined ? undefined : threadFamilyRead(family)),
   );
+  const familyMounted = useAtomValue(
+    visibilityRef === null
+      ? NO_THREAD
+      : threadFamilies.mountedAtom(visibilityRef.environmentId, visibilityRef.threadId),
+  );
+  const familySettled = familyMounted && familyRead === "settled";
   const removedAt = useAtomValue(
     unlistedThreadRef === null
       ? NO_THREAD
@@ -202,7 +209,7 @@ export function ThreadRouteView({
     needsVisibilityCheck &&
     !(
       previouslyOpen &&
-      checkingVisibility &&
+      familyRead === "pending" &&
       (unlistedParentKey === null
         ? !hiddenTags?.some((tag) => unlistedThread?.tags?.includes(tag))
         : !hiddenKeys.has(unlistedParentKey))
@@ -302,13 +309,33 @@ export function ThreadRouteView({
     }
   } else if (renderState === "unreachable" || (offShellBlocked && environmentUnreachable)) {
     view = <UnreachableEnvironmentState />;
-  } else if (hiddenByTagFilter) {
-    redirect = <Navigate to="/" replace />;
-  } else if (loadFailure !== null) {
+  } else if (!hiddenByTagFilter && loadFailure !== null) {
     view = <ThreadLoadFailedState error={loadFailure} />;
+  } else if (visibilityRef !== null && familyMounted && familyRead === "failed") {
+    view = (
+      <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
+        <p className="text-sm text-muted-foreground">
+          <T>Could not load the thread family.</T>
+        </p>
+        <Button
+          variant="outline"
+          onClick={() =>
+            threadFamilies.refresh(
+              appAtomRegistry,
+              visibilityRef.environmentId,
+              visibilityRef.threadId,
+            )
+          }
+        >
+          <T>Retry</T>
+        </Button>
+      </div>
+    );
+  } else if (hiddenByTagFilter) {
+    if (familySettled) redirect = <Navigate to="/" replace />;
   } else if (offShellBlocked) {
     // A fresh shell can omit a visible settled root until its family arrives.
-    if (bootstrapComplete && unlistedThread !== null && !checkingVisibility) {
+    if (bootstrapComplete && unlistedThread !== null && familySettled) {
       redirect = <Navigate to="/" replace />;
     }
   } else if (poppedOut) {
