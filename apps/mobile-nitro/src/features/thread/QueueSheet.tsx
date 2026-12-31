@@ -1,3 +1,4 @@
+import { composerQuestions } from "@t3tools/client-runtime/state/captain";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   collectComposerModelMentions,
@@ -136,7 +137,8 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
   );
   const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
   const movesFor = (index: number) => (canOperate ? queuedRunMoves(queuedRuns, index, m) : []);
-  const openQuestionCount = pendingRequests?.userInputs.length ?? 0;
+  const questions = pendingRequests?.userInputs ?? [];
+  const openQuestionCount = (shell?.captain ? composerQuestions(questions) : questions).length;
   const editBlockedReason = queuedRunEditBlockedReason(
     {
       openQuestionCount,
