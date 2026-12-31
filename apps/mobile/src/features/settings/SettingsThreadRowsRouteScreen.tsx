@@ -60,6 +60,7 @@ import {
 import { resolveThreadProviderInstance } from "../threads/thread-provider-instance";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { ThreadRowLayoutLanes } from "./ThreadRowLayoutLanes";
 
 const SAMPLE_ENVIRONMENT_ID = EnvironmentId.make("thread-rows-sample");
@@ -296,6 +297,8 @@ export function SettingsThreadRowsRouteScreen() {
       }),
     });
   };
+  const groupProjectIcons =
+    !AsyncResult.isSuccess(preferences) || preferences.value.threadGroupProjectIcons !== false;
   const sameHeight = layout.keepLines.length > 0;
   const formItem = formKey ? findSidebarRowToken(layout, formKey) : null;
   const formToken = formItem?.token;
@@ -492,17 +495,30 @@ export function SettingsThreadRowsRouteScreen() {
             />
           </View>
         </View>
+        <SettingsSection title={gt`Group headings`}>
+          <SettingsSwitchRow
+            icon="folder"
+            label={gt`Project icons`}
+            disabled={!ready}
+            value={groupProjectIcons}
+            onValueChange={(value) => void save({ threadGroupProjectIcons: value })}
+          />
+        </SettingsSection>
         <View className="rounded-full bg-grouped-card">
           <Button
             label={gt`Reset to default`}
             tone="text"
             fullWidth
-            disabled={!ready || isDefaultSidebarRowLayout(layout, MOBILE_DEFAULT_STORED_LAYOUT)}
+            disabled={
+              !ready ||
+              (groupProjectIcons && isDefaultSidebarRowLayout(layout, MOBILE_DEFAULT_STORED_LAYOUT))
+            }
             onPress={() => {
               void save({
                 transform: (current) => ({
                   threadRowLayout: {},
                   threadRowLayoutSetAt: editedAt(current),
+                  threadGroupProjectIcons: true,
                 }),
               });
             }}
