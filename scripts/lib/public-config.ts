@@ -12,6 +12,9 @@ export interface T3CodePublicConfig {
   readonly mobileOtlpTracesUrl: string | undefined;
   readonly mobileOtlpTracesDataset: string | undefined;
   readonly mobileOtlpTracesToken: string | undefined;
+  readonly mobilePosthogKey: string | undefined;
+  readonly mobilePosthogHost: string | undefined;
+  readonly mobilePosthogProjectId: string | undefined;
   readonly relayClientOtlpTracesUrl: string | undefined;
   readonly relayClientOtlpTracesDataset: string | undefined;
   readonly relayClientOtlpTracesToken: string | undefined;
@@ -80,6 +83,24 @@ export function loadRepoEnv({
           EXPO_PUBLIC_OTLP_TRACES_TOKEN: config.mobileOtlpTracesToken,
         }
       : {}),
+    ...(config.mobilePosthogKey
+      ? {
+          T3CODE_MOBILE_POSTHOG_KEY: config.mobilePosthogKey,
+          EXPO_PUBLIC_POSTHOG_KEY: config.mobilePosthogKey,
+        }
+      : {}),
+    ...(config.mobilePosthogHost
+      ? {
+          T3CODE_MOBILE_POSTHOG_HOST: config.mobilePosthogHost,
+          EXPO_PUBLIC_POSTHOG_HOST: config.mobilePosthogHost,
+        }
+      : {}),
+    ...(config.mobilePosthogProjectId
+      ? {
+          T3CODE_MOBILE_POSTHOG_PROJECT_ID: config.mobilePosthogProjectId,
+          EXPO_PUBLIC_POSTHOG_PROJECT_ID: config.mobilePosthogProjectId,
+        }
+      : {}),
     ...(config.relayClientOtlpTracesUrl
       ? {
           T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: config.relayClientOtlpTracesUrl,
@@ -135,6 +156,21 @@ function resolvePublicConfig(...sources: readonly Environment[]): T3CodePublicCo
       sources,
       "T3CODE_MOBILE_OTLP_TRACES_TOKEN",
       "EXPO_PUBLIC_OTLP_TRACES_TOKEN",
+    ),
+    mobilePosthogKey: firstNonEmpty(
+      sources,
+      "T3CODE_MOBILE_POSTHOG_KEY",
+      "EXPO_PUBLIC_POSTHOG_KEY",
+    ),
+    mobilePosthogHost: firstNonEmpty(
+      sources,
+      "T3CODE_MOBILE_POSTHOG_HOST",
+      "EXPO_PUBLIC_POSTHOG_HOST",
+    ),
+    mobilePosthogProjectId: firstNonEmpty(
+      sources,
+      "T3CODE_MOBILE_POSTHOG_PROJECT_ID",
+      "EXPO_PUBLIC_POSTHOG_PROJECT_ID",
     ),
     relayClientOtlpTracesUrl: firstNonEmpty(
       sources,
