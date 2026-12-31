@@ -168,6 +168,14 @@ export const getPrimaryPasteEnabled = DesktopIpc.makeSyncIpcMethod({
   }),
 });
 
+export const getWindowPositionsKnown = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.GET_WINDOW_POSITIONS_KNOWN_CHANNEL,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.getWindowPositionsKnown")(() =>
+    Effect.sync(() => Electron.app.commandLine.getSwitchValue("ozone-platform") !== "wayland"),
+  ),
+});
+
 export const getPreferredSystemLanguages = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.GET_PREFERRED_SYSTEM_LANGUAGES_CHANNEL,
   result: Schema.Array(Schema.String),
