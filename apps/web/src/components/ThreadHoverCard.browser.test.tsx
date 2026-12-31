@@ -72,10 +72,10 @@ it("opens below a row with no room beside it, inset across the row's width", asy
   await expect.element(page.getByText("First details")).toBeVisible();
   const rowBox = box(first.element());
   await expect.poll(() => box(card("First")).top).toBeGreaterThanOrEqual(rowBox.bottom);
+  await expect.poll(() => box(card("First")).width).toBeCloseTo(rowBox.width - 8, 0);
   const cardBox = box(card("First"));
   expect(cardBox.top - rowBox.bottom).toBeLessThan(12);
   expect(cardBox.left).toBeCloseTo(rowBox.left + 4, 0);
-  expect(cardBox.width).toBeCloseTo(rowBox.width - 8, 0);
 });
 
 it("closes a row's card at once when the pointer reaches one of the row's buttons", async () => {
