@@ -866,11 +866,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* CaptainReplyReactor.CaptainReplyReactor).start();
     }),
   ).pipe(Layer.provide(CaptainReplyReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
-  Layer.effectDiscard(
-    Effect.gen(function* () {
-      yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
-    }),
-  ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
+  OrchestrationMilestones.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
