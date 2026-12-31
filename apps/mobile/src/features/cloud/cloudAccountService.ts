@@ -13,6 +13,10 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import * as Effect from "effect/Effect";
 
+import {
+  notifyAccountActivated,
+  notifyAccountDeactivated,
+} from "../../lib/accountIdentityObserver";
 import { runtime } from "../../lib/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
@@ -33,6 +37,7 @@ type ClerkInstance = ReturnType<typeof getClerkInstance>;
 export function deactivateCloudRelayAccount(): void {
   setAgentAwarenessRelayTokenProvider(null);
   setManagedRelaySession(appAtomRegistry, null);
+  notifyAccountDeactivated();
 }
 
 export function activateCloudRelayAccount(
@@ -46,6 +51,7 @@ export function activateCloudRelayAccount(
     readClerkToken: tokenProvider,
     ...(readSignIn ? { readSignIn } : {}),
   });
+  notifyAccountActivated(accountId);
 }
 
 function clerkTokenReader(clerk: ClerkInstance): () => Promise<string | null> {
