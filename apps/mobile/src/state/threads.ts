@@ -9,6 +9,7 @@ import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
   createEnvironmentThreadStateAtoms,
+  createThreadActiveAgentCountAtom,
   startIdleThreadPageSaver,
   createOlderSettledThreadAtoms,
   createThreadEnvironmentAtoms,
@@ -177,6 +178,11 @@ export const runningCaptainAtom = createRunningCaptainAtom({
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
+});
+export const threadActiveAgentCountAtom = createThreadActiveAgentCountAtom({
+  subagentsSourceAtom: environmentThreadDetails.subagentsSourceAtom,
+  descendantSubagentsAtom: environmentThreadShells.descendantSubagentsAtom,
+  excludedSubagentIdsAtom: environmentThreadShells.excludedSubagentIdsAtom,
 });
 
 // Long enough for the opened screen to subscribe; its subscription keeps the thread after this.
