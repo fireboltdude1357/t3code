@@ -97,6 +97,8 @@ import {
 } from "@t3tools/contracts/settings";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
+  compatibleProviderOptionSelections,
+  findProviderOptionConflict,
   getProviderOptionCurrentValue,
   selectableProviderOptionChoices,
   serviceTierSpeed,
@@ -780,6 +782,11 @@ function invalidOptionSelections(
         .join(", ");
       problems.push(`Option ${selection.id} must be one of: ${choices}.`);
     }
+  }
+  const conflict = findProviderOptionConflict(descriptors ?? [], selections);
+  if (conflict !== undefined) {
+    const [left, right] = conflict;
+    problems.push(`${left.id}=${left.value} cannot run with ${right.id}=${right.value}.`);
   }
   return problems;
 }
@@ -2496,7 +2503,12 @@ const make = Effect.gen(function* () {
       for (const selection of requestedOptions ?? []) {
         selections.set(selection.id, selection);
       }
-      options = [...selections.values()];
+      // The caller's picks win over inherited or saved options the model cannot run with them.
+      options = compatibleProviderOptionSelections(
+        descriptors ?? [],
+        [...selections.values()],
+        requestedOptions,
+      );
     }
     // A parent on this model without a saved tier runs on the configured one, and its child matches it.
     if (!selectsModel(inheritedSelection, provider, model) || requestedOptions?.length === 0) {
