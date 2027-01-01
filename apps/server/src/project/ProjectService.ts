@@ -947,7 +947,12 @@ export const make = Effect.gen(function* () {
   const giveBackThread = Effect.fn("ProjectService.giveBackThread")(function* (
     threadId: ThreadId,
     held: ReadonlySet<ThreadId>,
-  ): Effect.fn.Return<void, ProjectionStore.ProjectionStoreV2Error | EventSink.EventSinkV2Error> {
+  ): Effect.fn.Return<
+    void,
+    | ProjectionStore.ProjectionStoreV2Error
+    | EventSink.EventSinkV2Error
+    | IdAllocator.IdAllocatorV2Error
+  > {
     const nested = yield* threadProjections.listLiveNestedThreads(threadId);
     const missing = nested.filter(
       (child) => held.has(child.parentThreadId) && !held.has(child.threadId),
