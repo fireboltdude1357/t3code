@@ -136,8 +136,8 @@ import {
   resolveThreadPrBadgeAction,
   type ThreadPrPresentation,
 } from "../../state/thread-pr-presentation";
+import { useLaunchFresh } from "../../state/launch-fresh";
 import { useThreadPr } from "../../state/use-thread-pr";
-import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable, type ThreadSwipeAccessibility } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
@@ -1327,7 +1327,6 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
   const { pendingTask, rowLayout, onSelectPendingTask, onDeletePendingTask } = props;
   const { width: windowWidth } = useWindowDimensions();
   const metrics = useThreadRowMetrics();
-  const dormant = useSwipeRowDormant(props.activationKey);
   const theme = useUniwindTheme();
   const sidebarPane = props.pane === "sidebar";
   const selected = props.selected ?? false;
@@ -1356,7 +1355,8 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
   );
   const projectCwd = props.project?.workspaceRoot || null;
   // Drafts only; the reads are shared per-project atoms, and queued rows skip them.
-  const projectDefaults = useNewTaskProjectDefaults(isDraft ? props.project : null);
+  const fresh = useLaunchFresh(isDraft);
+  const projectDefaults = useNewTaskProjectDefaults(isDraft ? props.project : null, fresh);
   const draftDefaults = {
     canChooseWorkspace: !projectDefaults.isScratch,
     defaultMode: projectDefaults.defaultWorkspaceMode,
@@ -1365,7 +1365,9 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
   const draftBranchRefs = useBranches({
     environmentId: pendingTask.environmentId,
     cwd:
-      isDraft && pendingDraftBranchNeedsRefs(pendingTask.draft, draftDefaults) ? projectCwd : null,
+      isDraft && fresh && pendingDraftBranchNeedsRefs(pendingTask.draft, draftDefaults)
+        ? projectCwd
+        : null,
   });
   const branch = isDraft
     ? resolvePendingDraftBranch({
@@ -1472,7 +1474,7 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
       {/* Wrapped so the hint lands on the task, below any section divider. */}
       <View>
         <ThreadSwipeable
-          dormant={dormant}
+          activationKey={props.activationKey}
           threadKey={pendingTask.key}
           backgroundColor={rowAppearance.swipeBackgroundColor}
           containerStyle={rowAppearance.swipeContainerStyle}
@@ -1654,7 +1656,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const selectionMode = props.selectionMode === true;
   const multiSelected = selectionMode && props.multiSelected === true;
   const inFolder = variant === "folder";
-  const dormant = useSwipeRowDormant(props.activationKey);
 
   const { providerStack, providerIconUrl } = useMemo(() => {
     const provider = props.providers?.find(
@@ -3054,7 +3055,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         <View style={swipeContainerStyle}>{withMenu(() => {})}</View>
       ) : (
         <ThreadSwipeable
-          dormant={dormant}
+          activationKey={props.activationKey}
           threadKey={`${thread.environmentId}:${thread.id}`}
           backgroundColor={rowAppearance.swipeBackgroundColor}
           compactActions={variant !== "card"}
