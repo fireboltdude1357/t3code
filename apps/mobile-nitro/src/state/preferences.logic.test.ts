@@ -70,6 +70,7 @@ describe("decodePreferences", () => {
       reviewDefaultSection: "latest-turn",
       composerEnterBehavior: "newline",
       projectGroupingMode: "repository_path",
+      threadGroupProjectIcons: false,
       threadListFilters: { environmentId: null, projectKey: "repo:github.com/t3/code" },
       threadSearchHistory: ["flaky deploy", "sidebar"],
       pullRequestListFilters: {
