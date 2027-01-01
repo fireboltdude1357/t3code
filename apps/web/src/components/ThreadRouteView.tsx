@@ -4,7 +4,7 @@ import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entitie
 import {
   threadErrorText,
   threadFamilyRead,
-  type ThreadSyncError,
+  ThreadSyncError,
   visibilityParentKey,
 } from "@t3tools/client-runtime/state/threads";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -27,6 +27,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { isElectron } from "../env";
+import { useDelayedStatus } from "../hooks/useDelayedStatus";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
@@ -44,10 +45,12 @@ import {
 } from "../threadRoutes";
 
 const NO_THREAD = Atom.make(undefined);
+const PARENT_WAIT_MS = 5_000;
 
 /**
  * Keeps the family of an open thread the shell leaves out (an older settled thread) in the shell
- * rows until the route leaves it, so every reader of its shell row finds it.
+ * rows until the route leaves it, so every reader of its shell row finds it. Returns whether the
+ * shell rows include what the family read has brought so far.
  */
 export function useOpenThreadFamily(threadRef: ScopedThreadRef | null, missing: boolean) {
   const key = threadRef === null ? null : scopedThreadKey(threadRef);
@@ -55,12 +58,20 @@ export function useOpenThreadFamily(threadRef: ScopedThreadRef | null, missing: 
   const [mountedKey, setMountedKey] = useState<string | null>(null);
   const nextKey = missing || mountedKey === key ? key : null;
   if (nextKey !== mountedKey) setMountedKey(nextKey);
+  const [mergedKey, setMergedKey] = useState<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the open thread's family in the thread family registry until the route leaves it
   useEffect(() => {
     const ref = mountedKey === null ? null : parseScopedThreadKey(mountedKey);
     if (ref === null) return;
-    return threadFamilies.mount(appAtomRegistry, ref.environmentId, ref.threadId);
+    const release = threadFamilies.mount(appAtomRegistry, ref.environmentId, ref.threadId);
+    // oxlint-disable-next-line react/set-state-in-effect -- Records that the family reached the registry, which the effect just did.
+    setMergedKey(mountedKey);
+    return () => {
+      release();
+      setMergedKey(null);
+    };
   }, [mountedKey]);
+  return key !== null && mergedKey === key;
 }
 
 /**
@@ -153,7 +164,6 @@ export function ThreadRouteView({
     unlistedThreadRef?.environmentId ?? null,
     unlistedThreadRef?.threadId ?? null,
   );
-  useOpenThreadFamily(serverThreadRef, true);
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const unlistedThread = Option.getOrNull(Option.map(unlistedThreadDetail.data, (p) => p.thread));
   const unlistedParentKey =
@@ -166,6 +176,20 @@ export function ThreadRouteView({
   const hidingAnywhere = useAnyEnvironmentHiding();
   const draftRedirectShell = useQuietThreadShell(draftRedirect ?? null);
   const hiddenByTagFilter = serverThreadRef !== null && hiddenKeys.has(threadKey(serverThreadRef));
+  // A saved shell can list a subagent without its older settled parent, which hides the subagent
+  // until its family brings the parent in.
+  const listedParentKey =
+    hiddenByTagFilter && serverThreadShell !== null
+      ? visibilityParentKey(serverThreadRef.environmentId, {
+          lineage: serverThreadShell.lineage,
+          delegatedFrom: serverThreadShell.delegatedFrom ?? undefined,
+        })
+      : null;
+  const listedParentShell = useQuietThreadShell(
+    listedParentKey === null ? null : parseThreadKey(listedParentKey),
+  );
+  const listedParentMissing = listedParentKey !== null && listedParentShell === null;
+  const familyMerged = useOpenThreadFamily(serverThreadRef, true);
   // A new visit cannot rely on cached detail to decide whether a root is visible.
   const needsVisibilityCheck =
     hidingAnywhere &&
@@ -182,12 +206,9 @@ export function ThreadRouteView({
       : threadFamilies.familyAtom(visibilityRef.environmentId, visibilityRef.threadId),
     (family) => (family === undefined ? undefined : threadFamilyRead(family)),
   );
-  const familyMounted = useAtomValue(
-    visibilityRef === null
-      ? NO_THREAD
-      : threadFamilies.mountedAtom(visibilityRef.environmentId, visibilityRef.threadId),
-  );
-  const familySettled = familyMounted && familyRead === "settled";
+  // An answer kept from an earlier visit is not in the shell rows until this route mounts it.
+  const checkingVisibility = !familyMerged || familyRead === "pending";
+  const awaitingParent = listedParentMissing && checkingVisibility;
   const removedAt = useAtomValue(
     unlistedThreadRef === null
       ? NO_THREAD
@@ -198,6 +219,7 @@ export function ThreadRouteView({
   const key = serverThreadRef === null ? null : scopedThreadKey(serverThreadRef);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const previouslyOpen = key !== null && openKey === key;
+  const blockedByTagFilter = hiddenByTagFilter && !(previouslyOpen && awaitingParent);
   const hiddenTags = useAtomValue(
     needsVisibilityCheck
       ? serverEnvironment.hiddenThreadTagsAtom(unlistedThreadRef.environmentId)
@@ -214,6 +236,12 @@ export function ThreadRouteView({
         ? !hiddenTags?.some((tag) => unlistedThread?.tags?.includes(tag))
         : !hiddenKeys.has(unlistedParentKey))
     );
+  const awaitingFamily =
+    (blockedByTagFilter && checkingVisibility) ||
+    (offShellBlocked && unlistedThread !== null && (!bootstrapComplete || checkingVisibility));
+  // An offline or silent server may never answer. The chat still opens if a late answer allows it.
+  const parentWaitExpired =
+    useDelayedStatus(key ?? "", awaitingFamily ? true : null, PARENT_WAIT_MS) !== null;
   const renderState = resolveThreadRouteRenderState({
     previouslyOpen,
     removedAt,
@@ -226,7 +254,7 @@ export function ThreadRouteView({
   });
   const nextOpenKey =
     renderState === "ready" &&
-    !hiddenByTagFilter &&
+    !blockedByTagFilter &&
     !offShellBlocked &&
     (bootstrapComplete || openKey === key)
       ? key
@@ -307,11 +335,14 @@ export function ThreadRouteView({
     } else {
       redirect = <Navigate to="/" replace />;
     }
-  } else if (renderState === "unreachable" || (offShellBlocked && environmentUnreachable)) {
+  } else if (
+    renderState === "unreachable" ||
+    ((offShellBlocked || (blockedByTagFilter && awaitingParent)) && environmentUnreachable)
+  ) {
     view = <UnreachableEnvironmentState />;
-  } else if (!hiddenByTagFilter && loadFailure !== null) {
+  } else if (!blockedByTagFilter && loadFailure !== null) {
     view = <ThreadLoadFailedState error={loadFailure} />;
-  } else if (visibilityRef !== null && familyMounted && familyRead === "failed") {
+  } else if (visibilityRef !== null && familyMerged && familyRead === "failed") {
     view = (
       <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
         <p className="text-sm text-muted-foreground">
@@ -331,12 +362,12 @@ export function ThreadRouteView({
         </Button>
       </div>
     );
-  } else if (hiddenByTagFilter) {
-    if (familySettled) redirect = <Navigate to="/" replace />;
-  } else if (offShellBlocked) {
+  } else if (blockedByTagFilter || offShellBlocked) {
     // A fresh shell can omit a visible settled root until its family arrives.
-    if (bootstrapComplete && unlistedThread !== null && familySettled) {
+    if (!awaitingFamily && (blockedByTagFilter || unlistedThread !== null)) {
       redirect = <Navigate to="/" replace />;
+    } else if (parentWaitExpired) {
+      view = <ThreadLoadFailedState error={new ThreadSyncError()} />;
     }
   } else if (poppedOut) {
     view = (
