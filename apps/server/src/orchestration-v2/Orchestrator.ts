@@ -21565,13 +21565,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "provider.switch":
         yield* dispatchThreadMutation(command, events, effects);
         break;
-      case "thread.workspace.move":
+      case "thread.workspace.move": {
         yield* dispatchThreadMutation(command, events, effects);
         // Side chats and subagents follow their parent to another project. Any of them that
         // refuses fails the whole command, so the conversation is never split.
+        const staying = new Set<ThreadId>();
         for (const threadId of cascadeIds) {
           const follower = yield* findThread(threadId);
-          if (follower === null || follower.projectId === command.projectId) continue;
+          if (follower === null) continue;
+          // A captain temporarily runs the user's thread. Its whole subtree keeps its own workspace.
+          const parentId = follower.lineage.parentThreadId;
+          if (follower.takenOver != null || (parentId !== null && staying.has(parentId))) {
+            staying.add(threadId);
+            continue;
+          }
+          if (follower.projectId === command.projectId) continue;
           yield* dispatchThreadMutation(
             {
               type: "thread.workspace.move",
@@ -21588,6 +21596,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           );
         }
         break;
+      }
       case "thread.metadata.update": {
         let continuation = metadataUpdateContinuation(command);
         if (command.continuation !== undefined) {
