@@ -805,6 +805,7 @@ describe("CursorAdapter", () => {
       let checkpointed = true;
       let durable = false;
       let durableInstructions: string | undefined;
+      let canAskQuestions = false;
 
       const setDeviceAccess = (device: boolean) =>
         seedMcpSession(threadId, { capabilities: device ? ["device", "preview"] : [] });
@@ -838,6 +839,7 @@ describe("CursorAdapter", () => {
                 );
                 sentServers.push(input.options?.mcpServers);
                 durableInstructions = input.requestContext?.instructions;
+                canAskQuestions = input.onQuestion !== undefined;
                 // Team policy covers both the agent's and turn's servers and wraps in UnknownAgentError.
                 if (
                   teamBlocksT3 &&
@@ -1113,9 +1115,12 @@ describe("CursorAdapter", () => {
       teamBlocksT3 = false;
 
       yield* reopen();
+      yield* send();
+      assert.isTrue(canAskQuestions);
       yield* seedMcpSession(threadId, { capabilities: ["captain"] });
       assert.deepEqual(yield* send(), told(false, false, true));
       assert.isUndefined(durableInstructions);
+      assert.isFalse(canAskQuestions);
       assert.notInclude(sentMessages.at(-1)!, "<pull_request_linking>");
       assert.property(sentServers.at(-1), "t3-code");
 

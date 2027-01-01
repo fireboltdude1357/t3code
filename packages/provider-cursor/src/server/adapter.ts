@@ -3773,7 +3773,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                     return handleInteractionUpdate(context, update);
                   },
                   ...(agent.policy.asksApproval ? { onToolApproval: turnApprovals.decide } : {}),
-                  onQuestion: turnApprovals.askQuestions,
+                  ...(captain ? {} : { onQuestion: turnApprovals.askQuestions }),
                   onBackgroundShell: (shell) => onBackgroundShell(turnInput, shell),
                   onGoal,
                   onStartupPhase: (phase) => (starting ? emitStartupPhase(phase) : Effect.void),
