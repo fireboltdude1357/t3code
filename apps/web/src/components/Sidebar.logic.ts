@@ -119,29 +119,43 @@ export function useSidebarRowSubscriptionLease(isActive: boolean): {
 }
 
 const fileDragClears = new Set<(active: false) => void>();
+const fileDragViews = new Set<Window>();
 let stopFileDragEnd: (() => void) | undefined;
-function clearFileDrags() {
+function stopWatchingFileDrags() {
   stopFileDragEnd?.();
+  stopFileDragEnd = undefined;
+  for (const view of fileDragViews) view.removeEventListener("dragend", clearFileDrags);
+  fileDragViews.clear();
+}
+function clearFileDrags() {
+  stopWatchingFileDrags();
   const clears = [...fileDragClears];
   fileDragClears.clear();
   for (const clear of clears) clear(false);
 }
 
 /**
- * A file drag that ends outside every drop target (Escape, or a drop elsewhere)
- * sends no dragleave to the row it last entered, so dragend clears it.
+ * A file drag that ends outside every drop target (Escape, or a drop elsewhere) sends no
+ * dragleave to the row it last entered. Listen in the main window and thread popouts,
+ * plus the sidebar's own window when it is undocked.
  */
-export function setFileDragActive(setActive: (active: boolean) => void, active: boolean) {
+export function setFileDragActive(
+  setActive: (active: boolean) => void,
+  active: boolean,
+  view: Window | null,
+) {
   setActive(active);
-  if (typeof window === "undefined") return;
   if (!active) {
-    if (fileDragClears.delete(setActive) && fileDragClears.size === 0) {
-      stopFileDragEnd?.();
-    }
+    if (fileDragClears.delete(setActive) && fileDragClears.size === 0) stopWatchingFileDrags();
     return;
   }
-  if (fileDragClears.size === 0) stopFileDragEnd = onDragEndInAnyWindow(clearFileDrags);
+  if (typeof window !== "undefined" && fileDragClears.size === 0) {
+    stopFileDragEnd = onDragEndInAnyWindow(clearFileDrags);
+  }
   fileDragClears.add(setActive);
+  if (view === null || view === globalThis.window || fileDragViews.has(view)) return;
+  fileDragViews.add(view);
+  view.addEventListener("dragend", clearFileDrags);
 }
 
 /**

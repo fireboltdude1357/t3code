@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { isElectron } from "./env";
 import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
 import { trackPenPresses } from "./lib/pressPointer";
+import { noteWindowFocus } from "./lib/windowFocusOrder";
 
 export interface ThreadPopout {
   readonly key: string;
@@ -14,6 +15,7 @@ export interface ThreadPopout {
   readonly name: string;
   readonly threadRef: ScopedThreadRef;
   readonly window: Window;
+  readonly isHidden: () => boolean;
   /** Where React draws the chat. */
   readonly chat: HTMLElement;
   /** Where the chat's menus, popovers, tooltips and dialogs mount. */
@@ -346,6 +348,9 @@ export async function openThreadPopout(
     if (cancelled) return true;
     const child = window.open("about:blank", name, "popup");
     if (child === null) return false;
+    // It opens in front, and the user can go back to another window while the chat loads.
+    noteWindowFocus(child);
+    child.addEventListener("focus", () => noteWindowFocus(child));
     makeNodesWithThisDocument(child.document);
     trackPenPresses(child.document);
     trackInputWindow(child);
@@ -354,9 +359,14 @@ export async function openThreadPopout(
     }
     const stopMirroringDocument = mirrorDocumentStyles(child.document);
     const stopTrackingWindowButtons = trackWindowButtons(child.document, name);
+    let hidden = false;
+    const stopTrackingHidden = window.desktopBridge?.onWindowHiddenStateChange?.((next) => {
+      hidden = next;
+    }, name);
     const stopMirroringStyles = () => {
       stopMirroringDocument();
       stopTrackingWindowButtons();
+      stopTrackingHidden?.();
     };
     pending = { window: child, stopMirroringStyles };
     // A window closed while it gets ready never reports its styles as loaded.
@@ -379,6 +389,7 @@ export async function openThreadPopout(
       name,
       threadRef,
       window: child,
+      isHidden: () => hidden,
       chat: createPopoutContainer(child.document),
       popups: createPopoutContainer(child.document),
       ChatView: ready[0].ChatView,
