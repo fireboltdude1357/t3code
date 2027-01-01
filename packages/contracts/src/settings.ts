@@ -646,6 +646,11 @@ export const ClientSettingsSchema = Schema.Struct({
   // When `sidebarRowLayout` last changed here or by an agent; only newer agent sets apply.
   sidebarRowLayoutSetAt: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Sparse show/hide overrides for sidebar group heading items. The ids are stored, so never
+  // rename one; missing ids use the client's default and unknown ids survive a downgrade.
+  sidebarThreadGroupItems: Schema.Record(Schema.String, Schema.Boolean).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE)),
   ),
