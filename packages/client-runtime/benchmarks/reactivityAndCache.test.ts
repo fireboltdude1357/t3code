@@ -38,6 +38,7 @@ import {
   v2ThreadShell,
 } from "../src/state/orchestrationV2TestFixtures.ts";
 import { createServerEnvironmentAtoms } from "../src/state/server.ts";
+import type { EnvironmentThreadShell } from "../src/state/models.ts";
 import { createEnvironmentSessionAtoms } from "../src/state/session.ts";
 import { makeEnvironmentShellState } from "../src/state/environmentShells.ts";
 import { createEnvironmentShellAtoms } from "../src/state/shell.ts";
@@ -179,7 +180,11 @@ const measureStreamingThreadReactivityAndCacheWrites = Effect.fn(
             { encode: encodeThreadStreamItem },
           );
           const atomRuntime = yield* makeAtomRuntime(state);
-          const threads = createEnvironmentThreadStateAtoms(atomRuntime);
+          // The thread is never deleted here, so no shell entry is needed to retry it.
+          const unlistedShellEntry = Atom.make<EnvironmentThreadShell | null>(null);
+          const threads = createEnvironmentThreadStateAtoms(atomRuntime, {
+            threadShellAtom: () => unlistedShellEntry,
+          });
           const details = createEnvironmentThreadDetailAtoms(threads.stateAtom);
           const ref = { environmentId: host.environmentId, threadId: v2ThreadId };
           const stateAtom = threads.stateAtom(host.environmentId, v2ThreadId);
