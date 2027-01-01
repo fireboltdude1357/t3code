@@ -109,6 +109,10 @@ type EffectCancellation = Omit<
   "threadId"
 >;
 
+type RunField = "delegatedCompletion" | "delegatedTaskId";
+/** Commands change these fields of runs whose provider can write the rest at the same time. */
+export type RunFieldUpdates = ReadonlyMap<RunId, RunField>;
+
 export interface EventSinkV2Shape {
   /** Items that are not provider snapshots, such as a consumer's own control items, never batch. */
   readonly consumeProviderEvents: <A extends { readonly type: string }, E, R, E2, R2>(
@@ -260,6 +264,8 @@ export interface EventSinkV2Shape {
     readonly cancelUnsettledEffects?: EffectCancellation;
     /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
     readonly updateDelegatedCompletionOnlyRunId?: RunId;
+    /** The same for each run listed here, replacing the field it names. */
+    readonly runFieldUpdates?: RunFieldUpdates;
     /** Reject the command if a thread other than threadId is in this group at commit time. */
     readonly unlessGroupShared?: string;
   }) => Effect.Effect<
@@ -448,8 +454,7 @@ const layerBase: Layer.Layer<
           }),
         );
       });
-    // A thread's lineage never changes after creation. Knowing it lets a finished run commit without
-    // a read; see prepareKnownOutcomes.
+    // Captain assignment and release change lineage through thread.metadata-updated.
     const subagentThreads = new Map<ThreadId, boolean>();
     const rememberLineage = ({ id, lineage }: Pick<OrchestrationV2AppThread, "id" | "lineage">) => {
       const isSubagent = lineage.relationshipToParent === "subagent";
@@ -474,12 +479,14 @@ const layerBase: Layer.Layer<
       let unknown = false;
       const outcomes = yield* makeRunOutcomeRecorder((threadId) =>
         Effect.sync(() => {
-          const created = events.find(
-            (event) => event.type === "thread.created" && event.payload.id === threadId,
+          const thread = events.findLast(
+            (event) =>
+              (event.type === "thread.created" || event.type === "thread.metadata-updated") &&
+              event.payload.id === threadId,
           );
           const known =
-            created?.type === "thread.created"
-              ? created.payload.lineage.relationshipToParent === "subagent"
+            thread?.type === "thread.created" || thread?.type === "thread.metadata-updated"
+              ? thread.payload.lineage.relationshipToParent === "subagent"
               : subagentThreads.get(threadId);
           unknown ||= known === undefined;
           return known ?? false;
@@ -497,7 +504,9 @@ const layerBase: Layer.Layer<
         Effect.andThen(
           Effect.sync(() => {
             for (const { event } of events) {
-              if (event.type === "thread.created") rememberLineage(event.payload);
+              if (event.type === "thread.created" || event.type === "thread.metadata-updated") {
+                rememberLineage(event.payload);
+              }
               // Links hold on to text, so a thread nobody is subscribed to gets none.
               if (threadChannelCounts.has(event.threadId)) linkStreamingText(event);
             }
@@ -969,13 +978,15 @@ const layerBase: Layer.Layer<
     });
 
     // The enclosing write or commit span already traces this per-event projection merge.
-    const updateDelegatedCompletionOnly = Effect.fnUntraced(function* (
+    const updateRunFieldOnly = Effect.fnUntraced(function* (
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
-      includesRun: (runId: RunId) => boolean,
+      fieldOf: (runId: RunId) => RunField | undefined,
     ) {
       return yield* Effect.forEach(events, (event) =>
         Effect.gen(function* () {
-          if (event.type !== "run.updated" || !includesRun(event.payload.id)) return event;
+          if (event.type !== "run.updated") return event;
+          const field = fieldOf(event.payload.id);
+          if (field === undefined) return event;
           const { runs } = yield* projectionStore.getThreadRecords(event.threadId, ["runs"], {
             runIds: [event.payload.id],
           });
@@ -984,7 +995,7 @@ const layerBase: Layer.Layer<
             ? event
             : {
                 ...event,
-                payload: { ...current, delegatedCompletion: event.payload.delegatedCompletion },
+                payload: { ...current, [field]: event.payload[field] },
               };
         }),
       );
@@ -1215,7 +1226,7 @@ const layerBase: Layer.Layer<
           // Checkpoint capture can finish after a cohort writer reads its parent run.
           // Merge in this transaction so the event log and projection keep that completion.
           const events = input.updateDelegatedCompletionOnly
-            ? yield* updateDelegatedCompletionOnly(input.events, () => true)
+            ? yield* updateRunFieldOnly(input.events, () => "delegatedCompletion")
             : input.events;
           const guardedEvents =
             input.guardPendingRequestCancellations === true
@@ -1676,6 +1687,7 @@ const layerBase: Layer.Layer<
         input.commandType !== "thread.merge_back" &&
         !keepsStoredGoal &&
         input.updateDelegatedCompletionOnlyRunId === undefined &&
+        input.runFieldUpdates === undefined &&
         input.unlessGroupShared === undefined &&
         input.cancelUnsettledEffects === undefined &&
         (yield* CurrentProviderBatch) === undefined &&
@@ -1821,9 +1833,11 @@ const layerBase: Layer.Layer<
             ? yield* Effect.forEach(input.events, keepStoredGoal)
             : input.events;
           const normalized = yield* normalizeEvents(
-            runId === undefined
+            runId === undefined && input.runFieldUpdates === undefined
               ? events
-              : yield* updateDelegatedCompletionOnly(events, (id) => id === runId),
+              : yield* updateRunFieldOnly(events, (id) =>
+                  id === runId ? "delegatedCompletion" : input.runFieldUpdates?.get(id),
+                ),
           );
           const storedEvents = yield* eventStore.append({
             commandId: input.commandId,
