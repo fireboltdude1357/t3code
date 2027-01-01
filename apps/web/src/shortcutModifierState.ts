@@ -118,12 +118,19 @@ function createShortcutModifierStore(ignoreEditable: boolean, view: Window = glo
       };
     },
     getSnapshot: () => state,
+    reset: onResetEvent,
   };
 }
 
 /** Shared by every subscriber; read it from a snapshot to re-render only when a derived value changes. */
 export const shortcutModifierStore = createShortcutModifierStore(false);
 const editableIgnoringShortcutModifierStore = createShortcutModifierStore(true);
+
+/** Clears held modifiers whose release this window will never see, such as one from the popout. */
+export function resetShortcutModifierState(): void {
+  shortcutModifierStore.reset();
+  editableIgnoringShortcutModifierStore.reset();
+}
 
 const popoutStores = new WeakMap<Window, typeof shortcutModifierStore>();
 
