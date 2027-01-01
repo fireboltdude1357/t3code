@@ -1099,8 +1099,17 @@ describe("CursorAdapter", () => {
       assert.deepEqual(yield* send(), told(false, false, false));
       assert.include(durableInstructions, "Use `delegate_task` for subagents");
       assert.include(durableInstructions, "## T3 Code devices");
+      yield* seedMcpSession(threadId, { capabilities: ["captain"] });
+      assert.deepEqual(yield* send(), told(false, false, true));
+      assert.isUndefined(durableInstructions);
+      assert.notInclude(sentMessages.at(-1)!, "<pull_request_linking>");
+      assert.property(sentServers.at(-1), "t3-code");
+
       durable = false;
       yield* reopen();
+      assert.deepEqual(yield* send(), told(false, false, true));
+      assert.notInclude(sentMessages.at(-1)!, "<pull_request_linking>");
+      yield* setDeviceAccess(true);
       assert.deepEqual(
         yield* send(),
         told(true, true, true),
