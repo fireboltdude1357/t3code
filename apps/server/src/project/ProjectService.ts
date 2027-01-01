@@ -39,6 +39,7 @@ import {
 } from "../orchestration-v2/ProjectCommands.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
+import { withoutCaptain } from "../orchestration-v2/captain.ts";
 import { planThreadDeletion } from "../orchestration-v2/ThreadDeletion.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { deletedProjectOverridePatch } from "../provider/ProjectSettingsOverrideSweep.ts";
@@ -886,6 +887,7 @@ export const make = Effect.gen(function* () {
   const deleteChildThread = Effect.fn("ProjectService.deleteChildThread")(function* (
     input: ProjectDeleteInput,
     threadId: ThreadId,
+    projectId = input.projectId,
   ) {
     yield* legacyImporter.ensureTranscript(threadId);
     const projection = yield* threadProjections.getThreadRecords(
@@ -903,7 +905,7 @@ export const make = Effect.gen(function* () {
       // The plan cancels only active runs' work, so finished runs' history stays unread.
       { recentCommandRuns: { keepRunIds: [] }, runtimeRequestStatuses: ["pending"] },
     );
-    if (projection.thread.deletedAt !== null || projection.thread.projectId !== input.projectId) {
+    if (projection.thread.deletedAt !== null || projection.thread.projectId !== projectId) {
       return;
     }
     const command = {
@@ -936,6 +938,75 @@ export const make = Effect.gen(function* () {
     if (committed.receipt.status === "rejected") {
       return yield* Effect.fail(
         committed.receipt.error ?? "Thread deletion was previously rejected.",
+      );
+    }
+  });
+
+  // A captain borrowed this user's thread from another project. Hold the whole subtree
+  // until its original root is visible again, including children started as we took the locks.
+  const giveBackThread = Effect.fn("ProjectService.giveBackThread")(function* (
+    threadId: ThreadId,
+    held: ReadonlySet<ThreadId>,
+  ): Effect.fn.Return<
+    void,
+    | ProjectionStore.ProjectionStoreV2Error
+    | EventSink.EventSinkV2Error
+    | IdAllocator.IdAllocatorV2Error
+  > {
+    const nested = yield* threadProjections.listLiveNestedThreads(threadId);
+    const missing = nested.filter(
+      (child) => held.has(child.parentThreadId) && !held.has(child.threadId),
+    );
+    if (missing.length > 0) {
+      const ids = missing.map((child) => child.threadId);
+      return yield* ids.reduceRight(
+        (locked, id) => threadCommands.withLock(id, locked),
+        Effect.suspend(() => giveBackThread(threadId, new Set([...held, ...ids]))),
+      );
+    }
+    const now = yield* DateTime.now;
+    const restored = withoutCaptain(yield* threadProjections.getThread(threadId), now);
+    const events = yield* Effect.forEach(held, (id) =>
+      Effect.gen(function* () {
+        const thread = id === threadId ? restored : yield* threadProjections.getThread(id);
+        return {
+          id: yield* idAllocator.allocate.event({ threadId: id }),
+          type: "thread.metadata-updated" as const,
+          threadId: id,
+          occurredAt: now,
+          payload: {
+            ...thread,
+            updatedAt: now,
+            lineage: { ...thread.lineage, rootThreadId: restored.lineage.rootThreadId },
+          },
+        };
+      }),
+    );
+    yield* eventSink.write({ events });
+  });
+
+  // Subagents in other projects, or started after removal listed this project's threads, go with
+  // their parent as when it is deleted alone. They go first, so a retry finds the rest through
+  // the parent. `claimed` starts as the listed threads, which have turns of their own. The caller
+  // holds the parent's lock.
+  const deleteNestedElsewhere = Effect.fn("ProjectService.deleteNestedElsewhere")(function* (
+    input: ProjectDeleteInput,
+    parentId: ThreadId,
+    claimed: Set<ThreadId>,
+  ): Effect.fn.Return<void, Effect.Error<ReturnType<typeof deleteChildThread>>> {
+    for (const child of yield* threadProjections.listLiveNestedThreads(parentId)) {
+      if (child.parentThreadId !== parentId || claimed.has(child.threadId)) continue;
+      // A side chat the user moved out of a lost folder stays, with its own subagents.
+      if (child.sideChat) continue;
+      claimed.add(child.threadId);
+      yield* threadCommands.withLock(
+        child.threadId,
+        child.takenOver
+          ? giveBackThread(child.threadId, new Set([child.threadId]))
+          : Effect.andThen(
+              deleteNestedElsewhere(input, child.threadId, claimed),
+              deleteChildThread(input, child.threadId, child.projectId),
+            ),
       );
     }
   });
@@ -980,12 +1051,23 @@ export const make = Effect.gen(function* () {
         }
       }
     }
+    const claimed = new Set(projectThreads.map((thread) => thread.id));
     // Delete children durably before the project so a failed cascade can be retried.
     yield* Effect.forEach(
       projectThreads,
       (thread) =>
         threadCommands
-          .withDeletionLock(threadCommands.withLock(thread.id, deleteChildThread(input, thread.id)))
+          .withDeletionLock(
+            threadCommands.withLock(
+              thread.id,
+              Effect.gen(function* () {
+                const current = yield* threadProjections.findThread(thread.id);
+                if (current?.deletedAt === null && current.projectId === projectId)
+                  yield* deleteNestedElsewhere(input, thread.id, claimed);
+                yield* deleteChildThread(input, thread.id);
+              }),
+            ),
+          )
           .pipe(
             Effect.mapError(
               (cause) =>
@@ -1035,6 +1117,7 @@ export const make = Effect.gen(function* () {
       yield* projectEnrichment.invalidate([existing.value.workspaceRoot]);
       return yield* readCommitted(projectId);
     },
+    (effect, input) => threadCommands.withProjectLock(input.projectId, effect),
   );
 
   const enrichShell = (shell: OrchestrationProjectShell) =>

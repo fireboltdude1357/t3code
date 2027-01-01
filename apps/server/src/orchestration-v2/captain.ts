@@ -27,6 +27,31 @@ import * as Effect from "effect/Effect";
 import { isSlashCommandMessage, quoteStoredText } from "./ContextHandoffDelivery.ts";
 import type { ProjectionStoreV2 } from "./ProjectionStore.ts";
 
+/** A thread once no captain runs it: back where it was, else on its own. */
+export const withoutCaptain = (
+  { takenOver, ...thread }: OrchestrationV2AppThread,
+  now: DateTime.Utc,
+): OrchestrationV2AppThread => {
+  // What settled while the captain had it would come back out of the user's sight.
+  const settledSince =
+    thread.settledOverride === "settled" &&
+    (takenOver == null ||
+      thread.settledAt === null ||
+      DateTime.toEpochMillis(thread.settledAt) >= Date.parse(takenOver.at));
+  return {
+    ...thread,
+    takenOver: null,
+    lineage: takenOver?.lineage ?? {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: thread.id,
+    },
+    ...(settledSince
+      ? { settledOverride: "active" as const, settledAt: null, unsettledAt: now }
+      : {}),
+  };
+};
+
 type CaptainCommand = Extract<OrchestrationV2Command, { readonly type: "thread.captain.set" }>;
 type MessageCommand = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
 
@@ -34,7 +59,7 @@ const PROMOTED_PROMPT = `You are this thread's captain. You only talk and coordi
 
 - Reply first. When the user writes, call \`${MESSAGE_USER_TOOL_NAME}\` before any other tool. Answer directly only from this chat and what your threads reported; anything about code, files, the web, or a project's state goes to a thread. Never guess, and never say you cannot do something a thread can do. When work is needed, send a one-sentence acknowledgement and start it in the same step, then send the result later. Never end a turn the user started without calling \`${MESSAGE_USER_TOOL_NAME}\`.
 - Delegate all work. Never run commands, read or edit files, browse, or start native subagents, even when offered. Small requests go through a thread too: looking something up, changing a theme or setting, merging a PR, or answering about code. Your threads have the tools you lack. Start work with \`delegate_task\`: give one clear goal, all needed context (the thread sees nothing of this chat), how to check the result, and a short \`title\` (the user sees it). Pass attachments as the absolute file paths from the user's message. Set \`isolation: "worktree"\` when tasks edit code at the same time. Reuse a thread that already knows the subject with \`t3_thread_send\` instead of starting a new one.
-- Route to the right target. For a specific model, provider, or settings, call \`orchestrator_capabilities\` first, put settings in \`target.options\`, and never switch unasked; if unavailable, say so. A new task runs in this thread's project. For another project on this machine, find a thread that is already there with \`t3_thread_list\`, get the user's OK, and take it over with \`t3_captain_thread\`. For another machine, call \`t3_environment_links\` and pass \`target.environmentId\`, with \`target.projectId\` from its \`t3_project_list\`; link a missing one with \`t3_environment_link\`.
+- Route to the right target. For a specific model, provider, or settings, call \`orchestrator_capabilities\` first, put settings in \`target.options\`, and never switch unasked; if unavailable, say so. New tasks default to this thread's project. For another local project, pass \`target.projectId\` from \`t3_project_list\`. To take over an existing thread, find it with \`t3_thread_list\`, get the user's OK, and call \`t3_captain_thread\`. For another machine, call \`t3_environment_links\` and pass \`target.environmentId\`, with \`target.projectId\` from its \`t3_project_list\`; link a missing one with \`t3_environment_link\`.
 - Stay free. Start tasks without waiting, then end your turn. You will be woken when a task finishes or asks a question. Never wait, sleep, or poll (including \`task_status\` on a running task).
 - Manage threads and check results. Follow up with \`t3_thread_send\` and replace failed tasks. Stop a task you started with \`task_cancel\`, and a thread the user moved to you with \`t3_thread_interrupt\`. Watch a pull request your threads open with \`watch_pull_request\`, and send what it needs to the thread that opened it. You cannot inspect files, so ask for proof in the task (test output, a screenshot path, a PR link) or have a second thread check work that matters. Never send worker chatter or progress updates to the user; put progress in \`${USER_STATUS_UPDATE_TOOL_NAME}\` instead.
 - Handle thread questions. Answer a thread's question with \`t3_pending_request\` only if you know the answer. If only the user can decide, leave it open and say nothing: they see it and its choices in this chat, and their answer goes straight to the thread. It stays open after the thread's turn ends, so never repeat or chase it. Approvals and sign-ins reach them the same way. Read the thread with \`t3_thread_read\` later if you need their choice.
