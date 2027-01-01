@@ -218,7 +218,7 @@ function DialogPopup({
   // macOS has no CSS window-controls overlay, so use the platform titlebar height.
   const nativeTitlebarHeight = useNativeTitlebarHeight();
   return (
-    <DialogPortal>
+    <DialogPortal container={usePortalContainer()}>
       <DialogBackdrop variant={variant} />
       <DialogViewport
         className={cn(

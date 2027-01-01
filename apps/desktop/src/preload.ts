@@ -72,6 +72,8 @@ const syncHtmlFullscreen = () => {
 syncHtmlFullscreen();
 document.addEventListener("fullscreenchange", syncHtmlFullscreen);
 
+// Asked once, on the first drag out of a window: pointer moves read it.
+let windowPositionsKnown: boolean | undefined;
 let primaryPasteEnabled = true;
 try {
   primaryPasteEnabled =
@@ -169,6 +171,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   allowThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.ALLOW_THREAD_POPOUT_CHANNEL, name),
   revealThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL, name),
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
+  getWindowPositionsKnown: () =>
+    (windowPositionsKnown ??=
+      ipcRenderer.sendSync(IpcChannels.GET_WINDOW_POSITIONS_KNOWN_CHANNEL) === true),
   getSystemLocale: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
     return typeof result === "string" ? result : null;
@@ -378,9 +383,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.removeListener(IpcChannels.WINDOW_FULLSCREEN_STATE_CHANNEL, wrappedListener);
     };
   },
-  onWindowHiddenStateChange: (listener) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, hidden: unknown) => {
-      if (typeof hidden === "boolean") listener(hidden);
+  onWindowHiddenStateChange: (listener, threadPopoutName) => {
+    const wrappedListener = (
+      _event: Electron.IpcRendererEvent,
+      hidden: unknown,
+      frameName: unknown,
+    ) => {
+      if (typeof hidden === "boolean" && frameName === threadPopoutName) listener(hidden);
     };
 
     ipcRenderer.on(IpcChannels.WINDOW_HIDDEN_STATE_CHANNEL, wrappedListener);
