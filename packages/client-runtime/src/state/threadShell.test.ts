@@ -15,7 +15,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { PrimaryConnectionTarget } from "../connection/model.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
@@ -27,6 +27,9 @@ import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { filterVisibleThreadListThreads } from "./threadList.ts";
 import { resolveThreadListRowStatus, resolveThreadListStatus } from "./threadStatus.ts";
+import { createCaptainRequestAtoms, pickCaptainRequest } from "./captain.ts";
+import { threadKey } from "./entities.ts";
+import type { PendingThreadRequests } from "./threadRequests.ts";
 import {
   childThreadInputsTitle,
   createEnvironmentThreadShellAtoms,
@@ -214,6 +217,19 @@ describe("v2 thread shell lists", () => {
       ]);
       expect(ids(threads.navigationThreadShellsAtom)).toEqual(["thread-continues"]);
 
+      // A captain took it over, so it has no row of its own. The copy must not stand in for it.
+      const captained = {
+        ...continuation,
+        lineage: {
+          parentThreadId: ThreadId.make("captain"),
+          relationshipToParent: "subagent" as const,
+          rootThreadId: ThreadId.make("captain"),
+        },
+      };
+      registry.set(snapshotAtom(remoteEnvironmentId), destination([captained]));
+      expect(ids(threads.navigationThreadShellsAtom)).toEqual([]);
+      expect(ids(threads.quietThreadShellsAtom)).toEqual(["thread-continues"]);
+
       // The live shell removed it, so the copy stays hidden despite the cut.
       registry.set(snapshotAtom(remoteEnvironmentId), destination([]));
       registry.set(shellStateAtom(remoteEnvironmentId), { status: "live", removedAt: removal });
@@ -234,6 +250,10 @@ describe("v2 thread shell lists", () => {
       // Still active below the cut, the conversation keeps its row.
       family([continuation]);
       expectListed(["thread-left-behind"]);
+
+      // Snapshots also cut idle threads a captain runs. The captain lists those.
+      family([captained]);
+      expectListed([]);
 
       // Turned off, the destination lists nothing here, so the copy comes back.
       family([]);
@@ -515,6 +535,132 @@ describe("v2 thread shell lists", () => {
         ?.pendingSubagentRequest,
     ).toBe("user_input");
     registry.dispose();
+  });
+
+  it("gives a captain the first go at a thread's question, then keeps it with the user", () => {
+    vi.useFakeTimers({ now: DateTime.toEpochMillis(v2Now) });
+    try {
+      const { registry, threads, snapshotAtom } = makeHarness();
+      const running = { status: "running" as const, activityRunStatus: "running" as const };
+      const idle = { status: "completed" as const, activityRunStatus: null };
+      const captain = { ...v2ThreadShell, captain: { promotedAt: DateTime.formatIso(v2Now) } };
+      const worker = (
+        id: string,
+        request: OrchestrationV2ThreadShell["pendingRuntimeRequest"],
+      ) => ({
+        ...v2ThreadShell,
+        ...running,
+        id: ThreadId.make(id),
+        lineage: {
+          ...v2ThreadShell.lineage,
+          parentThreadId: captain.id,
+          relationshipToParent: "subagent" as const,
+        },
+        pendingRuntimeRequest: request,
+      });
+      const ask = (id: string, kind: "user_input" | "command") => ({
+        id: RuntimeRequestId.make(id),
+        kind,
+        createdAt: v2Now,
+        blocking: false,
+      });
+      const show = (...shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
+        registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [...shells] });
+      const detail = Atom.family((_threadId: string) =>
+        Atom.make<PendingThreadRequests | null>(null),
+      );
+      const ref = { environmentId, threadId: captain.id };
+      const atoms = createCaptainRequestAtoms({
+        captainThreadInputsAtom: threads.captainThreadInputsAtom,
+        threadShellAtom: threads.threadShellAtom,
+        pendingRequestsAtom: ({ threadId }) => detail(threadId),
+        quietThreadAtom: () => Atom.make(null),
+        assistantMessageTextAtom: () => Atom.make(null),
+      });
+      const asking = atoms.captainRequestThreadsAtom(ref);
+      const cards = atoms.captainRequestsAtom(ref);
+      const dispose = registry.mount(cards);
+      const ids = () => registry.get(asking).map((thread) => thread.id);
+      const shown = () => registry.get(cards).map(({ thread, kind }) => `${thread.id} ${kind}`);
+      const load = (threadId: string, ...kinds: ReadonlyArray<"approval" | "question">) =>
+        registry.set(detail(threadId), {
+          approvals: kinds.includes("approval")
+            ? [
+                {
+                  requestId: RuntimeRequestId.make(`${threadId}:approval`),
+                  requestKind: "command",
+                  createdAt: "2026-10-19T00:00:00Z",
+                  responseCapability: "live",
+                },
+              ]
+            : [],
+          userInputs: kinds.includes("question")
+            ? [
+                {
+                  requestId: RuntimeRequestId.make(`${threadId}:question`),
+                  createdAt: "2026-10-19T00:00:00Z",
+                  questions: [],
+                  dismissible: true,
+                  responseCapability: "message",
+                },
+              ]
+            : [],
+        });
+
+      const question = worker("question", ask("q", "user_input"));
+      const approval = worker("approval", ask("a", "command"));
+      show({ ...captain, ...running }, question, approval);
+      expect(ids()).toEqual(["approval"]);
+
+      vi.advanceTimersByTime(31_000);
+      expect(ids()).toEqual(["approval", "question"]);
+
+      // The card somebody answers stays in front: a slower one, or a second request of the same
+      // thread, joins behind it, and a detail that reloads takes nothing away.
+      load("question", "question");
+      expect(shown()).toEqual(["question question"]);
+      load("approval", "approval");
+      load("question", "approval", "question");
+      expect(shown()).toEqual(["question question", "approval approval", "question approval"]);
+      registry.set(detail("question"), null);
+      expect(shown()).toEqual(["question question", "approval approval", "question approval"]);
+
+      // "Answer there" shows that thread's request once; its next one does not take over.
+      const card = atoms.shownCaptainRequestAtom(ref);
+      const disposeCard = registry.mount(card);
+      const front = () => registry.get(card).request?.key.split("\u0000").at(-1);
+      expect(front()).toBe("question:question:question");
+      pickCaptainRequest(registry, ref, threadKey({ environmentId, threadId: approval.id }));
+      expect(front()).toBe("approval:approval:approval");
+      load("approval");
+      expect(front()).toBe("question:question:approval");
+      load("approval", "approval");
+      expect(front()).toBe("question:question:approval");
+      disposeCard();
+
+      // The summary names one request. A newer one must not hide a thread the user already sees,
+      // even while the captain could still answer it.
+      const early = (id: string, kind: "user_input" | "command") =>
+        worker("early", { ...ask(id, kind), createdAt: DateTime.nowUnsafe() });
+      show({ ...captain, ...running }, early("first", "user_input"));
+      expect(ids()).toEqual([]);
+      show({ ...captain, ...running }, early("approve", "command"));
+      show({ ...captain, ...running }, early("first", "user_input"));
+      expect(ids()).toEqual(["early"]);
+      show({ ...captain, ...running }, early("second", "user_input"));
+      expect(ids()).toEqual(["early"]);
+      show({ ...captain, ...running }, question);
+
+      // The captain's next turn must not take a card away, nor must the end of the asking run.
+      show({ ...captain, ...running }, { ...question, ...idle });
+      expect(ids()).toEqual(["question"]);
+
+      show({ ...captain, ...running }, { ...question, pendingRuntimeRequest: null });
+      expect(ids()).toEqual([]);
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rolls a side chat's questions and approvals up to its parent row", () => {
