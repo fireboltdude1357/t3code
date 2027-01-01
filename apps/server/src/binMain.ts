@@ -17,7 +17,10 @@ export async function runCliCommand() {
     await import("./outboundHttp.ts");
   ignoreMacosTypeOfServiceEinval();
   extendConnectionAttemptTimeout();
-  if (command === "__remove-worktree-contents") {
+  if (command === "__spawn-host") {
+    const { runSpawnHost } = await import("./process/spawnHostProcess.ts");
+    runSpawnHost();
+  } else if (command === "__remove-worktree-contents") {
     const { removeWorktreeContents } = await import("./vcs/worktreeContentsWorker.ts");
     removeWorktreeContents(process.argv[3]!, process.argv[4]!, Number(process.argv[5]));
   } else if (command === "__remove-rebuildable-folders") {
