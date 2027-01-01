@@ -337,6 +337,7 @@ import {
   isRunBy,
   originalTaskId,
   readUntoldMoves,
+  withoutCaptain,
 } from "./captain.ts";
 import { hasReleasableDelegationClaim } from "./remoteDelegatedTask.ts";
 import { canShareGroup, newGroupFor } from "./threadGroups.ts";
@@ -13413,31 +13414,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
-  /** A thread once no captain runs it: back where it was, else on its own. */
-  const withoutCaptain = (
-    { takenOver, ...thread }: OrchestrationV2AppThread,
-    now: DateTime.Utc,
-  ): OrchestrationV2AppThread => {
-    // What settled while the captain had it would come back out of the user's sight.
-    const settledSince =
-      thread.settledOverride === "settled" &&
-      (takenOver == null ||
-        thread.settledAt === null ||
-        DateTime.toEpochMillis(thread.settledAt) >= Date.parse(takenOver.at));
-    return {
-      ...thread,
-      takenOver: null,
-      lineage: takenOver?.lineage ?? {
-        parentThreadId: null,
-        relationshipToParent: null,
-        rootThreadId: thread.id,
-      },
-      ...(settledSince
-        ? { settledOverride: "active" as const, settledAt: null, unsettledAt: now }
-        : {}),
-    };
-  };
-
   /** The threads of `threadIds` a captain took over, each with the ones that work for it. */
   const takenOverThreads = Effect.fnUntraced(function* (
     command: OrchestrationV2ServerCommand,
@@ -21596,7 +21572,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.workspace.move": {
         yield* dispatchThreadMutation(command, events, effects);
         // Side chats and subagents follow their parent to another project. Any of them that
-        // refuses fails the whole command, so the conversation is never split.
+        // refuses fails the whole command. Threads taken over or delegated into their own
+        // project keep their workspace, as do their descendants.
         const staying = new Set<ThreadId | null>();
         for (const threadId of cascadeIds) {
           const follower = yield* findThread(threadId);

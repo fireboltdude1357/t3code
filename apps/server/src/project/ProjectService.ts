@@ -39,6 +39,7 @@ import {
 } from "../orchestration-v2/ProjectCommands.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
+import { withoutCaptain } from "../orchestration-v2/captain.ts";
 import { planThreadDeletion } from "../orchestration-v2/ThreadDeletion.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { deletedProjectOverridePatch } from "../provider/ProjectSettingsOverrideSweep.ts";
@@ -941,6 +942,44 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  // A captain borrowed this user's thread from another project. Hold the whole subtree
+  // until its original root is visible again, including children started as we took the locks.
+  const giveBackThread = Effect.fn("ProjectService.giveBackThread")(function* (
+    threadId: ThreadId,
+    held: ReadonlySet<ThreadId>,
+  ): Effect.fn.Return<void, ProjectionStore.ProjectionStoreV2Error | EventSink.EventSinkV2Error> {
+    const nested = yield* threadProjections.listLiveNestedThreads(threadId);
+    const missing = nested.filter(
+      (child) => held.has(child.parentThreadId) && !held.has(child.threadId),
+    );
+    if (missing.length > 0) {
+      const ids = missing.map((child) => child.threadId);
+      return yield* ids.reduceRight(
+        (locked, id) => threadCommands.withLock(id, locked),
+        Effect.suspend(() => giveBackThread(threadId, new Set([...held, ...ids]))),
+      );
+    }
+    const now = yield* DateTime.now;
+    const restored = withoutCaptain(yield* threadProjections.getThread(threadId), now);
+    const events = yield* Effect.forEach(held, (id) =>
+      Effect.gen(function* () {
+        const thread = id === threadId ? restored : yield* threadProjections.getThread(id);
+        return {
+          id: yield* idAllocator.allocate.event({ threadId: id }),
+          type: "thread.metadata-updated" as const,
+          threadId: id,
+          occurredAt: now,
+          payload: {
+            ...thread,
+            updatedAt: now,
+            lineage: { ...thread.lineage, rootThreadId: restored.lineage.rootThreadId },
+          },
+        };
+      }),
+    );
+    yield* eventSink.write({ events });
+  });
+
   // Subagents in other projects, or started after removal listed this project's threads, go with
   // their parent as when it is deleted alone. They go first, so a retry finds the rest through
   // the parent. `claimed` starts as the listed threads, which have turns of their own. The caller
@@ -957,10 +996,12 @@ export const make = Effect.gen(function* () {
       claimed.add(child.threadId);
       yield* threadCommands.withLock(
         child.threadId,
-        Effect.andThen(
-          deleteNestedElsewhere(input, child.threadId, claimed),
-          deleteChildThread(input, child.threadId, child.projectId),
-        ),
+        child.takenOver
+          ? giveBackThread(child.threadId, new Set([child.threadId]))
+          : Effect.andThen(
+              deleteNestedElsewhere(input, child.threadId, claimed),
+              deleteChildThread(input, child.threadId, child.projectId),
+            ),
       );
     }
   });

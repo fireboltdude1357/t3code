@@ -6583,6 +6583,20 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
           assert.equal(shell?.projectId, SCRATCH_PROJECT_ID);
           assert.equal(shell?.worktreePath, original);
         }
+        yield* orchestrator.dispatch({
+          type: "thread.captain.assign",
+          commandId: CommandId.make("captain-move-reassign"),
+          threadId,
+          captainThreadId: captain,
+        });
+        yield* projects.delete({
+          commandId: CommandId.make("captain-move-remove-project"),
+          projectId,
+          force: true,
+        });
+        assert.isNull(yield* shellOf(captain));
+        assert.deepEqual((yield* shellOf(threadId))?.lineage, parent.lineage);
+        assert.equal((yield* shellOf(child))?.lineage.rootThreadId, threadId);
       }).pipe(Effect.scoped),
   );
 
