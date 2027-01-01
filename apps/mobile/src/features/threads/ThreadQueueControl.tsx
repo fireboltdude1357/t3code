@@ -1,3 +1,4 @@
+import { composerQuestions } from "@t3tools/client-runtime/state/captain";
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
@@ -160,9 +161,11 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const isSavingEdit = useQueuedRunEditSaving(threadKey);
   const pendingRequests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(target));
   const queuedRuns = workflow?.queuedRuns ?? [];
+  const questions = pendingRequests?.userInputs ?? [];
+  const openQuestions = threadShell?.captain ? composerQuestions(questions) : questions;
   const editBlockedReason = queuedRunEditBlockedReason(
     {
-      openQuestionCount: pendingRequests?.userInputs.length ?? 0,
+      openQuestionCount: openQuestions.length,
       otherEditOpen: editing !== null && queuedRuns.some(({ run }) => run.id !== editing.runId),
     },
     m,
