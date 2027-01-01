@@ -1,5 +1,6 @@
 import type { GuideDiffFocus } from "@t3tools/client-runtime/review-guide-tour";
 import type { ScheduledTaskTemplate } from "@t3tools/client-runtime/scheduled-task-templates";
+import type { ListedCaptain } from "@t3tools/client-runtime/state/captain";
 import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues";
 import type { TextSettingKey } from "@t3tools/client-runtime/settings-text";
 import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/state/vcs";
@@ -52,6 +53,7 @@ export type AddProjectRoutes = {
       readonly environmentId: EnvironmentId;
       readonly threadId: ThreadId;
       readonly turnItemId?: TurnItemId;
+      readonly captain?: ListedCaptain;
     };
     /** Prompt from a prompt-prefill link, carried into the new chat once the clone starts. */
     readonly prompt?: string;
@@ -255,7 +257,12 @@ export type DetailRoutes = AddProjectRoutes & {
   ThreadBackgroundWork: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadPullRequests: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
   ThreadGuestShare: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
-  ThreadHandoff: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+  ThreadHandoff: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    /** The move goes to this captain's machine, and the thread joins it there. */
+    readonly captain?: ListedCaptain;
+  };
   ThreadWorkspace: {
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
