@@ -16,6 +16,9 @@ Use `ProviderHost` instead of importing the server. Keep client exports browser 
 - Isolate caches, sessions and credentials by instance. Strip unconfigured ambient credentials.
   Scope native IDs to session and thread. Route late updates by subagent. Never settle its parent.
 - Pass the thread's authenticated T3 MCP server to the provider. Keep turns running if it's unreachable.
+- A captain delegates work and contacts the user through `message_user`. Omit general T3
+  instructions and remove the provider's own tools where possible. Otherwise the captain's
+  brief alone restricts tool use. Keep each delegated thread's stored modes intact.
 - [Shared processes](../../packages/provider-acp/src/server/SharedAcpProcess.ts) must isolate cwd,
   MCP credentials, cancellation and cleanup. Never put thread credentials in shared env.
   Give `agy` a private process for MCP commands because it keeps them alive past session close.
