@@ -138,11 +138,11 @@ export function useComposerLocalCommands(
   const newChat = useAtomValue(newChatDraftAtom, (draft) =>
     !hasThread && draft?.threadId === threadRef.threadId ? draft : null,
   );
-  const captainModeEnabled = config?.settings.captainModeEnabled === true;
-  const startsAsCaptain = captainModeEnabled && newChat?.captain === true;
+  const captainsEnabled = config?.settings.captainsEnabled === true;
+  const startsAsCaptain = captainsEnabled && newChat?.captain === true;
   const offersCaptain = hasThread
-    ? handlesFork && shell !== null && captainMenuState(shell, captainModeEnabled) === false
-    : captainModeEnabled && newChat !== null && !startsAsCaptain;
+    ? handlesFork && shell !== null && captainMenuState(shell, captainsEnabled) === false
+    : captainsEnabled && newChat !== null && !startsAsCaptain;
   const becomeCaptain = async () => {
     if (hasThread) return setThreadCaptain(threadRef, true);
     updateNewChat({ captain: true });

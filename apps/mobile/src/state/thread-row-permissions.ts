@@ -19,8 +19,8 @@ export interface ThreadRowPermissions {
   readonly canMoveThreads: boolean;
   /** The machine has Thread groups on and this connection may change its threads. */
   readonly canGroupThreads: boolean;
-  /** The machine has Captain mode on, so its threads can become captains. */
-  readonly captainModeEnabled: boolean;
+  /** The machine has T3 Captains on, so its threads can become captains. */
+  readonly captainsEnabled: boolean;
 }
 
 export const DEFAULT_THREAD_ROW_PERMISSIONS: ThreadRowPermissions = {
@@ -29,7 +29,7 @@ export const DEFAULT_THREAD_ROW_PERMISSIONS: ThreadRowPermissions = {
   canShareWithGuest: false,
   canMoveThreads: false,
   canGroupThreads: false,
-  captainModeEnabled: false,
+  captainsEnabled: false,
 };
 
 function samePermissions(left: ThreadRowPermissions, right: ThreadRowPermissions): boolean {
@@ -39,7 +39,7 @@ function samePermissions(left: ThreadRowPermissions, right: ThreadRowPermissions
     left.canShareWithGuest === right.canShareWithGuest &&
     left.canMoveThreads === right.canMoveThreads &&
     left.canGroupThreads === right.canGroupThreads &&
-    left.captainModeEnabled === right.captainModeEnabled
+    left.captainsEnabled === right.captainsEnabled
   );
 }
 
@@ -84,7 +84,7 @@ export function createThreadRowPermissionsAtom(input: {
         canMoveThreads:
           get(input.moveThreadPermissionAtom(environmentId)) && offersLinkedEnvironments(config),
         canGroupThreads: canOperateThread && config?.settings.threadGroupsEnabled === true,
-        captainModeEnabled: config?.settings.captainModeEnabled === true,
+        captainsEnabled: config?.settings.captainsEnabled === true,
       };
     };
     const next = new Map<EnvironmentId, ThreadRowPermissions>();

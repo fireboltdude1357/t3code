@@ -106,8 +106,9 @@ export const positionInput = (
   keepExisting: item.status === "pending",
   moveToEnd,
   ...(runOrdinal === undefined ? {} : { runOrdinal }),
-  // Clients can drop items ahead of the first run as unloaded history. Keep captain role
-  // changes and requests, replies and delivery errors without a run at the end instead.
+  // A request that belongs to no run, its reply, a failed delivery of that reply, and a captain's
+  // change of role are news. Clients would take a position ahead of the first run for history
+  // they have not loaded, and drop it.
   ...(item.runId === null &&
   (item.id.startsWith(CAPTAIN_ROLE_ITEM_PREFIX) ||
     (item.nodeId !== null &&

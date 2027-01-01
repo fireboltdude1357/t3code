@@ -1,13 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
-import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 
 describe("Spec: Captains", () => {
   const story = Story.make({
     name: "captain",
-    settings: { captainModeEnabled: true },
+    settings: { captainsEnabled: true },
     providers: { codex: { driver: "codex", reportsSteerAcceptance: true } },
   });
   const captain = Thread.ref("captain");
@@ -50,6 +50,7 @@ describe("Spec: Captains", () => {
       }),
       Story.succeed(Provider.steerTurn),
       Story.emit(Provider.steerUpdated(captain, { status: "completed" })),
+      Story.when(Thread.askUser(captain, "Ship iOS without it?", ["Yes", "No"])),
       Story.emit(sent("told", "Android is on hold.")),
       Story.emit(Provider.turnCompleted(captain)),
       Story.shell(captain, (shell) => {
@@ -60,18 +61,24 @@ describe("Spec: Captains", () => {
       Story.when(Thread.queue(captain, "a worker finished", { createdBy: "agent" })),
       Story.turnStarts(
         captain,
-        /^a worker finished\n\n\[[^[]*only if the user needs an answer, outcome, or plan change\. [^[]*\]$/,
+        /^a worker finished\n\n\[[^[]*only when a request finishes[^[]*\]$/,
       ),
       Story.emit(Provider.assistantMessage(captain, "Noted, nothing to report.")),
       Story.emit(Provider.turnCompleted(captain)),
       Story.shell(captain, (shell) => {
         assert.isTrue(shell?.latestRunQuiet);
+        // What it said before is still there to read.
+        assert.isNotNull(shell?.lastResultAt ?? null);
       }),
 
+      // Its question is still open, and closes with the role.
       Story.advance("1 minute"),
       Story.when(Thread.captain(captain, false)),
       Story.call(Provider.unloadThread, { threadId: captain }),
       Story.succeed(Provider.unloadThread),
+      Story.shell(captain, (shell) => {
+        assert.isNull(shell?.pendingRuntimeRequest ?? null);
+      }),
       Story.when(Thread.send(captain, "thanks")),
       Story.turnStarts(captain, /^thanks\n\n\[T3 Code: You are no longer a captain/),
       Story.emit(Provider.turnCompleted(captain)),
@@ -215,10 +222,46 @@ describe("Spec: Captains", () => {
     ),
   );
 
+  it.effect("a conversation that knew the captain hears that the role ended", () => {
+    const codexModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+    const claudeModel = {
+      instanceId: ProviderInstanceId.make("claude"),
+      model: "claude-sonnet-4-6",
+    };
+    const switching = Story.make({
+      name: "captain-switch",
+      settings: { captainsEnabled: true },
+      defaultModel: codexModel,
+      providers: { codex: { driver: "codex" }, claude: { driver: "claudeAgent" } },
+    });
+    const { codex, claude } = switching.providers;
+    return switching(
+      Story.when(Thread.create(captain, { captain: true })),
+      Story.when(Thread.send(captain, "ship the release")),
+      Story.turnStarts(captain, /You are this thread's captain/, { provider: codex }),
+      Story.emit(sent("ready", "On it.")),
+      Story.emit(Provider.turnCompleted(captain)),
+      Story.advance("1 minute"),
+      Story.when(Thread.captain(captain, false)),
+      Story.call(codex.unloadThread, { threadId: captain }),
+      Story.succeed(codex.unloadThread),
+      Story.when(Thread.switchProvider(captain, claudeModel)),
+      Story.when(Thread.send(captain, "thanks")),
+      Story.turnStarts(captain, /thanks/, { provider: claude }),
+      Story.emit(Provider.turnCompleted(captain)),
+      Story.advance("1 minute"),
+      Story.when(Thread.switchProvider(captain, codexModel)),
+      Story.when(Thread.send(captain, "bye")),
+      Story.call(claude.unloadThread, { threadId: captain }),
+      Story.succeed(claude.unloadThread),
+      Story.turnStarts(captain, /You are no longer a captain/, { provider: codex }),
+    );
+  });
+
   it.effect("starts no captain while the lab is off", () =>
     Story.make({ name: "captain-off" })(
       Story.when(Thread.create(captain, { captain: true })),
-      Story.rejected("OrchestratorDispatchError", /Captain mode is off/),
+      Story.rejected("OrchestratorDispatchError", /T3 Captains is off/),
     ),
   );
 
@@ -319,6 +362,67 @@ describe("Spec: Captains", () => {
       ),
     );
 
+    it.effect("a captain that had not run yet hears how a thread moved to it ends", () =>
+      story(
+        Story.when(Thread.create(captain, { captain: true })),
+        Story.runningTurn(thread, "fix the login crash"),
+        Story.when(Thread.moveToCaptain(thread, captain)),
+        Story.when(Thread.send(captain, "watch it")),
+        Story.turnStarts(captain, /assigned these threads to you/),
+        Story.emit(sent("watching", "Watching it.")),
+        Story.emit(Provider.turnCompleted(captain)),
+        Story.emit(Provider.assistantMessage(thread, "The crash is fixed.")),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.turnStarts(captain, /The crash is fixed/),
+      ),
+    );
+
+    it.effect.each([{ during: "its first run" }, { during: "no run" }])(
+      "Stop during $during is final for a captain that had not run when it took a thread over",
+      ({ during }) => {
+        const idle = during === "no run";
+        const end = Story.emit(Provider.turnCompleted(captain));
+        return story(
+          Story.when(Thread.create(captain, { captain: true })),
+          Story.runningTurn(thread, "fix the login crash"),
+          Story.when(Thread.moveToCaptain(thread, captain)),
+          Story.when(Thread.send(captain, "watch it")),
+          Story.turnStarts(captain, /assigned these threads to you/),
+          Story.emit(sent("watching", "Watching it.")),
+          ...(idle ? [end] : []),
+          Story.when(Thread.stop(captain)),
+          Story.call(Provider.interruptTurn, { threadId: captain }),
+          Story.succeed(Provider.interruptTurn),
+          ...(idle ? [] : [Story.emit(Provider.turnInterrupted(captain))]),
+          Story.call(Provider.interruptTurn, { threadId: thread }),
+          Story.succeed(Provider.interruptTurn),
+          Story.emit(Provider.turnInterrupted(thread)),
+          Story.runs(thread, ["interrupted"]),
+          Story.runs(captain, [idle ? "completed" : "interrupted"]),
+        );
+      },
+    );
+
+    it.effect("another agent's work in a moved thread does not wake the captain", () =>
+      story(
+        ...startCaptain,
+        Story.runningTurn(thread, "fix the login crash"),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.advance("10 seconds"),
+        Story.when(Thread.moveToCaptain(thread, captain)),
+        Story.when(
+          Thread.send(thread, "peer check", {
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: Thread.ref("peer"),
+          }),
+        ),
+        Story.turnStarts(thread, /peer check/),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.runs(captain, ["completed"]),
+      ),
+    );
+
     it.effect("a thread moved to a captain that is stopping goes on", () =>
       story(
         ...startCaptain,
@@ -413,6 +517,64 @@ describe("Spec: Captains", () => {
       );
     });
 
+    it.effect("a captain hears of a thread that waited for its subagent when it moved", () => {
+      const worker = Thread.ref("moved-worker");
+      return story(
+        ...startCaptain,
+        Story.runningTurn(thread, "fix the login crash"),
+        Story.when(Thread.delegate(thread, "find the cause", { as: worker })),
+        Story.turnStarts(worker),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.when(Thread.moveToCaptain(thread, captain)),
+        Story.shell(captain, (shell) => {
+          assert.strictEqual(shell?.runningSubagentCount, 1);
+        }),
+        Story.emit(Provider.assistantMessage(worker, "A null token.")),
+        Story.emit(Provider.turnCompleted(worker)),
+        Story.turnStarts(thread, /A null token/),
+        Story.emit(Provider.assistantMessage(thread, "The crash is fixed.")),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.turnStarts(captain, /The crash is fixed/),
+      );
+    });
+
+    it.effect("a provider's own subagent does not report to the captain on its own", () => {
+      const native = Thread.ref("native");
+      return story(
+        ...startCaptain,
+        Story.runningTurn(thread, "fix the login crash"),
+        Story.emit(Provider.nativeChild(thread, { child: native, status: "running" })),
+        Story.emit(Provider.assistantMessage(thread, "An agent looks for the cause.")),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.when(Thread.moveToCaptain(thread, captain)),
+        // The thread's next turn, which its provider starts, is what the captain hears of.
+        Story.emit(Provider.nativeChild(thread, { child: native, status: "completed" })),
+        Story.advance("1 minute"),
+        Story.runs(captain, ["completed"]),
+      );
+    });
+
+    it.effect("a captain hears what a schedule found in a thread it took over", () => {
+      const nightly = { scheduledTaskId: ScheduledTaskId.make("scheduled-task:nightly") };
+      return story(
+        ...startCaptain,
+        Story.runningTurn(thread, "fix the login crash"),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.advance("10 seconds"),
+        Story.when(Thread.moveToCaptain(thread, captain)),
+        Story.when(Thread.send(thread, "is main green?", nightly)),
+        Story.turnStarts(thread, /is main green/),
+        Story.emit(Provider.turnCompleted(thread)),
+        // A check that found nothing wakes nobody.
+        Story.runs(captain, ["completed"]),
+        Story.when(Thread.send(thread, "and now?", nightly)),
+        Story.turnStarts(thread, /and now/),
+        Story.emit(Provider.assistantMessage(thread, "The login test fails on main.")),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.turnStarts(captain, /The login test fails on main/),
+      );
+    });
+
     it.effect(
       "Stop reaches work under a thread that was idle when the captain took it over",
       () => {
@@ -425,6 +587,8 @@ describe("Spec: Captains", () => {
           Story.emit(Provider.turnCompleted(thread)),
           Story.when(Thread.moveToCaptain(thread, captain)),
           Story.when(Thread.stop(captain)),
+          Story.call(Provider.interruptTurn, { threadId: captain }),
+          Story.succeed(Provider.interruptTurn),
           Story.call(Provider.interruptTurn, { threadId: worker }),
           Story.succeed(Provider.interruptTurn),
           Story.emit(Provider.turnInterrupted(worker)),
@@ -435,52 +599,148 @@ describe("Spec: Captains", () => {
       },
     );
 
-    it.effect("deleting a captain keeps the threads it took over", () => {
-      const worker = Thread.ref("captain-worker");
-      return story(
-        ...startCaptain,
-        Story.runningTurn(thread, "fix the login crash"),
-        Story.when(Thread.moveToCaptain(thread, captain)),
-        Story.when(Thread.send(captain, "write the notes")),
-        Story.turnStarts(captain),
-        Story.when(Thread.delegate(captain, "draft them", { as: worker })),
-        Story.turnStarts(worker),
-        Story.when(Thread.delete(captain)),
-        Story.call(Provider.unloadThread, { threadId: worker }),
-        Story.succeed(Provider.unloadThread),
-        Story.call(Provider.unloadThread, { threadId: captain }),
-        Story.succeed(Provider.unloadThread),
-        Story.call(Provider.unloadThread, { threadId: worker }),
-        Story.succeed(Provider.unloadThread),
-        Story.projection(worker, ({ thread }) => assert.isNotNull(thread.deletedAt)),
-        runBy(null),
-        Story.runs(thread, ["running"]),
-      );
-    });
-
-    it.effect("archiving a captain gives back the threads it took over", () =>
+    it.effect("deleting a captain deletes the threads it took over", () =>
       story(
         ...startCaptain,
         Story.runningTurn(thread, "fix the login crash"),
         Story.emit(Provider.turnCompleted(thread)),
         Story.advance("10 seconds"),
         Story.when(Thread.moveToCaptain(thread, captain)),
-        Story.when(Thread.send(captain, "what is left?")),
-        Story.turnStarts(captain, /assigned these threads to you/),
-        Story.emit(sent("left", "Nothing.")),
-        Story.emit(Provider.turnCompleted(captain)),
-        Story.when(Thread.archive(captain)),
+        Story.when(Thread.delete(captain)),
         Story.call(Provider.unloadThread, { threadId: captain }),
         Story.succeed(Provider.unloadThread),
-        runBy(null),
-        Story.projection(thread, ({ thread }) => assert.isNull(thread.archivedAt)),
-        markers(["Took over thread:moved", "Gave back thread:moved"]),
-        Story.when(Thread.unarchive(captain)),
-        runBy(null),
-        Story.when(Thread.send(captain, "hi")),
-        Story.turnStarts(captain, /took these threads back/),
+        Story.call(Provider.unloadThread, { threadId: thread }),
+        Story.succeed(Provider.unloadThread),
+        Story.projection(thread, ({ thread }) => assert.isNotNull(thread.deletedAt)),
       ),
     );
+
+    it.effect("a captain that continues on another machine gives back its threads", () =>
+      story(
+        ...startCaptain,
+        Story.runningTurn(thread, "fix the login crash"),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.advance("10 seconds"),
+        Story.when(Thread.moveToCaptain(thread, captain)),
+        Story.when(Thread.send(thread, "write the notes")),
+        Story.turnStarts(thread),
+        Story.when(Thread.movedAway(captain)),
+        runBy(null),
+        Story.shell(captain, (shell) => {
+          assert.isUndefined(shell?.runningSubagentCount);
+        }),
+      ),
+    );
+
+    it.effect("a captain hears once from a thread that sees its pull request through", () => {
+      const worker = Thread.ref("captain-worker");
+      return story(
+        ...startCaptain,
+        Story.when(Thread.send(captain, "fix the login crash")),
+        Story.turnStarts(captain),
+        Story.when(Thread.delegate(captain, "fix it", { as: worker })),
+        Story.turnStarts(worker),
+        Story.emit(sent("started", "On it.")),
+        Story.emit(Provider.turnCompleted(captain)),
+        Story.emit(Provider.assistantMessage(worker, "Fixed locally.")),
+        Story.emit(Provider.turnCompleted(worker)),
+        Story.turnStarts(captain, /Fixed locally/),
+        Story.emit(Provider.turnCompleted(captain)),
+        Story.advance("10 seconds"),
+
+        // The thread gets more work, opens a pull request and waits for its checks.
+        Story.when(
+          Thread.send(worker, "open a PR", {
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: captain,
+          }),
+        ),
+        Story.turnStarts(worker, /open a PR/),
+        Story.when(Thread.watchPr(worker, 7)),
+        Story.emit(Provider.assistantMessage(worker, "Opened #7, waiting on its checks.")),
+        Story.emit(Provider.turnCompleted(worker)),
+        Story.advance("10 seconds"),
+        Story.when(
+          Thread.prNews(worker, 7, "CI failed on #7", { outcome: "failed", checksPending: true }),
+        ),
+        Story.turnStarts(worker, /CI failed/),
+        Story.emit(Provider.assistantMessage(worker, "Fixed the test.")),
+        Story.emit(Provider.turnCompleted(worker)),
+        Story.advance("10 seconds"),
+        Story.runs(captain, ["completed", "completed", "completed"]),
+        Story.when(
+          Thread.prNews(worker, 7, "CI passed on #7", { outcome: "updated", checksPending: false }),
+        ),
+        Story.turnStarts(worker, /CI passed/),
+        Story.runs(captain, ["completed", "completed", "completed"]),
+        Story.emit(Provider.assistantMessage(worker, "#7 is ready to merge.")),
+        Story.emit(Provider.turnCompleted(worker)),
+        Story.turnStarts(captain, /#7 is ready to merge/),
+        Story.emit(Provider.turnCompleted(captain)),
+        Story.advance("10 seconds"),
+
+        // Trouble after the thread reported is news of its own.
+        Story.when(
+          Thread.prNews(worker, 7, "CI failed again on #7", {
+            outcome: "failed",
+            checksPending: false,
+          }),
+        ),
+        Story.turnStarts(worker, /CI failed again/),
+        Story.emit(Provider.assistantMessage(worker, "main broke #7.")),
+        Story.emit(Provider.turnCompleted(worker)),
+        Story.turnStarts(captain, /main broke #7/),
+        Story.emit(Provider.turnCompleted(captain)),
+        Story.advance("10 seconds"),
+        Story.when(
+          Thread.prNews(worker, 7, "New review on #7", {
+            outcome: "updated",
+            checksPending: false,
+          }),
+        ),
+        Story.turnStarts(worker, /New review/),
+        Story.emit(Provider.assistantMessage(worker, "The review asks for a rewrite.")),
+        Story.emit(Provider.turnCompleted(worker)),
+        Story.turnStarts(captain, /asks for a rewrite/),
+      );
+    });
+
+    for (const [name, leave] of [
+      ["archived", Thread.archive],
+      ["settled", Thread.settle],
+    ] as const) {
+      it.effect(
+        `the threads of a captain that is ${name} stop watching their pull requests`,
+        () => {
+          const worker = Thread.ref("captain-worker");
+          return story(
+            ...startCaptain,
+            Story.when(Thread.send(captain, "fix the login crash")),
+            Story.turnStarts(captain),
+            Story.when(Thread.delegate(captain, "fix it and open a PR", { as: worker })),
+            Story.turnStarts(worker),
+            Story.emit(sent("started", "On it.")),
+            Story.emit(Provider.turnCompleted(captain)),
+            Story.when(Thread.watchPr(worker, 7)),
+            Story.emit(Provider.assistantMessage(worker, "Opened #7, waiting on its checks.")),
+            Story.emit(Provider.turnCompleted(worker)),
+            Story.advance("10 seconds"),
+            Story.when(leave(captain)),
+            Story.call(Provider.unloadThread, { threadId: captain }),
+            Story.succeed(Provider.unloadThread),
+            Story.advance("10 seconds"),
+            Story.projection(worker, ({ thread }) =>
+              assert.isUndefined(thread.pullRequests?.[0]?.watch),
+            ),
+            // Nothing wakes the captain about the watch that ended.
+            Story.runs(captain, ["completed", "completed"]),
+            Story.when(Thread.watchPr(worker, 7)),
+            Story.rejected("OrchestratorDispatchError", /settled or archived/),
+          );
+        },
+      );
+    }
 
     it.effect("a captain hears what the user wrote straight to its thread", () =>
       story(

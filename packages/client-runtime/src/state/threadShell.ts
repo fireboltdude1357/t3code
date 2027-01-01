@@ -92,7 +92,7 @@ export function isShownUnderParent(
  * Keys of the copies that moved threads left behind, where this client also lists a thread
  * they continue as. They are one conversation, so lists show only where it continues. A copy
  * whose continuation the client cannot list stays, and opening it follows the move, unless
- * `movedCopyKeysAtom` dropped it because the continuation was archived or deleted.
+ * `movedCopyKeysAtom` dropped it because the continuation was archived, deleted or taken over by a captain.
  */
 export function movedThreadCopyKeys(
   threads: ReadonlyArray<

@@ -1574,7 +1574,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   readonly canMoveThreads: boolean;
   /** The thread's machine has Thread groups on and this connection may change its threads. */
   readonly canGroupThreads?: boolean;
-  readonly captainModeEnabled?: boolean;
+  readonly captainsEnabled?: boolean;
   /** The listed groups by name, for Add to group. */
   readonly threadGroups?: ReadonlyArray<ThreadGroup>;
   readonly reorderSupported?: boolean;
@@ -2007,7 +2007,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       ...(grouped ? [{ id: "group:remove", title: gt`Remove from group`, image: "minus" }] : []),
     ];
   }, [gt, props.canGroupThreads, props.threadGroups, thread.group]);
-  const captain = captainMenuState(thread, props.captainModeEnabled === true);
+  const captain = captainMenuState(thread, props.captainsEnabled === true);
   const captains = useAtomValue(joinableCaptainsAtom);
   const captainMove = useMemo(
     () => captainMoveMenu(captainsFor([thread], captains, props.canMoveThreads), m),

@@ -193,7 +193,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { BackgroundThreadContext } from "./chat/backgroundThread";
+import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
@@ -232,7 +232,7 @@ import { DEFAULT_INTERACTION_MODE, type ChatMessage } from "../types";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useTheme } from "../hooks/useTheme";
 import { copyActiveReference } from "../lib/copyThreadReference";
-import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
+import { registerSnapShotComposer } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
 import { useRightPanelSheetLayout } from "../hooks/useRightPanelSheetLayout";
@@ -2109,6 +2109,7 @@ export default function ChatView(props: ChatViewProps) {
   const filesHead = gitStatusQuery.data?.headSha ?? gitStatusQuery.data?.refName ?? null;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
+  const hiddenThread = use(HiddenThreadContext);
   const ownerDocument = view.document;
   const scriptKeybindings =
     environmentById.get(environmentId)?.serverConfig?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS;
@@ -2311,11 +2312,28 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const onInterruptStable = useStableCallback(onInterrupt);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listener for the desktop snapshot event that focuses the composer
-  useEffect(
-    () => (embedded ? undefined : subscribeSnapShotComposerFocus(view, focusComposerStable)),
-    [embedded, view, focusComposerStable],
-  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the mounted composer, which desktop SnapShots pick as destination and focus
+  useEffect(() => {
+    const target = routeKind === "server" ? scopeThreadRef(environmentId, threadId) : draftId;
+    if (!composerMounted || hiddenThread || target === null) return;
+    return registerSnapShotComposer({
+      target,
+      pane: embedded
+        ? (workspaceLayoutElement?.closest<HTMLElement>("[data-side-chat-pane]") ?? null)
+        : null,
+      focus: focusComposerStable,
+    });
+  }, [
+    composerMounted,
+    hiddenThread,
+    embedded,
+    routeKind,
+    environmentId,
+    threadId,
+    draftId,
+    workspaceLayoutElement,
+    focusComposerStable,
+  ]);
   const insertArtifactTemplate = (template: CodexArtifactTemplate) => {
     const composer = composerRef.current;
     if (!composer) return;
@@ -3099,7 +3117,7 @@ export default function ChatView(props: ChatViewProps) {
     if (activeThreadRef === null) return;
     useComposerDraftStore
       .getState()
-      .addThreadContexts(activeThreadRef, [threadContextRecord(threadRef, title)], {
+      .addThreadContexts(composerDraftTarget, [threadContextRecord(threadRef, title)], {
         insertAtCaret: false,
       });
     focusComposerStable();
@@ -3254,14 +3272,14 @@ export default function ChatView(props: ChatViewProps) {
   };
   const toggleKeepFullHistoryStable = useStableCallback(toggleKeepFullHistory);
   const armFreshSessionStable = useStableCallback(() => armFreshSession(routeThreadKey));
-  const captainModeEnabled = serverConfig?.settings.captainModeEnabled === true;
-  const startsAsCaptain = isLocalDraftThread && captainModeEnabled && draftThread?.captain === true;
+  const captainsEnabled = serverConfig?.settings.captainsEnabled === true;
+  const startsAsCaptain = isLocalDraftThread && captainsEnabled && draftThread?.captain === true;
   const captainCommandAvailable =
     canRunThreadCommand &&
     (isLocalDraftThread
-      ? captainModeEnabled && !startsAsCaptain
+      ? captainsEnabled && !startsAsCaptain
       : activeThreadShell !== null &&
-        captainMenuState(activeThreadShell, captainModeEnabled) === false);
+        captainMenuState(activeThreadShell, captainsEnabled) === false);
   const setThreadCaptain = useSetThreadCaptain();
   const moveToCaptain = useMoveToCaptain();
   const becomeCaptainStable = useStableCallback(async () => {
@@ -4423,6 +4441,7 @@ export default function ChatView(props: ChatViewProps) {
               providerInstanceId: activeProviderInstanceId,
               thread: activeThreadRef,
               enabled: threadFindEnabled,
+              skipCaptainWork: captainView !== null,
             }}
             store={chatCanvasStore}
             rightPanelOpen={rightPanelOpen}

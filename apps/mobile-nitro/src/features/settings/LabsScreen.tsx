@@ -1,11 +1,9 @@
 import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
-import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -16,13 +14,13 @@ import {
   preferencesLoadedAtom,
   savePreferences,
 } from "../../state/preferences.ts";
-import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
+import { useEnvironmentScope } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import { saveEnvironmentSetting } from "./settingsWrites.ts";
 
 interface LabsEnvironment {
   readonly environmentId: EnvironmentId;
@@ -33,14 +31,7 @@ interface LabsEnvironment {
 type MachineBetaSetting =
   | "deleteOldToolCalls"
   | "threadGroupsEnabled"
-  | "captainModeEnabled"
   | "backgroundCompactionEnabled";
-
-const updateSettings = (environmentId: EnvironmentId, patch: ServerSettingsPatch) =>
-  runAtomCommand(appAtomRegistry, serverEnvironment.updateSettings, {
-    environmentId,
-    input: { patch },
-  });
 
 function useConnectedEnvironments(): ReadonlyArray<LabsEnvironment> {
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
@@ -67,9 +58,6 @@ export function LabsScreen() {
   const threadGroups = environments.filter(
     (entry) => entry.config.environment.capabilities.threadGroups,
   );
-  const captainMode = environments.filter(
-    (entry) => entry.config.environment.capabilities.captainMode === true,
-  );
   const oldToolCalls = environments.filter(
     (entry) => entry.config.environment.capabilities.deleteOldToolCalls === true,
   );
@@ -87,25 +75,6 @@ export function LabsScreen() {
               key={entry.environmentId}
               environment={entry}
               setting="threadGroupsEnabled"
-            />
-          ))}
-        </GroupedSection>
-      )}
-      {captainMode.length === 0 ? null : (
-        <GroupedSection
-          key="captain-mode"
-          title={m(msg`Beta: ${{ feature: m(msg("Captain mode")) }}`)}
-          footer={m(
-            msg(
-              "A captain runs other threads for you and messages you only when it matters. Type /captain in a thread, or long-press one and choose Make captain.",
-            ),
-          )}
-        >
-          {captainMode.map((entry) => (
-            <MachineBetaRow
-              key={entry.environmentId}
-              environment={entry}
-              setting="captainModeEnabled"
             />
           ))}
         </GroupedSection>
@@ -235,7 +204,12 @@ function MachineBetaRow(props: {
         : {})}
       value={environment.config.settings[setting] === true}
       disabled={managed || !writable}
-      onChange={(value) => updateSettings(environment.environmentId, { [setting]: value })}
+      onChange={(value) =>
+        saveEnvironmentSetting(
+          { ...environment, settings: environment.config.settings },
+          { [setting]: value },
+        )
+      }
     />
   );
 }

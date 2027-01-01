@@ -1534,6 +1534,12 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       requeuedIfUnread: true,
       end: "completed" as const,
     },
+    {
+      codex: "records it, then fails the request after Stop",
+      recorded: true,
+      rejected: true,
+      end: "interrupted" as const,
+    },
   ])("a steer stays pending until Codex records it: Codex $codex", (scenario) =>
     Effect.gen(function* () {
       const steerMessageId = MessageId.make("message-steer-delivery");
@@ -1594,9 +1600,9 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           ...("requeuedIfUnread" in scenario ? { requeuedIfUnread: true } : {}),
         })
         .pipe(Effect.exit);
-      assert.equal(Exit.isFailure(steered), scenario.rejected);
+      assert.equal(Exit.isFailure(steered), scenario.rejected && !scenario.recorded);
       assert.equal((yield* turn.awaitTerminal()).status, scenario.end);
-      if (scenario.recorded) {
+      if (scenario.recorded && scenario.end === "completed") {
         const suggestion = yield* harness.awaitEventOf("prompt_suggestion.updated");
         assert.equal(suggestion.runId, turn.runId);
       }
@@ -2128,6 +2134,71 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("switches off Codex's own MCP servers when the session disables external servers", () =>
+    Effect.gen(function* () {
+      const scenario = "disable-external-mcp-servers";
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-codex-mcp"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret-codex-token",
+        browserToolsAvailable: false,
+        tools: {
+          servers: [],
+          disabledSkills: [],
+          disableExternalMcpServers: true,
+          fingerprint: "disable-external",
+        },
+      });
+      const { controller } = yield* openCodexHarness({
+        scenario,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "config/read"
+              ? Effect.succeed({
+                  config: {
+                    mcp_servers: {
+                      envprobe: { command: "python3", env: { FOO: "bar" } },
+                      remote: { url: "https://example.com/mcp" },
+                      "dotted.name": { command: "node" },
+                    },
+                  },
+                  origins: {},
+                })
+              : fallback(),
+        },
+      });
+      const startParams = controller.requests().find((request) => request.method === "thread/start")
+        ?.params as { readonly config?: Record<string, unknown> };
+      const config = startParams?.config ?? {};
+      assert.equal(config["mcp_servers.envprobe.enabled"], false);
+      assert.equal(config["mcp_servers.remote.enabled"], false);
+      // Codex splits override keys on dots, so a dotted name can't be switched off.
+      assert.isUndefined(config["mcp_servers.dotted.name.enabled"]);
+      // Switched-off stdio servers don't get the thread id either.
+      assert.isUndefined(config["mcp_servers.envprobe.env.T3CODE_THREAD_ID"]);
+      assert.equal(config[T3_THREAD_ENV_KEY], `thread-${scenario}`);
+      assert.deepEqual(config["mcp_servers.t3-code"], {
+        url: "http://127.0.0.1:43123/mcp",
+        tool_timeout_sec: 3_900,
+        http_headers: { Authorization: "Bearer secret-codex-token" },
+        disabled_tools: ["t3_thread_wait", "delegate_task"],
+      });
+      assert.deepEqual(config["mcp_servers.t3-code-direct"], {
+        url: "http://127.0.0.1:43123/mcp",
+        tool_timeout_sec: 3_900,
+        http_headers: {
+          Authorization: "Bearer secret-codex-token",
+          "t3-direct-tools": "1",
+        },
+        enabled_tools: ["t3_thread_wait", "delegate_task"],
+        omit_tools_from: ["code_mode", "deferred"],
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect(
     "reloads a changed MCP command on the same Codex thread once background work ends",
     () =>
@@ -2236,71 +2307,6 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           "http://127.0.0.1:43123/mcp/up/~sender",
         );
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect("switches off Codex's own MCP servers when the session disables external servers", () =>
-    Effect.gen(function* () {
-      const scenario = "disable-external-mcp-servers";
-      yield* (yield* McpProviderSessions.McpProviderSessions).set({
-        environmentId: EnvironmentId.make("environment-codex-mcp"),
-        threadId: ThreadId.make(`thread-${scenario}`),
-        providerSessionId: `provider-session-${scenario}`,
-        providerInstanceId: ProviderInstanceId.make("codex"),
-        endpoint: "http://127.0.0.1:43123/mcp",
-        authorizationHeader: "Bearer secret-codex-token",
-        browserToolsAvailable: false,
-        tools: {
-          servers: [],
-          disabledSkills: [],
-          disableExternalMcpServers: true,
-          fingerprint: "disable-external",
-        },
-      });
-      const { controller } = yield* openCodexHarness({
-        scenario,
-        client: {
-          onRequest: (method, _params, _ctrl, fallback) =>
-            method === "config/read"
-              ? Effect.succeed({
-                  config: {
-                    mcp_servers: {
-                      envprobe: { command: "python3", env: { FOO: "bar" } },
-                      remote: { url: "https://example.com/mcp" },
-                      "dotted.name": { command: "node" },
-                    },
-                  },
-                  origins: {},
-                })
-              : fallback(),
-        },
-      });
-      const startParams = controller.requests().find((request) => request.method === "thread/start")
-        ?.params as { readonly config?: Record<string, unknown> };
-      const config = startParams?.config ?? {};
-      assert.equal(config["mcp_servers.envprobe.enabled"], false);
-      assert.equal(config["mcp_servers.remote.enabled"], false);
-      // Codex splits override keys on dots, so a dotted name can't be switched off.
-      assert.isUndefined(config["mcp_servers.dotted.name.enabled"]);
-      // Switched-off stdio servers don't get the thread id either.
-      assert.isUndefined(config["mcp_servers.envprobe.env.T3CODE_THREAD_ID"]);
-      assert.equal(config[T3_THREAD_ENV_KEY], `thread-${scenario}`);
-      assert.deepEqual(config["mcp_servers.t3-code"], {
-        url: "http://127.0.0.1:43123/mcp",
-        tool_timeout_sec: 3_900,
-        http_headers: { Authorization: "Bearer secret-codex-token" },
-        disabled_tools: ["t3_thread_wait", "delegate_task"],
-      });
-      assert.deepEqual(config["mcp_servers.t3-code-direct"], {
-        url: "http://127.0.0.1:43123/mcp",
-        tool_timeout_sec: 3_900,
-        http_headers: {
-          Authorization: "Bearer secret-codex-token",
-          "t3-direct-tools": "1",
-        },
-        enabled_tools: ["t3_thread_wait", "delegate_task"],
-        omit_tools_from: ["code_mode", "deferred"],
-      });
-    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("asks Codex to refresh MCP tools when a server says its list changed", () =>
@@ -3062,10 +3068,33 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
 
   it.effect("compacts Codex with the native RPC and completes the compaction turn", () =>
     Effect.gen(function* () {
-      const { harness, thread } = yield* openCodexHarness({
+      const { harness, thread, controller } = yield* openCodexHarness({
         scenario: "native-compaction",
+        models: Effect.succeed([
+          {
+            slug: "gpt-switched-to",
+            name: "GPT",
+            isCustom: false,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "serviceTier",
+                  label: "Service Tier",
+                  type: "select",
+                  options: [{ id: "default", label: "Standard" }],
+                  currentValue: "default",
+                },
+              ],
+            },
+          },
+        ]),
         client: {
           onRequest: (method, params, ctrl, fallback) => {
+            if ((params as { readonly model?: string }).model === "gpt-refused") {
+              return Effect.fail(
+                codexRpcError(method, -32600, "Invalid request: unknown variant `x`, expected `y`"),
+              );
+            }
             if (method !== "thread/compact/start") return fallback();
             const threadId = (params as { readonly threadId: string }).threadId;
             return ctrl
@@ -3115,8 +3144,16 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
           },
         },
       });
-      const turn = yield* thread.compact("/compact");
+      const turn = yield* thread.compact("/compact", {
+        modelSelection: { ...CODEX_TEST_MODEL_SELECTION, model: "gpt-switched-to" },
+      });
       assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      // The compact request names no model, so the switched one has to reach the thread first.
+      const [settings, compact] = controller.requests().slice(-2);
+      assert.equal(settings?.method, "thread/settings/update");
+      assert.propertyVal(settings?.params, "model", "gpt-switched-to");
+      assert.propertyVal(settings?.params, "serviceTier", "default");
+      assert.equal(compact?.method, "thread/compact/start");
       const items = harness
         .eventsOf("turn_item.updated")
         .flatMap((event) => (event.turnItem.type === "compaction" ? [event.turnItem] : []));
@@ -3127,6 +3164,14 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
       assert.equal(items[1]?.beforeTokenCount, 175_000);
       assert.equal(items[1]?.afterTokenCount, 19_000);
       assert.equal(items[0]?.id, items[1]?.id);
+
+      // A refused setting is not a Codex without the request, so nothing compacts on the old model.
+      yield* thread
+        .compact("/compact", {
+          modelSelection: { ...CODEX_TEST_MODEL_SELECTION, model: "gpt-refused" },
+        })
+        .pipe(Effect.flip);
+      assert.equal(controller.requests().at(-1)?.method, "thread/settings/update");
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 

@@ -60,9 +60,9 @@ import { useEnvironmentProvidersIgnoringCheckedAt } from "~/state/environments";
 import { useLinkedThreadOpener } from "~/state/linkedThreadView";
 import { useEnvironmentScope } from "~/state/session";
 import {
+  environmentThreadShells,
   captainRequestsAtom,
   captainRequestThreadsAtom,
-  environmentThreadShells,
   threadEnvironment,
   threadFamilies,
 } from "~/state/threads";
