@@ -3241,7 +3241,7 @@ export const layer: Layer.Layer<
                         messageRunIds: [earlierRunId],
                         forkSource: {
                           point: { type: "run", runId: earlierRunId },
-                          withLaterWork: true,
+                          withEarlierTurn: true,
                         },
                       },
                     );
