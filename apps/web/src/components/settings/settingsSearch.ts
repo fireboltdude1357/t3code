@@ -597,6 +597,15 @@ const SETTINGS_ROWS = [
     ],
   },
   {
+    id: "captain-mode",
+    title: msg("Captain mode"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("beta captain coordinator orchestrator manager agents delegate threads message user"),
+    ],
+  },
+  {
     id: "boring-sidebar-multiline",
     title: msg("Two-line folder rows"),
     to: "/settings/general",
