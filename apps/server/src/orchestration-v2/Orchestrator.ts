@@ -630,16 +630,30 @@ export type QueuedRunEditCommand = Extract<
   /** An agent rewords the text without seeing what its links carry, so omitted ones are kept. */
   readonly keepContextLinks?: true;
 };
+export type ThreadGroupSetCommand = Extract<
+  OrchestrationV2Command,
+  { readonly type: "thread.group.set" }
+> & {
+  /** Rejected when another thread is in `expectedGroup` as the change commits. */
+  readonly onlyIfAlone?: true;
+};
 type DispatchCommand =
   | Exclude<
       OrchestrationV2ServerCommand,
-      { readonly type: "run.interrupt" | "queued-run.edit" | "thread.metadata.update" }
+      {
+        readonly type:
+          | "run.interrupt"
+          | "queued-run.edit"
+          | "thread.metadata.update"
+          | "thread.group.set";
+      }
     >
   | (Extract<OrchestrationV2ServerCommand, { readonly type: "thread.metadata.update" }> & {
       readonly automaticLimitRecovery?: true;
     })
   | RunInterruptCommand
-  | QueuedRunEditCommand;
+  | QueuedRunEditCommand
+  | ThreadGroupSetCommand;
 
 /** Chips that are words of the sentence. Rewording it may drop them, unlike something attached. */
 const SENTENCE_CHIP_KINDS = new Set(["mention", "skill", "environment"]);
@@ -14278,7 +14292,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     if (queuedQuestionRuns.length > 0) {
       const questionRecords = yield* projectionStore
-        .getThreadRecords(command.parentThreadId, ["nodes", "attempts"], {
+        .getThreadRecords(command.parentThreadId, ["runs", "nodes", "attempts"], {
+          runStatuses: [],
+          includeLatestExecutedRun: true,
           nodeIds: queuedQuestionRuns.flatMap((run) =>
             run.rootNodeId === null ? [] : [run.rootNodeId],
           ),
@@ -14298,6 +14314,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           projection: questionRecords,
           run,
           now,
+          endedAt: latestExecutedRun(questionRecords.runs)?.completedAt,
         });
       }
     }
@@ -16563,7 +16580,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : {}),
       });
     }
-    yield* emitQueuedRunCancellation({ command, events, projection, run: queuedRun, now });
+    const notification = queuedMessage?.notification;
+    const withdrawsQuestion =
+      notification?.source.kind === "delegated_task" && notification.outcome === "updated";
+    // Finding the last run scans the thread's history, so only a withdrawn question does it.
+    const executedRuns = withdrawsQuestion
+      ? (yield* loadProjectionForCommand(command, ["runs"], {
+          runStatuses: [],
+          includeLatestExecutedRun: true,
+        })).runs
+      : [];
+    yield* emitQueuedRunCancellation({
+      command,
+      events,
+      projection,
+      run: queuedRun,
+      now,
+      endedAt: latestExecutedRun(executedRuns)?.completedAt,
+    });
     const emitEvent = emit(events, command);
     const guest = queuedMessage?.context?.guest;
     if (guest !== undefined) {
@@ -22332,6 +22366,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(plan.updateDelegatedCompletionOnlyRunId === undefined
           ? {}
           : { updateDelegatedCompletionOnlyRunId: plan.updateDelegatedCompletionOnlyRunId }),
+        ...(command.type === "thread.group.set" && command.onlyIfAlone && command.expectedGroup
+          ? { unlessGroupShared: command.expectedGroup.id }
+          : {}),
       })
       .pipe(
         Effect.mapError(
