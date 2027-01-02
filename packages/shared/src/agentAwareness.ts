@@ -1,4 +1,5 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { threadBotName } from "@t3tools/contracts/botThreads";
 import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
@@ -160,7 +161,9 @@ export interface ProjectThreadAwarenessV2Input {
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
     | "delegatedFrom"
+    | "hasActionableProposedPlan"
     | "id"
+    | "interactionMode"
     | "lineage"
     | "latestRunBackgroundWake"
     | "latestRunQuiet"
@@ -209,6 +212,16 @@ export function projectThreadAwarenessV2(
       phase === "failed" ||
       (phase === "running" && runStatus === "completed")) &&
     !backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])
+  ) {
+    return null;
+  }
+  // Bot threads stay silent: their running state is published as a quiet
+  // baseline, but finishing or failing is no news unless a plan waits on the
+  // user. Approvals and questions alert as usual.
+  if (
+    threadBotName(thread.id) !== null &&
+    (phase === "completed" || phase === "failed") &&
+    !(thread.interactionMode === "plan" && thread.hasActionableProposedPlan)
   ) {
     return null;
   }
