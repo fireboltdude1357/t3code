@@ -269,6 +269,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   ).map((scope) => ({
     key: scope.key,
     label: scope.title,
+    offline: scope.offline,
   }));
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -898,7 +899,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
 
   const recentSearchesOverlay = (
     <RecentSearchList
-      active={searchActive && !searching}
+      active={searchActive}
+      hasQuery={searching}
       onSelect={props.onSearchQueryChange}
       surface="drawer"
       contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : "never"}

@@ -3959,6 +3959,19 @@ it.effect("SQL list older settled threads below a cursor", () =>
       threadIds: [],
       counts: [{ projectId: ProjectId.make("project:b"), count: 2, botCount: 0 }],
     });
+    // A client without the delegating environment lists its tasks on their own.
+    const withRemote = {
+      before,
+      projectIds: [ProjectId.make("project:b")],
+      delegatedFromEnvironmentIds: [EnvironmentId.make("remote")],
+    };
+    assert.deepEqual(
+      (yield* store.listOlderSettledThreads({ ...withRemote, limit: 5 })).threadIds,
+      [id("bot:Medic:user"), id("d"), id("remote")],
+    );
+    assert.deepEqual((yield* store.listOlderSettledThreads({ ...withRemote, limit: 0 })).counts, [
+      { projectId: ProjectId.make("project:b"), count: 3, botCount: 0 },
+    ]);
     // Thread lists hide a workflow's steps, so a settled one is neither counted nor paged in.
     yield* createThread({ name: "step", project: "project:b", settledDay: 4, workflowStep: true });
     const step = (yield* store.listActiveShellIndex()).find((entry) => entry.id === id("step"));
