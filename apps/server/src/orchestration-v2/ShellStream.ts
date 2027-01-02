@@ -1,11 +1,12 @@
 import * as ProgressBuffer from "./ProgressBuffer.ts";
 import type { ApplicationStoredEvent } from "@t3tools/contracts/applicationEvent";
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type OrchestrationProjectShell,
   OrchestrationProjectShell as ProjectShellSchema,
 } from "@t3tools/contracts/orchestrationProject";
 import {
+  countOlderSettledByProject,
   type OrchestrationV2OlderSettledCount,
   type OrchestrationV2OlderSettledThreads,
   type OrchestrationV2ShellSnapshot,
@@ -301,18 +302,15 @@ function shellTrimFacts(
     }
   }
   const olderSettledBeforeMs = newestSettledCutMs(rows);
-  const counts = new Map<ProjectId, number>();
-  const delegatedCounts = new Map<
-    string,
-    { environmentId: EnvironmentId; projectId: ProjectId; count: number }
-  >();
+  const older: Array<ShellTrimRow> = [];
+  const delegated = new Map<EnvironmentId, Array<ShellTrimRow>>();
   const nestedSubagentAncestorIds = new Set<string>();
   for (const row of rows) {
     if (
       olderSettledBeforeMs !== undefined &&
       isOlderSettledThreadShell(row, olderSettledBeforeMs)
     ) {
-      counts.set(row.projectId, (counts.get(row.projectId) ?? 0) + 1);
+      older.push(row);
     }
     if (
       omitOlderDelegatedTasks &&
@@ -321,11 +319,9 @@ function shellTrimFacts(
       isOlderSettledDelegatedShell(row, olderSettledBeforeMs)
     ) {
       const { environmentId } = row.delegatedFrom;
-      const key = JSON.stringify([environmentId, row.projectId]);
-      const entry = delegatedCounts.get(key);
-      if (entry === undefined) {
-        delegatedCounts.set(key, { environmentId, projectId: row.projectId, count: 1 });
-      } else entry.count += 1;
+      const tasks = delegated.get(environmentId);
+      if (tasks === undefined) delegated.set(environmentId, [row]);
+      else tasks.push(row);
     }
     if (row.lineage.relationshipToParent === "subagent" && subagentParentIds.has(row.id)) {
       if (row.lineage.parentThreadId) nestedSubagentAncestorIds.add(row.lineage.parentThreadId);
@@ -337,8 +333,12 @@ function shellTrimFacts(
     remoteTaskParentIds,
     nestedSubagentAncestorIds,
     olderSettledBeforeMs,
-    olderSettledCounts: Array.from(counts, ([projectId, count]) => ({ projectId, count })),
-    olderDelegatedCounts: omitOlderDelegatedTasks ? [...delegatedCounts.values()] : undefined,
+    olderSettledCounts: countOlderSettledByProject(older),
+    olderDelegatedCounts: omitOlderDelegatedTasks
+      ? [...delegated].flatMap(([environmentId, tasks]) =>
+          countOlderSettledByProject(tasks).map((entry) => ({ environmentId, ...entry })),
+        )
+      : undefined,
   };
 }
 
