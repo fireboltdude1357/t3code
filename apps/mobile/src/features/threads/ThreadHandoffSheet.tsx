@@ -1,4 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import type { ListedCaptain } from "@t3tools/client-runtime/state/captain";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -11,6 +12,7 @@ import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../../components/ui/Button";
+import { moveThreadToCaptain } from "./threadCaptainActions";
 import { useHandoffProject } from "./useHandoffProject";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -25,14 +27,19 @@ import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 
 const TITLE = msg("Continue on another machine");
 
-type HandoffTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+type HandoffTarget = {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  /** The move goes to this captain's machine, and the thread joins it there. */
+  readonly captain?: ListedCaptain;
+};
 
 /**
  * The linked machines a thread can move to. Picking one starts the move and closes the sheet;
  * the thread's own notice shows how it goes.
  */
 export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) {
-  const { environmentId, threadId } = route.params;
+  const { environmentId, threadId, captain } = route.params;
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
@@ -56,18 +63,30 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
       environmentId,
       input: { threadId, environmentId: target, ...(projectId === undefined ? {} : { projectId }) },
     });
-    setStarting(null);
     if (result._tag === "Success") {
+      const moved = result.value;
+      if (captain && moved.state === "departed") {
+        await moveThreadToCaptain(
+          { environmentId: moved.environmentId, id: moved.threadId },
+          { to: { environmentId: captain.environmentId, threadId: captain.id } },
+          m,
+        );
+      }
+      setStarting(null);
       // Dismissed meanwhile, a plain goBack would pop the screen underneath instead.
       if (navigation.isFocused()) close();
       return;
     }
+    setStarting(null);
     if (isAtomCommandInterrupted(result)) return;
     const failure = squashAtomCommandFailure(result);
     setError(failure instanceof Error ? failure.message : gt`Could not move the thread.`);
   };
 
-  const options = targets.data?.options ?? [];
+  const options = (targets.data?.options ?? []).filter(
+    (option) => captain === undefined || option.environmentId === captain.environmentId,
+  );
+  const title = captain ? gt`Move to ${{ captain: captain.title }}` : m(TITLE);
   const chosen = options.find((option) => option.environmentId === picked);
   const needsProject = chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
@@ -76,6 +95,8 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
     needsProject,
     starting !== null || outboxWaiting,
     chosen?.projectChoices,
+    undefined,
+    captain,
   );
   const content = (
     <ScrollView
@@ -84,6 +105,14 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
       contentContainerClassName="px-5 pt-4"
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
     >
+      {captain ? (
+        <Text className="pb-2 text-sm leading-normal text-foreground-secondary">
+          <T>
+            This captain is on another machine, so the thread moves there first and continues its
+            work.
+          </T>
+        </Text>
+      ) : null}
       <Text className="pb-2 text-sm leading-normal text-foreground-secondary">
         <T>
           The thread moves with its conversation and its code, including commits you have not pushed
@@ -101,7 +130,14 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
         </Text>
       ) : options.length === 0 ? (
         <Text className="pt-4 text-sm text-foreground-muted">
-          <T>This machine has no linked machines. Link one in Settings on desktop or web.</T>
+          {captain ? (
+            <T>
+              This thread’s machine is not linked to the captain’s machine. Link it in Settings on
+              desktop or web.
+            </T>
+          ) : (
+            <T>This machine has no linked machines. Link one in Settings on desktop or web.</T>
+          )}
         </Text>
       ) : (
         options.map((option) => {
@@ -156,7 +192,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
   if (Platform.OS === "ios") {
     return (
       <View collapsable={false} className="flex-1 bg-sheet">
-        <SheetHeader presentation="native" title={m(TITLE)} onClose={close} />
+        <SheetHeader presentation="native" title={title} onClose={close} />
         {content}
       </View>
     );
@@ -165,7 +201,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
   return (
     <View collapsable={false} className="flex-1 bg-header">
       <NativeStackScreenOptions options={{ sheetCornerRadius: 28 }} />
-      <AppBar sheet title={m(TITLE)} hideBottomBorder onBack={close} />
+      <AppBar sheet title={title} hideBottomBorder onBack={close} />
       <ScreenContent>{content}</ScreenContent>
     </View>
   );

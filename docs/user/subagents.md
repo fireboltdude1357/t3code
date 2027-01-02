@@ -11,3 +11,5 @@ Use `@` to suggest another model. A delegated agent can't exceed the parent's [p
 Expand the work duration or tap the mobile agent count. Open a delegated thread to send instructions or approve work. Provider-native agents are read-only here. Message their parent instead.
 
 Stopping the parent also stops delegated work. Finish or cancel it before archiving. Ask the parent to [watch PRs](./source-control.md#linked-pull-requests-and-watching).
+
+A captain runs threads on its own machine. When you move a thread to a captain on another linked machine, T3 Code first asks to [move the thread there](./remote-access.md#continue-a-thread-on-another-machine) with its conversation and code, where it continues its work before the captain takes over. The thread has to be idle, and you move one at a time.
