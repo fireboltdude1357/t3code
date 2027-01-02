@@ -345,6 +345,7 @@ import {
   originalTaskId,
   readRunsForCaptain,
   readUntoldMoves,
+  withoutCaptain,
 } from "./captain.ts";
 import { hasReleasableDelegationClaim } from "./remoteDelegatedTask.ts";
 import { canShareGroup, newGroupFor } from "./threadGroups.ts";
@@ -13862,33 +13863,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
   });
-
-  /** A thread once no captain runs it: back where it was, else on its own. */
-  const withoutCaptain = (
-    { takenOver, ...rest }: OrchestrationV2AppThread,
-    now: DateTime.Utc,
-  ): OrchestrationV2AppThread => {
-    const { delegatedFrom, ...unclaimed } = rest;
-    const thread = delegatedFrom?.claimId === undefined ? rest : unclaimed;
-    // What settled while the captain had it would come back out of the user's sight.
-    const settledSince =
-      thread.settledOverride === "settled" &&
-      (takenOver == null ||
-        thread.settledAt === null ||
-        DateTime.toEpochMillis(thread.settledAt) >= Date.parse(takenOver.at));
-    return {
-      ...thread,
-      takenOver: null,
-      lineage: takenOver?.lineage ?? {
-        parentThreadId: null,
-        relationshipToParent: null,
-        rootThreadId: thread.id,
-      },
-      ...(settledSince
-        ? { settledOverride: "active" as const, settledAt: null, unsettledAt: now }
-        : {}),
-    };
-  };
 
   /** The threads of `threadIds` a captain took over, each with the ones that work for it. */
   const takenOverThreads = Effect.fnUntraced(function* (
