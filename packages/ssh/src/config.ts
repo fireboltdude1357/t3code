@@ -1,4 +1,4 @@
-import type { DesktopDiscoveredSshHost } from "@t3tools/contracts";
+import type { DesktopDiscoveredSshHost } from "@t3tools/contracts/ipc";
 import { resolveEntryType } from "@t3tools/shared/directoryEntries";
 
 import * as Config from "effect/Config";
@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as Predicate from "effect/Predicate";
 
 import { SshHostDiscoveryError } from "./errors.ts";
 
@@ -113,6 +114,16 @@ interface IncludePath {
   readonly type: FileSystem.File.Type;
 }
 
+// A symlink loop (ELOOP, mapped to BadResource) resolves nowhere, like a dangling link.
+function isMissingOrUnreadable(error: PlatformError.PlatformError): boolean {
+  const { reason } = error;
+  return (
+    reason._tag === "NotFound" ||
+    reason._tag === "PermissionDenied" ||
+    (Predicate.hasProperty(reason.cause, "code") && reason.cause.code === "ELOOP")
+  );
+}
+
 const expandGlob = Effect.fnUntraced(function* (
   pattern: string,
 ): Effect.fn.Return<
@@ -135,13 +146,15 @@ const expandGlob = Effect.fnUntraced(function* (
   const matchedPaths: IncludePath[] = [];
   for (const { path: directory, type } of directories) {
     const kind = yield* resolveEntryType(fs, directory, type).pipe(
-      Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
+      Effect.catchIf(isMissingOrUnreadable, () => Effect.undefined),
     );
     if (kind !== "Directory") continue;
-    // Like OpenSSH's glob, a wildcard-matched directory we cannot read matches nothing.
+    // Like OpenSSH's glob, a directory we cannot read matches nothing.
     const entries = directoryIsGlob
       ? yield* fs.readDirectoryEntries(directory).pipe(Effect.orElseSucceed(() => []))
-      : yield* fs.readDirectoryEntries(directory);
+      : yield* fs
+          .readDirectoryEntries(directory)
+          .pipe(Effect.catchIf(isMissingOrUnreadable, () => Effect.succeed([])));
     for (const { name, type } of entries) {
       if (name.startsWith(".") && !basePattern.startsWith(".")) continue;
       if (!matches(name)) continue;
@@ -211,6 +224,14 @@ function resolveConfiguredHostname(alias: string, rules: ReadonlyArray<HostRule>
 function resolveConfiguredPort(alias: string, rules: ReadonlyArray<HostRule>) {
   const port = resolveConfiguredValue(alias, "port", rules);
   return port === undefined ? "22" : (port ?? "*");
+}
+
+function configuredPortHint(
+  alias: string,
+  rules: ReadonlyArray<HostRule>,
+): Pick<DesktopDiscoveredSshHost, "configuredPort"> {
+  const port = resolveConfiguredValue(alias, "port", rules);
+  return port == null ? {} : { configuredPort: Number(port) };
 }
 
 const collectSshConfigAliasesFromFile = Effect.fnUntraced(function* (
@@ -407,6 +428,7 @@ export const discoverSshHosts = Effect.fnUntraced(
         hostname: hostname ?? alias,
         username: null,
         port: null,
+        ...configuredPortHint(alias, hostNameRules),
         source: "ssh-config",
       });
     }
@@ -427,6 +449,7 @@ export const discoverSshHosts = Effect.fnUntraced(
         hostname,
         username: null,
         port,
+        ...configuredPortHint(hostname, hostNameRules),
         source: "known-hosts",
       });
     }

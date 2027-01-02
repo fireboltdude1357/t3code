@@ -1,15 +1,15 @@
 import {
   normalizeProviderAccentColor,
-  providerAccentForegroundColor,
+  providerAccentTagColors,
   providerInstanceInitials,
   providerInstanceTabMetrics,
 } from "@t3tools/client-runtime/state/provider-instance-display";
-import { resolveOfficialAcpRegistryIconUrl } from "@t3tools/contracts";
+import { resolveOfficialAcpRegistryIconUrl } from "@t3tools/contracts/acpRegistry";
 import { memo } from "react";
 import { Image, type ImageStyleProps, Text, View } from "nitro-ui-renderer";
 
 import { Icon } from "../../ui/Icon.tsx";
-import { imageLoaderFor } from "../../ui/RemoteImage.tsx";
+import { imageLoaderFor, svgImageLoaderFor } from "../../ui/RemoteImage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { providerIcons } from "./icons/index.ts";
 
@@ -26,6 +26,14 @@ function boxLayout(size: number) {
 const OPACITY_STYLE_06 = { opacity: 0.6 } as const;
 const OPACITY_STYLE_03 = { opacity: 0.3 } as const;
 const acpStyleCache = new Map<string, ImageStyleProps>();
+
+function isSvgIconUrl(url: string): boolean {
+  try {
+    return new URL(url).pathname.toLowerCase().endsWith(".svg");
+  } catch {
+    return false;
+  }
+}
 
 function acpImageStyle(tintColor: string, opacity?: number): ImageStyleProps {
   const key = opacity === undefined || opacity === 1 ? tintColor : `${tintColor}@${opacity}`;
@@ -61,9 +69,13 @@ export const ProviderIcon = memo(function ProviderIcon(props: {
   const acpIconUrl =
     props.driver === "acpRegistry" ? resolveOfficialAcpRegistryIconUrl(props.iconUrl) : null;
   if (acpIconUrl !== null) {
+    // Official ACP registry icons are SVGs; Android BitmapFactory and UIImage cannot decode raw SVG.
+    const loader = isSvgIconUrl(acpIconUrl)
+      ? svgImageLoaderFor(acpIconUrl, Math.max(48, Math.round(props.size * 3)))
+      : imageLoaderFor(acpIconUrl);
     return (
       <Image
-        image={imageLoaderFor(acpIconUrl)}
+        image={loader}
         resizeMode="contain"
         layout={sizeLayout}
         style={acpImageStyle(theme.foreground, props.opacity)}
@@ -94,6 +106,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   readonly iconUrl?: string | null | undefined;
   readonly displayName: string;
   readonly accentColor?: string | undefined;
+  readonly badgeText?: string | undefined;
+  /** What the icon sits on; the ring around the badge matches it. */
+  readonly surfaceColor?: string | undefined;
   readonly showBadge: boolean;
   readonly opacity?: number;
 }) {
@@ -110,6 +125,11 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
     );
   }
   const accentColor = normalizeProviderAccentColor(props.accentColor);
+  const tagColors = accentColor
+    ? providerAccentTagColors(accentColor, theme.appearance)
+    : isDarkMode
+      ? { fill: "#454545", letters: "#ffffff" }
+      : { fill: "#e4e4e7", letters: "#171717" };
   const tab = providerInstanceTabMetrics(props.size);
   const badgeDim = props.opacity !== undefined && props.opacity !== 1;
   return (
@@ -132,8 +152,8 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           justifyContent: "center",
         }}
         style={{
-          background: accentColor ?? (isDarkMode ? "#454545" : "#e4e4e7"),
-          borderColor: theme.screen,
+          background: tagColors.fill,
+          borderColor: props.surfaceColor ?? theme.screen,
           cornerRadius: tab.borderRadius + tab.ring,
           ...(badgeDim ? { opacity: props.opacity } : {}),
         }}
@@ -142,17 +162,11 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           fontSize={tab.fontSize}
           lineHeight={tab.height}
           fontWeight="bold"
-          color={
-            accentColor
-              ? providerAccentForegroundColor(accentColor)
-              : isDarkMode
-                ? "#ffffff"
-                : "#171717"
-          }
+          color={tagColors.letters}
           numberOfLines={1}
           iosRenderer="label"
         >
-          {providerInstanceInitials(props.displayName)}
+          {props.badgeText ?? providerInstanceInitials(props.displayName)}
         </Text>
       </View>
     </View>

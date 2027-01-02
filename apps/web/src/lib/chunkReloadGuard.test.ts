@@ -44,6 +44,7 @@ describe("reloadOnceForChunkLoadError", () => {
 describe("isChunkLoadError", () => {
   it.each([
     ["Failed to fetch dynamically imported module: t3code://app/assets/a.js", true],
+    ["Unable to preload CSS for /assets/route.css", true],
     ["Cannot read properties of undefined", false],
   ])("%s", (message, expected) => {
     expect(isChunkLoadError(new TypeError(message))).toBe(expected);
@@ -151,6 +152,8 @@ describe("preloadChunk and trackRequiredChunkLoad", () => {
       dispatchPreloadError(page, sharedError);
       shared.reject(sharedError);
       await requiredPromise;
+      // Boot decides whether to show an error as soon as the required import rejects.
+      expect(chunkLoadState.reloadScheduled).toBe(true);
       await vi.runAllTimersAsync();
 
       expect(reload).toHaveBeenCalledTimes(1);
