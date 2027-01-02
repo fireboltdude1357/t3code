@@ -1046,6 +1046,19 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     });
   });
 
+  const annotateEstablishment = (event: EstablishmentEvent) =>
+    event._tag === "Completed"
+      ? annotateAttemptOutcome(
+          Exit.mapBoth(event.exit, {
+            onSuccess: ({ lease }) => lease,
+            onFailure: ({ error }) => error,
+          }),
+        )
+      : Effect.annotateCurrentSpan(
+          "connection.outcome",
+          event._tag === "TimedOut" ? "timeout" : "interrupted",
+        );
+
   const traceRelayEstablishment = (
     effect: Effect.Effect<
       ConnectionDriver.EnvironmentConnectionLease,
@@ -1813,7 +1826,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           spent += (yield* Clock.monotonicTimeNanos) - resumedAt;
         }
       }),
-    ]);
+    ]).pipe(
+      Effect.tap(annotateEstablishment),
+      Effect.withSpan("EnvironmentSupervisor.establish", {
+        attributes: {
+          "environment.id": target.environmentId,
+          "environment.label": target.label,
+          "connection.attempt": attempt,
+        },
+      }),
+    );
 
     // A stalled SSH setup can consume the whole budget on every retry. Give
     // the other routes a turn, then restore saved order if they fail too.
