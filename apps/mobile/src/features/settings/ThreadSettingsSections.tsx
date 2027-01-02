@@ -125,6 +125,10 @@ export function AutoSettleSettingsRows({ page }: { readonly page: ScopedSettings
     reference,
     autoSettle.targets,
   );
+  const compactionMinimum =
+    availability(["cacheExpiryCompactionMinTokens"]).targets.find(
+      ({ settings }) => settings.cacheExpiryCompactionMinTokens !== null,
+    )?.settings.cacheExpiryCompactionMinTokens ?? 150_000;
   const inactive = availability(["sidebarAutoSettleAfterDays"]);
   const inactiveDays = inactive.targets.flatMap(
     ({ settings }) => settings.sidebarAutoSettleAfterDays ?? [],
@@ -178,6 +182,28 @@ export function AutoSettleSettingsRows({ page }: { readonly page: ScopedSettings
             gt`Snooze threads`,
             gt`Until their limits reset`,
           )}
+        </SettingsSection>
+      ) : null}
+      {!projectSelected ? (
+        <SettingsSection separated title={gt`Context`}>
+          <ScopedSwitchRow
+            icon="clock"
+            label={gt`Compact before cache expires`}
+            state={scopedSwitch(
+              settingSwitchTargets(
+                targets,
+                ["cacheExpiryCompactionMinTokens"],
+                (settings) => settings.cacheExpiryCompactionMinTokens !== null,
+                access,
+                m,
+              ),
+              m,
+            )}
+            saving={false}
+            onChange={(on) =>
+              void write({ cacheExpiryCompactionMinTokens: on ? compactionMinimum : null })
+            }
+          />
         </SettingsSection>
       ) : null}
       <SettingsSection separated title={gt`Auto-settle`}>
