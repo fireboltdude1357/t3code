@@ -14,6 +14,7 @@ import {
 import { threadBotName } from "@t3tools/contracts/botThreads";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
+  OrchestrationV2DelegatedFrom,
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
@@ -48,7 +49,11 @@ import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegis
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testkit.ts";
+import {
+  idleThreadProjection,
+  launchedMessage,
+  liveThreadShell,
+} from "../../McpToolAccess.testkit.ts";
 import * as ProjectHandlers from "./handlers.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -236,6 +241,16 @@ const clientLaunchHarness = (input: {
                 title: launch.title,
                 modelSelection: launch.modelSelection ?? modelSelection,
               }),
+              messages:
+                launch.initialMessage === undefined
+                  ? []
+                  : [
+                      launchedMessage(
+                        launchedThreadId,
+                        RunId.make(`run:${launchedThreadId}`),
+                        launch.initialMessage,
+                      ),
+                    ],
               runs:
                 launch.initialMessage === undefined
                   ? []
@@ -381,9 +396,12 @@ it.effect(
           readonly overrideModel?: ModelSelection;
           readonly hostedAppUrl?: string;
           readonly refusedByCeiling?: true;
+          readonly linked?: true;
+          readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
         },
       ) {
-        const { targeted, overrideModel, hostedAppUrl, refusedByCeiling, ...input } = params;
+        const { targeted, overrideModel, hostedAppUrl, refusedByCeiling, linked, ...input } =
+          params;
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
         return yield* Effect.scoped(
           Effect.gen(function* () {
@@ -394,6 +412,7 @@ it.effect(
               ...(overrideModel === undefined ? {} : { overrideModel }),
               ...(hostedAppUrl === undefined ? {} : { hostedAppUrl }),
               ...(refusedByCeiling === undefined ? {} : { refusedByCeiling }),
+              ...(linked === undefined ? {} : { linked }),
             });
             const result = yield* call(
               "t3_thread_launch",
@@ -464,6 +483,20 @@ it.effect(
         runtimeMode: "auto",
       });
       expect(requested.launched[0]?.runtimeMode).toBe("auto");
+
+      // Over a link, only a delegated task has a parent whose mode it takes instead of the default.
+      const linked = yield* launchWith("full-access", "auto", { title: "Fix", linked: true });
+      expect(linked.launched[0]?.runtimeMode).toBe("auto");
+      const delegated = yield* launchWith("full-access", "auto", {
+        title: "Fix",
+        linked: true,
+        delegatedFrom: {
+          environmentId: EnvironmentId.make("elsewhere"),
+          threadId: ThreadId.make("thread:parent"),
+          title: "Parent",
+        },
+      });
+      expect(delegated.launched[0]?.runtimeMode).toBe("full-access");
 
       const escalated = yield* launchWith("auto-accept-edits", "auto-accept-edits", {
         title: "Fix",
