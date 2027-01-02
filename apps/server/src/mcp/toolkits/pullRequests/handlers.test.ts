@@ -1237,6 +1237,21 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
+    it.effect("rejects a repository without a number instead of using the branch PR", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          thread: branchThread,
+          pullRequests: {
+            detail: () => Effect.succeed(detail),
+            activity: () => Effect.succeed(activity),
+          },
+        });
+        expect(
+          yield* harness.call("pull_request_read", { repository: "acme/docs" }).pipe(Effect.flip),
+        ).toMatchObject({ _tag: "PullRequestNumberRequiredError" });
+      }),
+    );
+
     it.effect("pages a long conversation and the PR list through the cursors they return", () =>
       Effect.gen(function* () {
         const comment = (body: string): PullRequestThreadComment => ({
@@ -1320,9 +1335,12 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       }),
     );
 
-    it.effect("does not pass off unsearched PRs as matches on a host without text search", () =>
+    it.effect("does not pass off an unsearched or partly failed list as the full answer", () =>
       Effect.gen(function* () {
-        const listWith = Effect.fn(function* (searchesOnHost: boolean) {
+        const listWith = Effect.fn(function* (
+          searchesOnHost: boolean,
+          unread: ReadonlyArray<string> = [],
+        ) {
           const harness = yield* makeHarness({
             thread: branchThread,
             pullRequests: {
@@ -1364,7 +1382,11 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
                       labels: [],
                     },
                   ],
-                  errors: [],
+                  errors: unread.map((message) => ({
+                    projectId: branchThread.projectId,
+                    projectTitle: "Project",
+                    message,
+                  })),
                   truncated: true,
                   nextCursors: {},
                 }),
@@ -1374,6 +1396,8 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         });
         // Dropping the row or saying the host did not search both satisfy this.
         expect(yield* listWith(false)).not.toEqual(yield* listWith(true));
+        const unread = "org/project/other could not be read.";
+        expect((yield* listWith(true, [unread])).note).toContain(unread);
       }),
     );
 
