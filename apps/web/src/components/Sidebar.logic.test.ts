@@ -5,7 +5,7 @@ import {
   sortInboxThreadsByReturn,
 } from "@t3tools/client-runtime/state/thread-inbox";
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { mSource } from "gt-react";
 import {
@@ -35,6 +35,7 @@ import {
   resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
   withoutRemovedCheckout,
+  setFileDragActive,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -1106,6 +1107,37 @@ describe("resolveScopedNewThreadProjectRef", () => {
         viewed: { environmentId: "env-remote", projectId: "api-remote" },
       }),
     ).toBe(remote);
+  });
+});
+
+describe("setFileDragActive", () => {
+  it("clears the detached sidebar highlight when a drag ends in the main window", ({
+    onTestFinished,
+  }) => {
+    const main = new EventTarget();
+    const sidebar = new EventTarget() as Window;
+    vi.stubGlobal("window", main);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const highlights: boolean[] = [];
+    setFileDragActive((active) => highlights.push(active), true, sidebar);
+
+    main.dispatchEvent(new Event("dragend"));
+    expect(highlights).toEqual([true, false]);
+    sidebar.dispatchEvent(new Event("dragend"));
+    expect(highlights).toEqual([true, false]);
+  });
+
+  it("clears a file-drag highlight when the drag ends in the row's own window", () => {
+    const popoutView = new EventTarget() as Window;
+    const highlights: boolean[] = [];
+    setFileDragActive((active) => highlights.push(active), true, popoutView);
+
+    popoutView.dispatchEvent(new Event("dragend"));
+    popoutView.dispatchEvent(new Event("dragend"));
+
+    expect(highlights).toEqual([true, false]);
   });
 });
 

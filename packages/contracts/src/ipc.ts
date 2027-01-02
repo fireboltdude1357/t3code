@@ -1119,6 +1119,10 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
   pcm: Schema.Uint8Array,
 });
 
+/** The `window.open` target name of the popped-out thread sidebar; desktop allows only this popup. */
+export const SIDEBAR_POPOUT_FRAME_NAME = "t3code-sidebar";
+export const SIDEBAR_POPOUT_MIN_SIZE = { width: 240, height: 320 } as const;
+
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
@@ -1203,6 +1207,8 @@ export interface DesktopBridge {
   getPreferredSystemLanguages: () => readonly string[];
   /** False when the OS turned off middle-click PRIMARY paste (`gtk-enable-primary-paste`). */
   getPrimaryPasteEnabled?: () => boolean;
+  /** False on Wayland, which hides window positions: `screenX` and `screenY` are made up there. */
+  getWindowPositionsKnown?: () => boolean;
   getLocalEnvironmentBootstraps: () => readonly DesktopEnvironmentBootstrap[];
   getLocalEnvironmentEnabled: () => boolean;
   setLocalEnvironmentEnabled: (enabled: boolean) => Promise<void>;
@@ -1299,9 +1305,13 @@ export interface DesktopBridge {
   getWindowZoomFactor: () => number;
   /**
    * Whether the main window is out of view, which its page cannot see while a pop-out is open or
-   * an agent captures a browser tab.
+   * an agent captures a browser tab. With `threadPopoutName`, whether that pop-out is out of
+   * view, which its own document never reports.
    */
-  onWindowHiddenStateChange: (listener: (hidden: boolean) => void) => () => void;
+  onWindowHiddenStateChange: (
+    listener: (hidden: boolean) => void,
+    threadPopoutName?: string,
+  ) => () => void;
   getUpdateState: () => Promise<DesktopUpdateState>;
   /** `minimumVersion` is a track switch's checked release; nothing older is offered after. */
   setUpdateChannel: (

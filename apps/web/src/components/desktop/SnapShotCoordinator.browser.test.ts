@@ -360,6 +360,7 @@ describe("snapshot destination ownership", () => {
       name: "t3-thread-popout:1",
       threadRef: poppedOutThread,
       window,
+      isHidden: () => false,
       chat: document.createElement("div"),
       popups: document.createElement("div"),
       ChatView: () => null,
