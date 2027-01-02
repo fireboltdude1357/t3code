@@ -94,6 +94,7 @@ describe("moving threads to a captain on another machine", () => {
 describe("choosing a captain across server versions", () => {
   const thread = {
     ...v2ThreadShell,
+    archivedAt: null,
     environmentId: there,
     delegatedFrom: null,
     handoff: null,
