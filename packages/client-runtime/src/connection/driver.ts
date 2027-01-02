@@ -574,8 +574,12 @@ export const make = Effect.gen(function* () {
       routeKeepsItsHost(route),
       checks,
     ).pipe(
+      Effect.tap((check) => Effect.annotateCurrentSpan("connection.route.check", check)),
       Effect.withSpan("ConnectionDriver.checkRoute", {
-        attributes: { "connection.target.kind": route.target._tag },
+        attributes: {
+          "connection.target.kind": route.target._tag,
+          "connection.route.kind": connectionRouteKind(route),
+        },
       }),
     );
   };
