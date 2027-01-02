@@ -337,7 +337,7 @@ export function ThreadRouteView({
     }
   } else if (
     renderState === "unreachable" ||
-    ((offShellBlocked || (blockedByTagFilter && awaitingParent)) && environmentUnreachable)
+    ((offShellBlocked || (blockedByTagFilter && checkingVisibility)) && environmentUnreachable)
   ) {
     view = <UnreachableEnvironmentState />;
   } else if (!blockedByTagFilter && loadFailure !== null) {
