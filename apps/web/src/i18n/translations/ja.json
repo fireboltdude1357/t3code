@@ -1,4 +1,7 @@
 {
+  "bfbc3b6f6b6a5f63": "このキャプテンは別のマシンにいるため、スレッドは先にそのマシンへ移動し、作業を続けます。",
+  "301a2c82021bac83": "このスレッドのマシンは、キャプテンのマシンにリンクされていません。",
+  "77608c353bcce43b": "設定でリンクする",
   "74f17ae01b3c5212": "Unavailable machine",
   "6e6ebe7b5468423d": "Where new projects and threads without a project start.",
   "d63f4204b8084327": [["machine"], " isn't connected."],

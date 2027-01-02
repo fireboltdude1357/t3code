@@ -1,4 +1,8 @@
 {
+  "77145702ef89f9ce": "Dieser Captain läuft auf einem anderen Rechner, daher zieht der Thread zuerst dorthin um und arbeitet dort weiter.",
+  "bfbc3b6f6b6a5f63": "Dieser Captain läuft auf einem anderen Rechner, daher zieht der Thread zuerst dorthin um und arbeitet dort weiter.",
+  "588a100157ff04b1": "Der Rechner dieses Threads ist nicht mit dem Rechner des Captains verknüpft. Verknüpfe ihn in den Einstellungen der Desktop- oder Web-App.",
+  "6c7e49cc25730273": "Der Rechner dieses Threads ist nicht mit dem Rechner des Captains verknüpft. Verknüpfe ihn in den Einstellungen der Desktop- oder Web-App.",
   "50b334d6f70f8d11": "Originalaudio",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",

@@ -219,6 +219,19 @@ describe("v2 thread shell lists", () => {
       ]);
       expect(ids(threads.navigationThreadShellsAtom)).toEqual(["thread-continues"]);
 
+      // A captain took it over, so it has no row of its own. The copy must not stand in for it.
+      const captained = {
+        ...continuation,
+        lineage: {
+          parentThreadId: ThreadId.make("captain"),
+          relationshipToParent: "subagent" as const,
+          rootThreadId: ThreadId.make("captain"),
+        },
+      };
+      registry.set(snapshotAtom(remoteEnvironmentId), destination([captained]));
+      expect(ids(threads.navigationThreadShellsAtom)).toEqual([]);
+      expect(ids(threads.quietThreadShellsAtom)).toEqual(["thread-continues"]);
+
       // The live shell removed it, so the copy stays hidden despite the cut.
       registry.set(snapshotAtom(remoteEnvironmentId), destination([]));
       registry.set(shellStateAtom(remoteEnvironmentId), { status: "live", removedAt: removal });
@@ -239,6 +252,10 @@ describe("v2 thread shell lists", () => {
       // Still active below the cut, the conversation keeps its row.
       family([continuation]);
       expectListed(["thread-left-behind"]);
+
+      // Snapshots also cut idle threads a captain runs. The captain lists those.
+      family([captained]);
+      expectListed([]);
 
       // Turned off, the destination lists nothing here, so the copy comes back.
       family([]);

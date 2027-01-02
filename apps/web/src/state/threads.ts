@@ -1,5 +1,6 @@
 import {
   createCaptainRequestAtoms,
+  createJoinableCaptainsAtom,
   createRunningCaptainAtom,
 } from "@t3tools/client-runtime/state/captain";
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
@@ -41,6 +42,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
 import { environmentPresentations } from "./presentation";
+import { environmentSession } from "./session";
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
@@ -147,6 +149,12 @@ export const { captainRequestThreadsAtom, captainRequestsAtom, shownCaptainReque
     quietThreadAtom: environmentThreadDetails.quietThreadAtom,
     assistantMessageTextAtom: environmentThreadDetails.assistantMessageTextAtom,
   });
+export const joinableCaptainsAtom = createJoinableCaptainsAtom({
+  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
+  listedCaptainsAtom: environmentThreadShells.listedCaptainsAtom,
+  serverConfigAtom: serverEnvironment.configValueAtom,
+  sessionStateAtom: environmentSession.sessionStateAtom,
+});
 export const runningCaptainAtom = createRunningCaptainAtom({
   threadShellAtom: environmentThreadShells.quietThreadShellAtom,
 });

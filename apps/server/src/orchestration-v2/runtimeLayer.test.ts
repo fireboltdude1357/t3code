@@ -559,7 +559,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provide(layerCheckpointStoreTest),
   // Exposed so tests can reach the attachments directory that resource cleanup removes from.
   Layer.provideMerge(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provideMerge(layerPlatformTest),
 );
@@ -6760,6 +6760,97 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       assert.equal((yield* shellOf(captainId))?.projectId, newProjectId);
       assert.equal((yield* shellOf(workerId))?.projectId, SCRATCH_PROJECT_ID);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "moving a captain leaves a taken-over thread and its subagents in their workspace",
+    () =>
+      Effect.gen(function* () {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ captainsEnabled: true });
+        yield* Effect.addFinalizer(() =>
+          settings.updateSettings({ captainsEnabled: false }).pipe(Effect.ignore),
+        );
+        const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
+        const projects = yield* ProjectService.ProjectService;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const { folder, createThread } = yield* setup("borrowed-thread");
+        const captain = yield* createThread("captain", folder);
+        const original = folder + "-original";
+        const threadId = yield* createThread("assigned", original);
+        const child = ThreadId.make("borrowed-thread-child");
+        const parent = (yield* orchestrator.getThreadProjection(threadId)).thread;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make("borrowed-thread-child-created"),
+              type: "thread.created",
+              threadId: child,
+              occurredAt: yield* DateTime.now,
+              payload: {
+                ...parent,
+                id: child,
+                creationSource: "provider",
+                lineage: {
+                  parentThreadId: threadId,
+                  rootThreadId: threadId,
+                  relationshipToParent: "subagent",
+                },
+              },
+            },
+          ],
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.captain.set",
+          commandId: CommandId.make("borrowed-thread-promote"),
+          threadId: captain,
+          captain: true,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.captain.assign",
+          commandId: CommandId.make("borrowed-thread-assign"),
+          threadId,
+          captainThreadId: captain,
+        });
+        const projectId = ProjectId.make("borrowed-thread-destination");
+        yield* projects.create({
+          commandId: CommandId.make("borrowed-thread-project"),
+          projectId,
+          title: "Destination",
+          workspaceRoot: yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
+        });
+        yield* workspace.moveWorkspace({
+          threadId: captain,
+          target: { type: "project", projectId },
+        });
+        assert.equal((yield* shellOf(captain))?.projectId, projectId);
+        yield* orchestrator.dispatch({
+          type: "thread.captain.assign",
+          commandId: CommandId.make("borrowed-thread-release"),
+          threadId,
+          captainThreadId: null,
+        });
+        for (const id of [threadId, child]) {
+          const shell = yield* shellOf(id);
+          assert.equal(shell?.projectId, SCRATCH_PROJECT_ID);
+          assert.equal(shell?.worktreePath, original);
+        }
+        yield* orchestrator.dispatch({
+          type: "thread.captain.assign",
+          commandId: CommandId.make("borrowed-thread-reassign"),
+          threadId,
+          captainThreadId: captain,
+        });
+        yield* projects.delete({
+          commandId: CommandId.make("borrowed-thread-remove-project"),
+          projectId,
+          force: true,
+        });
+        assert.isNull(yield* shellOf(captain));
+        assert.deepEqual((yield* shellOf(threadId))?.lineage, parent.lineage);
+        assert.equal((yield* shellOf(child))?.lineage.rootThreadId, threadId);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("moves subagents with their parent, or refuses before splitting them", () =>

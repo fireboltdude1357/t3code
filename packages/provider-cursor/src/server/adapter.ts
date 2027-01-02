@@ -3748,7 +3748,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               // Cursor's request context keeps T3's instructions through compaction. Without
               // that hook they ride on the prompt.
               const durable = agent.session.editsRequestContext === true;
-              const durableInstructions = durable ? told.durable(access) : undefined;
+              const durableInstructions = durable && !captain ? told.durable(access) : undefined;
               // Restricted agents open without project settings, so their rules come separately.
               const projectRules = !cursorLoadsProjectConfig(turnInput.runtimePolicy, platform);
               // A replay resends the stopped request as written, with any instructions it carried.
@@ -3829,7 +3829,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                     return handleInteractionUpdate(context, update);
                   },
                   ...(agent.policy.asksApproval ? { onToolApproval: turnApprovals.decide } : {}),
-                  onQuestion: turnApprovals.askQuestions,
+                  ...(captain ? {} : { onQuestion: turnApprovals.askQuestions }),
                   onBackgroundShell: (shell) => onBackgroundShell(turnInput, shell),
                   onGoal,
                   onStartupPhase: (phase) => (starting ? emitStartupPhase(phase) : Effect.void),

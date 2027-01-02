@@ -1,4 +1,7 @@
 {
+  "bfbc3b6f6b6a5f63": "Dieser Captain läuft auf einem anderen Rechner, daher zieht der Thread zuerst dorthin um und arbeitet dort weiter.",
+  "301a2c82021bac83": "Der Rechner dieses Threads ist nicht mit dem Rechner des Captains verknüpft.",
+  "77608c353bcce43b": "Verknüpfe ihn in den Einstellungen",
   "74f17ae01b3c5212": "Unavailable machine",
   "6e6ebe7b5468423d": "Where new projects and threads without a project start.",
   "d63f4204b8084327": [["machine"], " isn't connected."],

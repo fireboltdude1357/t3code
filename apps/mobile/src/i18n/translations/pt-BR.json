@@ -1,4 +1,8 @@
 {
+  "77145702ef89f9ce": "Este capitão está em outra máquina, então a thread é movida para lá primeiro e continua o trabalho.",
+  "bfbc3b6f6b6a5f63": "Este capitão está em outra máquina, então a thread é movida para lá primeiro e continua o trabalho.",
+  "588a100157ff04b1": "A máquina desta thread não está vinculada à máquina do capitão. Vincule-a em Configurações no desktop ou na web.",
+  "6c7e49cc25730273": "A máquina desta thread não está vinculada à máquina do capitão. Vincule-a em Configurações no desktop ou na web.",
   "50b334d6f70f8d11": "Áudio original",
   "e5b62c3f63ffccc9": "Anexe a gravação sem transcrevê-la quando o modelo aceitar áudio.",
   "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",

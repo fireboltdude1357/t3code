@@ -88,11 +88,15 @@ export function isShownUnderParent(
   );
 }
 
+/** A moved thread arrives as a thread of its own; only a captain taking it over nests it. */
+const runsUnderCaptain = (continuation: Pick<OrchestrationV2ThreadShell, "lineage">) =>
+  continuation.lineage.relationshipToParent === "subagent";
+
 /**
  * Keys of the copies that moved threads left behind, where this client also lists a thread
  * they continue as. They are one conversation, so lists show only where it continues. A copy
  * whose continuation the client cannot list stays, and opening it follows the move, unless
- * `movedCopyKeysAtom` dropped it because the continuation was archived or deleted.
+ * `movedCopyKeysAtom` dropped it because the continuation was archived, deleted or taken over by a captain.
  */
 export function movedThreadCopyKeys(
   threads: ReadonlyArray<
@@ -1374,21 +1378,19 @@ export function createEnvironmentThreadShellAtoms(input: {
   }).pipe(Atom.withLabel("environment-unlisted-thread-keys"));
 
   // A copy whose continuation is listed is left to `movedThreadCopyKeys`, which honours scopes.
-  // Shells leave out older settled threads, so a missing continuation hides its copy only while
-  // the destination is live and either removed it this generation or reads its family without
-  // it. Otherwise the copy stays listed, so the conversation stays reachable.
-  const continuationGoneAtom = Atom.family((key: string) => {
+  // Shells leave out older settled threads and idle ones a captain runs, so a missing continuation
+  // hides its copy only once the live destination removed it or its family shows it is unlisted.
+  // Otherwise the copy stays listed, so the conversation stays reachable.
+  const continuationUnlistedAtom = Atom.family((key: string) => {
     const { environmentId, threadId } = parseThreadKey(key);
     return Atom.make((get) => {
       const shell = get(input.shellStateAtom(environmentId));
       if (shell.status !== "live") return false;
       if (shell.removedAt.has(threadId)) return true;
       const family = get(input.threadFamilyAtom(environmentId, threadId));
-      return (
-        !family.waiting &&
-        AsyncResult.isSuccess(family) &&
-        !family.value.threads.some((thread) => thread.id === threadId)
-      );
+      if (family.waiting || !AsyncResult.isSuccess(family)) return false;
+      const continuation = family.value.threads.find((thread) => thread.id === threadId);
+      return continuation === undefined || runsUnderCaptain(continuation);
     });
   });
   let previousMovedCopyKeys: ReadonlySet<string> = NO_HIDDEN_THREADS;
@@ -1404,12 +1406,14 @@ export function createEnvironmentThreadShellAtoms(input: {
         const handoff = thread.handoff;
         if (handoff?.state !== "departed" && thread.movedFrom === undefined) continue;
         moved.push({ environmentId, thread });
-        if (
-          handoff?.state === "departed" &&
-          enabled.has(handoff.environmentId) &&
-          !get(environmentThreadIndexAtom(handoff.environmentId)).has(handoff.threadId) &&
-          get(continuationGoneAtom(threadKey(handoff)))
-        ) {
+        if (handoff?.state !== "departed" || !enabled.has(handoff.environmentId)) continue;
+        const continuation = get(environmentThreadIndexAtom(handoff.environmentId)).get(
+          handoff.threadId,
+        );
+        const unlisted = continuation
+          ? runsUnderCaptain(continuation)
+          : get(continuationUnlistedAtom(threadKey(handoff)));
+        if (unlisted) {
           next.add(threadKey({ environmentId, threadId: thread.id }));
         }
       }
@@ -1470,7 +1474,7 @@ export function createEnvironmentThreadShellAtoms(input: {
 
   /**
    * threadShellsAtom without the threads the tag filter hides or moved copies whose continuation
-   * was archived or deleted, for pickers and palettes.
+   * was archived, deleted or taken over by a captain, for pickers and palettes.
    */
   const visibleThreadShellsAtom = Atom.make((get) => {
     const threads = get(threadShellsAtom);
@@ -1578,6 +1582,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     const captains = get(navigationThreadShellsAtom).filter(
       (thread) =>
         thread.captain != null &&
+        (thread.handoff == null || thread.handoff.state === "failed") &&
         thread.archivedAt === null &&
         thread.settledOverride !== "settled",
     );

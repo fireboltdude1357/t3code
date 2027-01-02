@@ -1,4 +1,7 @@
 {
+  "bfbc3b6f6b6a5f63": "이 캡틴은 다른 머신에 있으므로 스레드가 먼저 그 머신으로 옮겨져 작업을 이어 갑니다.",
+  "301a2c82021bac83": "이 스레드의 머신이 캡틴의 머신에 연결되어 있지 않습니다.",
+  "77608c353bcce43b": "설정에서 연결하기",
   "74f17ae01b3c5212": "Unavailable machine",
   "6e6ebe7b5468423d": "Where new projects and threads without a project start.",
   "d63f4204b8084327": [["machine"], " isn't connected."],

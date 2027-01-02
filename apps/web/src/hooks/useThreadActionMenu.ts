@@ -276,7 +276,7 @@ export function useThreadActionMenu(input: {
       }
       if (action.startsWith("captain:")) {
         const captain = captainOfMenu(action, readCaptainsFor([thread]));
-        if (captain) moveToCaptain([threadRef], { to: captain.id });
+        if (captain) moveToCaptain([threadRef], { to: captain });
         return;
       }
       const reportFailure = async (

@@ -10,6 +10,7 @@ import { msg, useMessages } from "gt-react";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { requestConfirmDialog } from "../confirmDialog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readThreadShell } from "../state/entities";
 import { environmentThreadShells, threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { threadRefsOf, useMoveToCaptain } from "./useMoveToCaptain";
@@ -68,7 +69,10 @@ export function useSetThreadCaptain() {
               appAtomRegistry.get(environmentThreadShells.liveNavigationThreadShellsAtom),
             ask: askAboutGroup,
             promote: () => send(threadRef, true),
-            move: (threads) => moveToCaptain(threadRefsOf(threads), { to: threadRef.threadId }),
+            move: (threads) => {
+              const captain = readThreadShell(threadRef);
+              if (captain) moveToCaptain(threadRefsOf(threads), { to: captain });
+            },
           },
           m,
         )
