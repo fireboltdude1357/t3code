@@ -282,14 +282,7 @@ type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunM
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
-  | "id"
-  | "projectId"
-  | "lineage"
-  | "takenOver"
-  | "settledOverride"
-  | "settledAt"
-  | "pullRequests"
-  | "handoff"
+  "id" | "projectId" | "lineage" | "settledOverride" | "settledAt" | "pullRequests" | "handoff"
 >;
 
 export type ProjectionSettlementCandidate = Pick<
@@ -764,6 +757,8 @@ export interface ProjectionRecordFilter {
      * A source turn without a native ref also gets the turns back to the last one that has one.
      */
     readonly withLaterWork?: true;
+    /** The turns `withLaterWork` reads, without the ones after the source turn. */
+    readonly withEarlierTurn?: true;
   };
   readonly providerTurnThreadIds?: ReadonlyArray<ProviderThreadId>;
   readonly runningProviderTurnsOnly?: true;
@@ -2006,6 +2001,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "latestRunId"
     | "hasActionableProposedPlan"
     | "runningSubagentCount"
+    | "captain"
   >;
 
 type ShellThreadRow = {
@@ -5637,12 +5633,25 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     // For a few runs, the unary + keeps SQLite on the run index. It rates the type index as good,
     // and that one visits every item of the type in the thread.
-    const turnItemMatch = (threadId: ThreadId, filter: ProjectionRecordFilter | undefined) => {
+    const turnItemWhere = (threadId: ThreadId, filter: ProjectionRecordFilter | undefined) => {
       const runIds = filter?.turnItemRunIds;
       const fewRuns =
         runIds !== undefined && runIds.length <= MAX_RUN_INDEX_RUNS && !runIds.includes(null);
+      if (
+        fewRuns &&
+        filter?.turnItemTypes?.length === 1 &&
+        filter.turnItemTypes[0] === "run_interrupt_request"
+      ) {
+        // The literal matches the partial index, so checking Stop skips even a single run's tools.
+        const { turnItemTypes: _, ...rest } = filter;
+        return sql`
+          INDEXED BY orchestration_v2_projection_turn_items_stop_request_idx
+          WHERE thread_id = ${threadId} AND type = 'run_interrupt_request'
+            ${turnItemPredicates(threadId, rest)}
+        `;
+      }
       return sql`
-        ${threadColumn(filter?.turnItemNodeIds)} = ${threadId}
+        WHERE ${threadColumn(filter?.turnItemNodeIds)} = ${threadId}
           ${turnItemPredicates(threadId, filter, fewRuns ? "+type" : "type")}
       `;
     };
@@ -6062,6 +6071,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         window?: ProjectionWindow,
         fields?: ReadonlyArray<ProjectionRecordField>,
         filter?: ProjectionRecordFilter,
+        ancestorRunIds?: ReadonlyArray<RunId>,
       ) {
         const threadRows = yield* sql<
           ThreadPayloadRow & { readonly fork_source_run_id?: RunId | null }
@@ -6197,15 +6207,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 SELECT payload_json
                 FROM orchestration_v2_projection_turn_items
                 ${
-                  filter?.turnItemTypes === undefined &&
-                  filter?.turnItemStatuses === undefined &&
-                  filter?.turnItemRunId === undefined &&
-                  filter?.turnItemRunIds === undefined
-                    ? sql`WHERE ${turnItemMatch(threadId, filter)}`
-                    : // Matches on the type/status or run index and fetches only those payloads. Sorted, SQLite would walk the thread by ordinal instead.
-                      sql`WHERE rowid IN (
+                  ancestorRunIds !== undefined
+                    ? // Forks also inherit stored fork markers of any run. The index covers the match and the order, so skipped rows never read their payload.
+                      sql`INDEXED BY orchestration_v2_projection_turn_items_window_ordinal_idx
+                  WHERE thread_id = ${threadId} AND inline_work_output >= 0
+                    AND (type = 'fork' OR ${runIdsMatchOnIndex([...ancestorRunIds, null])})`
+                    : filter?.turnItemTypes === undefined &&
+                        filter?.turnItemStatuses === undefined &&
+                        filter?.turnItemRunId === undefined &&
+                        filter?.turnItemRunIds === undefined
+                      ? turnItemWhere(threadId, filter)
+                      : // Matches on the type/status or run index and fetches only those payloads. Sorted, SQLite would walk the thread by ordinal instead.
+                        sql`WHERE rowid IN (
                     SELECT rowid FROM orchestration_v2_projection_turn_items
-                    WHERE ${turnItemMatch(threadId, filter)}
+                    ${turnItemWhere(threadId, filter)}
                   )`
                 }
                 ORDER BY ordinal ASC, turn_item_id ASC
@@ -7090,7 +7105,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${
                 forkSource === undefined
                   ? sql``
-                  : forkSource.withLaterWork === true
+                  : forkSource.withLaterWork === true || forkSource.withEarlierTurn === true
                     ? sql`AND provider_turn_id IN (
                       SELECT provider_turn_id FROM orchestration_v2_projection_provider_turns AS turn
                       WHERE provider_thread_id = ${sourceTurn("provider_thread_id")}
@@ -7109,7 +7124,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                             AND ${turnNotRolledBack}
                           ORDER BY ordinal DESC LIMIT 1
                         ), ${sourceTurn("ordinal")})
-                        AND (ordinal = ${sourceTurn("ordinal")} OR ${turnNotRolledBack}))`
+                        AND (ordinal = ${sourceTurn("ordinal")} OR ${turnNotRolledBack})
+                        ${forkSource.withEarlierTurn === true ? sql`AND ordinal <= ${sourceTurn("ordinal")}` : sql``})`
                     : sql`AND provider_turn_id = ${sourceTurn("provider_turn_id")}`
               }
               ${filter?.providerTurnAttemptId === undefined ? sql`` : sql`AND run_attempt_id IS ${filter.providerTurnAttemptId}`}
@@ -7641,7 +7657,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         } satisfies OrchestrationV2ThreadProjection;
         return projection;
       },
-      (effect, threadId, _window?, _fields?, _filter?) =>
+      (effect, threadId, _window?, _fields?, _filter?, _ancestorRunIds?) =>
         effect.pipe(
           Effect.mapError((cause) =>
             isProjectionStoreThreadNotFoundError(cause)
@@ -7658,6 +7674,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       threadId: ThreadId,
       seenThreadIds: ReadonlySet<ThreadId>,
       window?: ProjectionWindow,
+      ancestorRunIds?: ReadonlyArray<RunId>,
     ) => Effect.Effect<OrchestrationV2ThreadProjection, ProjectionStoreV2Error> = Effect.fn(
       "ProjectionStore.readProjection",
     )(
@@ -7665,6 +7682,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         threadId: ThreadId,
         seenThreadIds: ReadonlySet<ThreadId>,
         window?: ProjectionWindow,
+        ancestorRunIds?: ReadonlyArray<RunId>,
       ) {
         const localWindow =
           window?.suppressLocal === true ||
@@ -7674,9 +7692,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         const projection = yield* readCanonicalProjection(
           threadId,
           localWindow,
-          window !== undefined && seenThreadIds.size > 0
-            ? ["runs", "attempts", "turnItems"]
-            : undefined,
+          // Ancestors contribute visible items only; their other records belong to the source.
+          seenThreadIds.size > 0 ? ["runs", "attempts", "turnItems"] : undefined,
+          undefined,
+          ancestorRunIds,
         );
         const forkedFrom = inheritedRunFork(projection.thread);
         if (forkedFrom === null || seenThreadIds.has(forkedFrom.threadId)) {
@@ -7853,6 +7872,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ),
               }
             : sourceWindow,
+          window === undefined ? inheritedRunIds : undefined,
         );
         return {
           ...projection,
@@ -7863,7 +7883,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           }),
         };
       },
-      (effect, threadId, _seenThreadIds, _window?) =>
+      (effect, threadId, _seenThreadIds, _window?, _ancestorRunIds?) =>
         effect.pipe(
           Effect.mapError((cause) =>
             isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
@@ -8297,7 +8317,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND json_extract(requested.payload_json, '$.delegatedTaskId') IS NOT NULL
                   AND requested.status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
                   AND task.child_thread_id = requested.thread_id
-                  AND json_extract(task.payload_json, '$.completedAt') IS NULL
+                  AND CASE WHEN json_valid(task.payload_json)
+                    THEN json_extract(task.payload_json, '$.completedAt') IS NULL
+                    ELSE 0 END
                   AND CASE WHEN json_valid(child.payload_json)
                     THEN json_type(child.payload_json, '$.takenOver') = 'object'
                     ELSE 0 END
@@ -14827,7 +14849,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   id: thread.id,
                   projectId: thread.projectId,
                   lineage: thread.lineage,
-                  ...(thread.takenOver === undefined ? {} : { takenOver: thread.takenOver }),
                   settledOverride: thread.settledOverride,
                   settledAt: thread.settledAt,
                   ...(thread.handoff === undefined ? {} : { handoff: thread.handoff }),
@@ -15532,6 +15553,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               hasActionableProposedPlan: state.hasActionableProposedPlan,
               title: state.thread.title,
               lineage: state.thread.lineage,
+              ...(state.thread.captain == null ? {} : { captain: state.thread.captain }),
               ...(state.thread.delegatedFrom == null
                 ? {}
                 : { delegatedFrom: state.thread.delegatedFrom }),

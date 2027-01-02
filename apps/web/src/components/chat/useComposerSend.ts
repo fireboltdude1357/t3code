@@ -113,7 +113,7 @@ import {
 } from "../../lib/composerContextRecords";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { readEnvironmentCaptainModeEnabled } from "../../state/entities";
+import { readEnvironmentCaptainsEnabled } from "../../state/entities";
 import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { runMobileComposerTransition } from "./draftHeroTransition";
@@ -1721,7 +1721,7 @@ export function useComposerSend(input: ComposerSendInput) {
       const startsAsCaptain =
         draftId !== null &&
         useComposerDraftStore.getState().getDraftSession(draftId)?.captain === true &&
-        readEnvironmentCaptainModeEnabled(environmentId);
+        readEnvironmentCaptainsEnabled(environmentId);
       const bootstrap =
         isLocalDraftThread || prepareWorktree
           ? {

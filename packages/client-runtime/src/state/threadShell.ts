@@ -88,11 +88,15 @@ export function isShownUnderParent(
   );
 }
 
+/** A moved thread arrives as a thread of its own; only a captain taking it over nests it. */
+const runsUnderCaptain = (continuation: Pick<OrchestrationV2ThreadShell, "lineage">) =>
+  continuation.lineage.relationshipToParent === "subagent";
+
 /**
  * Keys of the copies that moved threads left behind, where this client also lists a thread
  * they continue as. They are one conversation, so lists show only where it continues. A copy
  * whose continuation the client cannot list stays, and opening it follows the move, unless
- * `movedCopyKeysAtom` dropped it because the continuation was archived or deleted.
+ * `movedCopyKeysAtom` dropped it because the continuation was archived, deleted or taken over by a captain.
  */
 export function movedThreadCopyKeys(
   threads: ReadonlyArray<
@@ -129,10 +133,6 @@ export function movedThreadCopyKeys(
   }
   return copies;
 }
-
-/** A moved thread arrives as a thread of its own; only a captain taking it over nests it. */
-const runsUnderCaptain = (continuation: Pick<OrchestrationV2ThreadShell, "lineage">) =>
-  continuation.lineage.relationshipToParent === "subagent";
 
 // Subagents, side chats and tasks delegated from a listed parent have no list row,
 // so an open one is represented by its nearest listed ancestor. A broken chain

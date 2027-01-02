@@ -150,36 +150,6 @@ it.effect("rejects a planned fork whose source was deleted before it committed",
   }).pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
-it.effect("assigning a captain keeps the provider's latest run status", () =>
-  Effect.gen(function* () {
-    const sink = yield* EventSink.EventSinkV2;
-    const store = yield* ProjectionStore.ProjectionStoreV2;
-    const now = yield* DateTime.now;
-    const threadId = ThreadId.make("worker");
-    const run = makeRun(threadId, RunId.make("work"), now, { status: "running" });
-    const delegatedTaskId = NodeId.make("assignment");
-    yield* sink.write({
-      events: [
-        threadCreatedEvent("worker-created", makeThread(threadId, now)),
-        runEvent("work-started", "run.created", run),
-        runEvent("work-finished", "run.updated", { ...run, status: "completed", completedAt: now }),
-      ],
-    });
-    yield* sink.commitCommand({
-      commandId: CommandId.make("assign"),
-      commandType: "thread.captain.assign",
-      threadId,
-      acceptedAt: now,
-      events: [runEvent("assigned", "run.updated", { ...run, delegatedTaskId })],
-      runFieldUpdates: new Map([[run.id, "delegatedTaskId"]]),
-      effects: [],
-    });
-    const { runs } = yield* store.getThreadRecords(threadId, ["runs"]);
-    assert.equal(runs[0]?.status, "completed");
-    assert.equal(runs[0]?.delegatedTaskId, delegatedTaskId);
-  }).pipe(Effect.provide(Layer.fresh(layerTest))),
-);
-
 it.effect("guards sparse provider rows without ignoring changes or unknown fields", () =>
   Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;
@@ -3046,5 +3016,39 @@ describe("EventSinkV2 commit ordering and interruption consistency", () => {
           );
         }).pipe(Effect.provide(layerWorkerSink(wrappedOutbox)));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("changes only the named run field when the run settled after the command read it", () =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:run-field");
+      const snapshot = makeRun(threadId, RunId.make("run:run-field"), now, { status: "running" });
+      yield* sink.write({
+        events: [
+          threadCreatedEvent("event:run-field:thread", makeThread(threadId, now)),
+          runEvent("event:run-field:run", "run.created", snapshot),
+        ],
+      });
+      yield* sink.write({
+        events: [
+          runEvent("event:run-field:settled", "run.updated", { ...snapshot, status: "completed" }),
+        ],
+      });
+
+      yield* sink.commitCommand({
+        commandId: CommandId.make("command:run-field"),
+        threadId,
+        commandType: "thread.captain.assign",
+        acceptedAt: now,
+        effects: [],
+        events: [runEvent("event:run-field:command", "run.updated", snapshot)],
+        runFieldUpdates: new Map([[snapshot.id, "delegatedCompletion"]]),
+      });
+
+      const projection = yield* projections.getThreadProjection(threadId);
+      assert.equal(projection.runs[0]?.status, "completed");
+    }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 });

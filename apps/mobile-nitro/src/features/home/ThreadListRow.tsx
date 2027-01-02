@@ -1655,7 +1655,7 @@ function ThreadListRowView(props: ThreadRowData) {
         project?.isScratch === true &&
         config?.environment.capabilities.threadProjectFromScratch === true,
       canGroupThreads,
-      captain: captainMenuState(thread, config?.settings.captainModeEnabled === true),
+      captain: captainMenuState(thread, config?.settings.captainsEnabled === true),
       captainMove: canOperate
         ? captainMoveMenu(
             captainsFor([thread], appAtomRegistry.get(joinableCaptainsAtom), canContinueElsewhere),

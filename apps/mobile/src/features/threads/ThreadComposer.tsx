@@ -682,6 +682,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         floating={!showsCommandMenu}
         error={voiceInput.state.error}
         code={voiceInput.state.errorCode}
+        onRetry={voiceInput.retry}
         onDismiss={voiceInput.cancel}
       />
     ) : null;
@@ -1241,7 +1242,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     }
                     const previous = getComposerDraftSnapshot(composerDraftKey).text;
                     props.onChangeDraftMessage(text);
-                    offerToSecurePastedKeys(previous, text);
+                    // The native editor drops an edit made inside its own change event.
+                    requestAnimationFrame(() => offerToSecurePastedKeys(previous, text));
                   }}
                   onSelectionChange={(selection) => {
                     const accepted = acceptedSuggestionRef.current;

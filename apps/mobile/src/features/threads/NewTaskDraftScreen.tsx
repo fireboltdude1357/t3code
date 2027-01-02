@@ -700,7 +700,7 @@ export function NewTaskDraftScreen(props: {
       return null;
     }
     if (appAtomRegistry.get(composerContextImportsAtom)[draftKey]) return null;
-    const captainCommand = selectedEnvironmentServerConfig?.settings.captainModeEnabled
+    const captainCommand = selectedEnvironmentServerConfig?.settings.captainsEnabled
       ? parseCaptainCommand(getComposerDraftSnapshot(draftKey).text)
       : null;
     if (captainCommand) {

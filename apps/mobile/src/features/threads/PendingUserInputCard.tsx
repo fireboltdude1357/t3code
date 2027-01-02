@@ -47,12 +47,13 @@ import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-f
 import { deriveQuestionTextMaxHeight } from "./pendingUserInputLayout";
 
 interface PendingUserInputBodyProps {
-  readonly maxHeight: DerivedValue<number>;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly workspaceRoot: string | null;
   readonly canOperateThread: boolean;
   readonly pendingUserInput: PendingUserInput;
+  /** The most room the card around the questions may take. */
+  readonly maxHeight: DerivedValue<number>;
   readonly onInputFocusChange?: (focused: boolean) => void;
   readonly drafts: Record<string, PendingUserInputDraftAnswer>;
   readonly answers: Record<string, string | ReadonlyArray<string>> | null;
@@ -93,7 +94,7 @@ function proseDirectionStyle(text: string, setDirection: TextDirection | undefin
   } as const;
 }
 
-function QuestionText(props: {
+export function QuestionText(props: {
   readonly markdown: string;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -186,7 +187,6 @@ export function PendingUserInputBody(
   },
 ) {
   const gt = useGT();
-  const count = props.pendingUserInput.questions.length;
   const footerHeight = useSharedValue(0);
   const canRespond = props.pendingUserInput.responseCapability !== "not_resumable";
   const isResponding = props.respondingUserInputId === props.pendingUserInput.requestId;
@@ -222,7 +222,7 @@ export function PendingUserInputBody(
               key={question.id}
               cardMaxHeight={props.maxHeight}
               footerHeight={footerHeight}
-              hasNext={index < count - 1}
+              hasNext={index < props.pendingUserInput.questions.length - 1}
               text={
                 <QuestionText
                   markdown={question.question}
@@ -354,7 +354,11 @@ export function PendingUserInputBody(
           {props.leading}
           <View className="min-w-0 flex-1">
             <Button
-              label={count === 1 ? gt`Submit answer` : gt`Submit answers`}
+              label={
+                props.pendingUserInput.questions.length === 1
+                  ? gt`Submit answer`
+                  : gt`Submit answers`
+              }
               fullWidth
               tone={props.answers ? "primary" : "secondary"}
               disabled={!props.canOperateThread || responseDisabled || props.answers === null}

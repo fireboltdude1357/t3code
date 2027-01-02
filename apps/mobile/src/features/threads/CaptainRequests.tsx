@@ -30,15 +30,15 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useThreadRequests } from "../../state/use-selected-thread-requests";
 import { ChildApproval } from "./ChildThreadApprovals";
 import { LinkRequestCard } from "./LinkRequestCard";
-import { PendingUserInputBody } from "./PendingUserInputCard";
+import { PendingUserInputBody, QuestionText } from "./PendingUserInputCard";
 import { SecretRequestCard } from "./SecretRequestCard";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 
 type InputFocusChange = (focused: boolean) => void;
 
 function QuestionBody(props: {
-  readonly maxHeight: DerivedValue<number>;
   readonly request: Extract<CaptainRequest, { readonly kind: "question" }>;
+  readonly maxHeight: DerivedValue<number>;
   readonly staleNote: string;
   readonly onInputFocusChange: InputFocusChange;
 }) {
@@ -48,12 +48,12 @@ function QuestionBody(props: {
   return (
     <View className="shrink gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
       <PendingUserInputBody
-        maxHeight={props.maxHeight}
         environmentId={thread.environmentId}
         threadId={thread.id}
         workspaceRoot={thread.worktreePath}
         canOperateThread={canOperate}
         pendingUserInput={question}
+        maxHeight={props.maxHeight}
         showHeaders={false}
         staleNote={props.staleNote}
         onInputFocusChange={props.onInputFocusChange}
@@ -69,8 +69,8 @@ function QuestionBody(props: {
 }
 
 function RequestBody(props: {
-  readonly maxHeight: DerivedValue<number>;
   readonly request: CaptainRequest;
+  readonly maxHeight: DerivedValue<number>;
   readonly iconColor: ColorValue;
   readonly onInputFocusChange: InputFocusChange;
 }) {
@@ -83,8 +83,8 @@ function RequestBody(props: {
   if (request.kind === "question") {
     return (
       <QuestionBody
-        maxHeight={props.maxHeight}
         request={request}
+        maxHeight={props.maxHeight}
         staleNote={staleNote}
         onInputFocusChange={props.onInputFocusChange}
       />
@@ -111,9 +111,14 @@ function RequestBody(props: {
         />
       ) : (
         <View className="rounded-[20px] border border-border bg-card-alt p-4">
-          <Text className="font-sans text-sm leading-5 text-foreground">
-            {captainRequestText(request, m)}
-          </Text>
+          <QuestionText
+            markdown={captainRequestText(request, m)}
+            environmentId={environmentId}
+            threadId={threadId}
+            workspaceRoot={request.thread.worktreePath}
+            setDirection={undefined}
+            preserveSoftBreaks
+          />
         </View>
       )}
     </ScrollView>
@@ -188,8 +193,8 @@ export function CaptainRequests(props: {
   const { maxHeight } = props;
   const requests = useAtomValue(captainRequestsAtom(props.threadRef));
   // The composer keeps its place below the card, and part of the chat stays readable above it.
-  const bodyMaxHeight = useDerivedValue(() => Math.max(160, maxHeight.value - 140));
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: bodyMaxHeight.value }));
+  const cardMaxHeight = useDerivedValue(() => Math.max(160, maxHeight.value - 140));
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: cardMaxHeight.value }));
   const { index, request, folded } = useAtomValue(shownCaptainRequestAtom(props.threadRef));
   if (request === undefined) return null;
   const { environmentId, id } = request.thread;
@@ -252,9 +257,9 @@ export function CaptainRequests(props: {
       {folded ? null : (
         <Animated.View style={heightStyle} className="overflow-hidden">
           <RequestBody
-            maxHeight={bodyMaxHeight}
             key={request.key}
             request={request}
+            maxHeight={cardMaxHeight}
             iconColor={props.iconColor}
             onInputFocusChange={props.onInputFocusChange}
           />

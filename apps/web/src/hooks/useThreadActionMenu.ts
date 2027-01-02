@@ -51,7 +51,7 @@ import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
-  readEnvironmentCaptainModeEnabled,
+  readEnvironmentCaptainsEnabled,
   readProjects,
   readThreadShell,
 } from "../state/entities";
@@ -210,7 +210,7 @@ export function useThreadActionMenu(input: {
         isPoppedOut: wasPoppedOut,
         canRename: onStartRename !== undefined,
         ...(groups ? { grouped: !!thread.group, groups } : {}),
-        captain: captainMenuState(thread, readEnvironmentCaptainModeEnabled(thread.environmentId)),
+        captain: captainMenuState(thread, readEnvironmentCaptainsEnabled(thread.environmentId)),
         captains: readCaptainsFor([thread]),
         canLeaveCaptain: captainThreadId !== null,
         branch: thread.branch ?? null,

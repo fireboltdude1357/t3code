@@ -877,7 +877,7 @@ export function HomeScreen(props: HomeScreenProps) {
         groupEnd={item.item.groupEnd}
         groupActive={item.item.groupActive}
         canGroupThreads={rowPermissions.canGroupThreads}
-        captainModeEnabled={rowPermissions.captainModeEnabled}
+        captainsEnabled={rowPermissions.captainsEnabled}
         threadGroups={listedThreadGroups}
         hasQueuedMessages={item.hasQueuedMessages}
         snoozed={item.item.snoozed}

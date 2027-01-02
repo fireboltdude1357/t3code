@@ -619,6 +619,7 @@ function ThreadTimelineFeed(
       // Its turns are hidden, so the line below stands in for the feed's own working row.
       activeWorkStartedAt={null}
       runlessWorkActive={false}
+      onOpenAgents={undefined}
       statusLines={[
         ...(status === null
           ? []
@@ -634,6 +635,7 @@ function ThreadTimelineFeed(
                 label: captainStatusText(status, resolve),
                 active: status.kind === "working",
                 attention: status.kind === "threads" && status.needsYou,
+                ...(feedProps.onOpenAgents ? { onOpen: feedProps.onOpenAgents } : {}),
               },
             ]),
         ...(feedProps.statusLines ?? []),
@@ -1323,16 +1325,16 @@ function ThreadDetailBody(
     if (!target) Dialog.alert(messages(FORK_UNAVAILABLE));
     else if (consumeCommand()) fork(target);
   };
-  const captainModeEnabled = props.serverConfig?.settings.captainModeEnabled === true;
+  const captainsEnabled = props.serverConfig?.settings.captainsEnabled === true;
   const captainDraftKey =
-    props.draftMode && captainModeEnabled ? (props.composerDraftKey ?? null) : null;
+    props.draftMode && captainsEnabled ? (props.composerDraftKey ?? null) : null;
   const startsAsCaptain = useComposerDraftSettings(captainDraftKey).captain === true;
   const becomeCaptain =
     captainDraftKey !== null
       ? startsAsCaptain
         ? undefined
         : () => updateComposerDraftSettings(captainDraftKey, { captain: true })
-      : canRunThreadCommand && captainMenuState(props.selectedThread, captainModeEnabled) === false
+      : canRunThreadCommand && captainMenuState(props.selectedThread, captainsEnabled) === false
         ? () => void setThreadCaptain(props.selectedThread, true, messages)
         : undefined;
   const freshSessionAvailable =

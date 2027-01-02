@@ -84,7 +84,7 @@ describe("createThreadRowPermissionsAtom", () => {
       canShareWithGuest: true,
       canMoveThreads: true,
       canGroupThreads: false,
-      captainModeEnabled: false,
+      captainsEnabled: false,
     });
     expect(granted.get(ENV_B)).toBe(previousB);
 
@@ -97,7 +97,7 @@ describe("createThreadRowPermissionsAtom", () => {
       canShareWithGuest: false,
       canMoveThreads: false,
       canGroupThreads: false,
-      captainModeEnabled: false,
+      captainsEnabled: false,
     });
     expect(deniedB.get(ENV_A)).toBe(granted.get(ENV_A));
   });
