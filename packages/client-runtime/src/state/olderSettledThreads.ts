@@ -37,6 +37,8 @@ export interface OlderSettled {
   readonly before: string;
   readonly beforeMs: number;
   readonly counts: ReadonlyMap<ProjectId, number>;
+  /** Project ownership includes delegated tasks even when this client hides them. */
+  readonly owners: ReadonlyMap<ProjectId, "bot" | "user">;
   /** Environments whose delegated tasks `counts` include. */
   readonly delegatedFrom?: ReadonlyArray<EnvironmentId>;
 }
@@ -179,6 +181,19 @@ export function isListedSettledThread(
   return frontier === null || atOrAboveCursor(thread, frontier);
 }
 
+/** `OlderSettled.owners` from the server's counts. A missing `botCount` (an older server) counts
+    as the user's, so a picker never hides a project it can't prove belongs to bots. */
+export function olderSettledOwners(
+  counts: OrchestrationV2OlderSettledThreadsPage["counts"],
+): ReadonlyMap<ProjectId, "bot" | "user"> {
+  const owners = new Map<ProjectId, "bot" | "user">();
+  for (const { projectId, count, botCount } of counts) {
+    if (count === 0 || owners.get(projectId) === "user") continue;
+    owners.set(projectId, botCount === count ? "bot" : "user");
+  }
+  return owners;
+}
+
 /**
  * Older settled threads in scope that this client does not hold: the server's counts minus the
  * older rows it has. Add it to the local rows for the Settled label or a project's thread count.
@@ -312,9 +327,13 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
     }),
   });
 
-  const countsOf = (source: {
-    readonly counts: OrchestrationV2OlderSettledThreadsPage["counts"];
-  }) => new Map(source.counts.map(({ projectId, count }) => [projectId, count] as const));
+  const countsOf = (
+    counts: OrchestrationV2OlderSettledThreadsPage["counts"],
+    delegated: OrchestrationV2OlderSettledThreadsPage["counts"] = [],
+  ) => ({
+    counts: new Map(counts.map(({ projectId, count }) => [projectId, count] as const)),
+    owners: olderSettledOwners([...counts, ...delegated]),
+  });
 
   const baseOlderSettledAtom = Atom.family((environmentId: EnvironmentId) => {
     let generation = -1;
@@ -339,7 +358,7 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
         fromSnapshot = {
           before: cut.before,
           beforeMs: DateTime.toEpochMillis(DateTime.makeUnsafe(cut.before)),
-          counts: countsOf(cut),
+          ...countsOf(cut.counts, cut.delegatedCounts),
         };
       }
       // Most shell updates move only the cursor; the key needs new rows or removals.
@@ -373,7 +392,7 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
       );
       if (read !== null && read !== lastReadPage) {
         lastReadPage = read;
-        lastRead = { ...fromSnapshot, counts: countsOf(read) };
+        lastRead = { ...fromSnapshot, ...countsOf(read.counts, cut.delegatedCounts) };
       }
       return lastRead ?? fromSnapshot;
     }).pipe(Atom.withLabel(`environment-older-settled:${environmentId}`));
