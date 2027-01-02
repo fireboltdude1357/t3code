@@ -1173,7 +1173,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "add-project-starts-in",
-    title: msg("Add project starts in"),
+    title: msg("Projects folder"),
     to: "/settings/threads",
     scope: "environment-defaults",
     searchTerms: [msg("base directory folder browser path home")],

@@ -153,16 +153,22 @@ import {
 import type { BulkThreadListHandlers } from "./ThreadListSelectionBar";
 import {
   captainMenuState,
+  captainNeedsHandoff,
   captainMoveMenu,
   captainOfMenu,
   captainRowLine,
   captainRowStatus,
   captainsFor,
+  linkedCaptainOf,
   captainWork,
   type CaptainWorker,
   withCaptainRequests,
 } from "@t3tools/client-runtime/state/captain";
-import { moveThreadToCaptain, setThreadCaptain } from "./threadCaptainActions";
+import {
+  captainClaimEnvironmentsAtom,
+  moveThreadToCaptain,
+  setThreadCaptain,
+} from "./threadCaptainActions";
 import {
   canSettleSnoozedThread,
   layoutThreadListRowMenuActions,
@@ -2040,10 +2046,16 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ];
   }, [gt, props.canGroupThreads, props.threadGroups, thread.group]);
   const captain = captainMenuState(thread, props.captainsEnabled === true);
-  const captains = useAtomValue(joinableCaptainsAtom);
+  const listedCaptains = useAtomValue(joinableCaptainsAtom);
+  const captainClaims = useAtomValue(captainClaimEnvironmentsAtom);
+  const linkedCaptain = linkedCaptainOf(thread);
   const captainMove = useMemo(
-    () => captainMoveMenu(captainsFor([thread], captains, props.canMoveThreads), m),
-    [captains, m, props.canMoveThreads, thread],
+    () =>
+      captainMoveMenu(
+        captainsFor([thread], listedCaptains, captainClaims, props.canMoveThreads),
+        m,
+      ),
+    [captainClaims, listedCaptains, m, props.canMoveThreads, thread],
   );
   const canMarkUnread = canMarkThreadUnread(thread);
   const secondaryMetaItems = useMemo<MenuAction[]>(
@@ -2068,6 +2080,10 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               ...(captainMove.choices.length === 0 ? {} : { subactions: [...captainMove.choices] }),
             },
           ]),
+      // Listed here only when its captain on another machine is gone.
+      ...(linkedCaptain === null
+        ? []
+        : [{ id: "leave-captain", title: gt`Remove from captain`, image: "square.stack.3d.up" }]),
       ...(captain === undefined
         ? []
         : [
@@ -2082,6 +2098,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       canMarkUnread,
       captain,
       captainMove,
+      linkedCaptain,
       gt,
       m,
       props.titleRegenerationSupported,
@@ -2301,7 +2318,15 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         return;
       }
       const target = captainOfMenu(nativeEvent.event, appAtomRegistry.get(joinableCaptainsAtom));
-      if (target && target.environmentId !== thread.environmentId) {
+      if (
+        target &&
+        captainNeedsHandoff(
+          thread,
+          target.environmentId,
+          appAtomRegistry.get(captainClaimEnvironmentsAtom),
+        )
+      ) {
+        if (!canContinueElsewhere) return;
         navigation.navigate("ThreadHandoff", {
           environmentId: thread.environmentId,
           threadId: thread.id,
@@ -2310,7 +2335,16 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         return;
       }
       if (target) {
-        void moveThreadToCaptain(thread, { to: target.id }, m);
+        void moveThreadToCaptain(
+          thread,
+          { to: { environmentId: target.environmentId, threadId: target.id } },
+          m,
+        );
+        return;
+      }
+      if (nativeEvent.event === "leave-captain") {
+        const from = linkedCaptainOf(thread);
+        if (from) void moveThreadToCaptain(thread, { from }, m);
         return;
       }
       if (nativeEvent.event === "mark-unread") {
@@ -2388,6 +2422,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       onStartMultiSelect,
       thread,
       navigation,
+      canContinueElsewhere,
       handleArchive,
       handleDelete,
       handleRegenerateTitle,

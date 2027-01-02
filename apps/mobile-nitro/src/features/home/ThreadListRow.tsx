@@ -12,7 +12,10 @@ import {
   threadRuntimeCanArchive,
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
-import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
+import {
+  threadCanChangeProject,
+  threadCanStartHandoff,
+} from "@t3tools/client-runtime/state/peerLinks";
 import { canMarkThreadUnread } from "@t3tools/client-runtime/state/thread-selection";
 import type {
   EnvironmentProject,
@@ -113,16 +116,22 @@ import {
 } from "./threadGroupActions.ts";
 import {
   captainMenuState,
+  captainNeedsHandoff,
   captainMoveMenu,
   captainOfMenu,
   captainRowLine,
   captainRowStatus,
   captainsFor,
+  linkedCaptainOf,
   captainWork,
   type CaptainWorker,
   withCaptainRequests,
 } from "@t3tools/client-runtime/state/captain";
-import { moveThreadToCaptain, setThreadCaptain } from "../thread/threadCaptainActions.ts";
+import {
+  moveThreadToCaptain,
+  readCaptainClaims,
+  setThreadCaptain,
+} from "../thread/threadCaptainActions.ts";
 import { threadPrBadge } from "./threadPrBadge.ts";
 import { rememberActiveThreadSearch } from "./threadSearchHistory.ts";
 import {
@@ -1441,6 +1450,12 @@ function ThreadListRowView(props: ThreadRowData) {
 
   const outline = item.item.outline;
 
+  const canMoveThreads = () =>
+    appAtomRegistry.get(threadHandoffEnvironment.start.permissionAtom(thread.environmentId)) &&
+    offersLinkedEnvironments(
+      appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId),
+    );
+
   const handleAction = (
     id: string,
     displayedPresets: RowSnoozePresets,
@@ -1568,7 +1583,8 @@ function ThreadListRowView(props: ThreadRowData) {
         );
     }
     const captain = captainOfMenu(id, appAtomRegistry.get(joinableCaptainsAtom));
-    if (captain && captain.environmentId !== thread.environmentId) {
+    if (captain && captainNeedsHandoff(thread, captain.environmentId, readCaptainClaims())) {
+      if (!canMoveThreads() || !threadCanStartHandoff(thread.handoff)) return;
       navigation.push("ThreadHandoff", {
         environmentId: thread.environmentId,
         threadId: thread.id,
@@ -1579,8 +1595,18 @@ function ThreadListRowView(props: ThreadRowData) {
     if (captain) {
       void moveThreadToCaptain(
         { environmentId: thread.environmentId, threadId: thread.id },
-        { to: captain.id },
+        { to: { environmentId: captain.environmentId, threadId: captain.id } },
       );
+      return;
+    }
+    if (id === "leave-captain") {
+      const from = linkedCaptainOf(thread);
+      if (from) {
+        void moveThreadToCaptain(
+          { environmentId: thread.environmentId, threadId: thread.id },
+          { from },
+        );
+      }
       return;
     }
     if (id.startsWith("group:join:")) {
@@ -1616,9 +1642,6 @@ function ThreadListRowView(props: ThreadRowData) {
     const sharePermitted = appAtomRegistry.get(
       serverEnvironment.createGuestShare.permissionAtom(thread.environmentId),
     );
-    const handoffPermitted = appAtomRegistry.get(
-      threadHandoffEnvironment.start.permissionAtom(thread.environmentId),
-    );
     const moveWorkspacePermitted = appAtomRegistry.get(
       projectEnvironment.moveThreadWorkspace.permissionAtom(thread.environmentId),
     );
@@ -1628,8 +1651,7 @@ function ThreadListRowView(props: ThreadRowData) {
       threadCanChangeProject(thread) &&
       thread.archivedAt === null;
     const canContinueElsewhere =
-      handoffPermitted &&
-      offersLinkedEnvironments(config) &&
+      canMoveThreads() &&
       thread.handoff?.state !== "departed" &&
       thread.handoff?.state !== "departing";
     const canGroupThreads = canOperate && config?.settings.threadGroupsEnabled === true;
@@ -1659,7 +1681,12 @@ function ThreadListRowView(props: ThreadRowData) {
       captain: captainMenuState(thread, config?.settings.captainsEnabled === true),
       captainMove: canOperate
         ? captainMoveMenu(
-            captainsFor([thread], appAtomRegistry.get(joinableCaptainsAtom), canContinueElsewhere),
+            captainsFor(
+              [thread],
+              appAtomRegistry.get(joinableCaptainsAtom),
+              readCaptainClaims(),
+              canContinueElsewhere,
+            ),
             m,
           )
         : null,
@@ -2250,6 +2277,16 @@ function threadRowMenu(input: {
             ...(input.captainMove.choices.length === 0
               ? {}
               : { subactions: input.captainMove.choices }),
+          },
+        ]),
+    // Listed here only when its captain on another machine is gone.
+    ...(linkedCaptainOf(thread) === null
+      ? []
+      : [
+          {
+            id: "leave-captain",
+            title: m(msg("Remove from captain")),
+            image: "square.stack.3d.up",
           },
         ]),
     ...(input.captain === undefined

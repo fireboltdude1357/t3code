@@ -15,33 +15,41 @@ import { EMPTY_ENVIRONMENT_THREAD_STATE } from "./threadState.ts";
 
 export function createEnvironmentThreadStateAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentThreads.EnvironmentThreads | R, E>,
-  options: {
+  {
+    threadShellAtom,
+  }: {
     /** The environment shell's entry for a thread, or null while it is not listed. */
     readonly threadShellAtom: (ref: ScopedThreadRef) => Atom.Atom<EnvironmentThreadShell | null>;
   },
 ) {
-  const family = Atom.family((key: string) => {
-    const ref = parseThreadKey(key);
-    return runtime
-      .atom(
-        (get) =>
-          Stream.unwrap(
-            Effect.map(EnvironmentThreads.EnvironmentThreads, (threads) =>
-              // `get.stream` would keep each wait's subscription until the atom is
-              // disposed. `toStream` releases it when the wait ends.
-              threads.changes(ref, {
-                shellEntry: AtomRegistry.toStream(get.registry, options.threadShellAtom(ref)),
-              }),
+  const makeFamily = (label: string, options?: { readonly background: boolean }) =>
+    Atom.family((key: string) => {
+      const ref = parseThreadKey(key);
+      return runtime
+        .atom(
+          (get) =>
+            Stream.unwrap(
+              Effect.map(EnvironmentThreads.EnvironmentThreads, (threads) =>
+                threads.changes(ref, {
+                  ...options,
+                  // Release the shell subscription when the wait ends, before the atom is disposed.
+                  shellEntry: AtomRegistry.toStream(get.registry, threadShellAtom(ref)),
+                }),
+              ),
             ),
-          ),
-        { initialValue: EMPTY_ENVIRONMENT_THREAD_STATE },
-      )
-      .pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-state:${key}`));
-  });
+          { initialValue: EMPTY_ENVIRONMENT_THREAD_STATE },
+        )
+        .pipe(Atom.setIdleTTL(0), Atom.withLabel(`${label}:${key}`));
+    });
+  const family = makeFamily("environment-thread-state");
+  const backgroundFamily = makeFamily("environment-thread-background-state", { background: true });
 
   return {
     stateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
       family(threadKey({ environmentId, threadId })),
+    /** The same state for a reader that shows it to nobody, such as a keep-alive. */
+    backgroundStateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
+      backgroundFamily(threadKey({ environmentId, threadId })),
   };
 }
 

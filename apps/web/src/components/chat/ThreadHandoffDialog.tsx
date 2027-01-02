@@ -12,7 +12,7 @@ import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
-import { useMoveToCaptain } from "~/hooks/useMoveToCaptain";
+import { captainRefOf, useMoveToCaptain } from "~/hooks/useMoveToCaptain";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useEnvironmentMachines } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
@@ -95,7 +95,9 @@ function ThreadHandoffDialog({
       if (result._tag === "Success") {
         const moved = result.value;
         if (captain && moved.state === "departed") {
-          moveToCaptain([scopeThreadRef(moved.environmentId, moved.threadId)], { to: captain });
+          void moveToCaptain([scopeThreadRef(moved.environmentId, moved.threadId)], {
+            to: captainRefOf(captain),
+          });
         }
         return;
       }

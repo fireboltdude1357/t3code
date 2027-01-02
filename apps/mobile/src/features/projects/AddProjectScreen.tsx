@@ -499,7 +499,7 @@ function useEnvironmentOptions(
         platform: platformFromOs(config?.environment.platform.os ?? null),
         machine: resolveEnvironmentMachineKind(config ?? null),
         baseDirectory: config?.settings.addProjectBaseDirectory ?? null,
-        newProjectsRoot: config?.newProjectsRoot ?? null,
+        newProjectsRoot: config?.newProjectDestination ?? config?.newProjectsRoot ?? null,
         connectionState: runtime?.connectionState ?? "available",
         connectionError: runtime?.connectionError ?? null,
         ...(runtime?.i18nConnectionError === undefined
@@ -1747,7 +1747,7 @@ export function AddProjectDestinationScreen(props: {
       if (handoff.captain && moved.state === "departed") {
         await moveThreadToCaptain(
           { environmentId: moved.environmentId, id: moved.threadId },
-          { to: handoff.captain.id },
+          { to: { environmentId: handoff.captain.environmentId, threadId: handoff.captain.id } },
           m,
         );
       }
