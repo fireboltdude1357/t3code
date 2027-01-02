@@ -4,6 +4,8 @@ import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
+import { captainNeedsHandoff, captainsFor } from "./captain.ts";
+import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { type CaptainMoveClient, sendCaptainMoves } from "./captainMoves.ts";
 
 const here = EnvironmentId.make("here");
@@ -86,5 +88,62 @@ describe("moving threads to a captain on another machine", () => {
     const settled = client({});
     await sendCaptainMoves([thread!], { from: captain }, settled.moves);
     expect(settled.calls).toEqual(["give_back a"]);
+  });
+});
+
+describe("choosing a captain across server versions", () => {
+  const thread = {
+    ...v2ThreadShell,
+    archivedAt: null,
+    environmentId: there,
+    delegatedFrom: null,
+    handoff: null,
+    workflowRun: null,
+  };
+  const captains = [{ environmentId: here, id: captain.threadId, title: "Captain" }];
+  const both = new Set([here, there]);
+  const older = new Set([here]);
+
+  it("claims in place when both machines support it, including for selections", () => {
+    const selection = [thread, { ...thread, id: local.threadId, environmentId: here }];
+    expect(captainsFor(selection, captains, both)).toEqual(captains);
+    expect(captainNeedsHandoff(thread, here, both)).toBe(false);
+    expect(captainsFor(selection, captains, older, true)).toEqual([]);
+  });
+
+  it("requires permission to move a lone thread when either server is older", () => {
+    for (const claims of [older, new Set([there])]) {
+      expect(captainsFor([thread], captains, claims)).toEqual([]);
+      expect(captainsFor([thread], captains, claims, true)).toEqual(captains);
+      expect(captainNeedsHandoff(thread, here, claims)).toBe(true);
+    }
+  });
+
+  it("can retry a failed handoff but cannot claim that thread directly", () => {
+    const retry = {
+      ...thread,
+      handoff: {
+        state: "failed" as const,
+        handoffId: "attempt",
+        environmentId: here,
+        label: "Here",
+        lastError: "offline",
+      },
+    };
+    expect(captainsFor([retry], captains, both)).toEqual([]);
+    expect(
+      captainsFor([retry], [...captains, { ...captains[0]!, environmentId: there }], both, true),
+    ).toEqual(captains);
+    expect(captainNeedsHandoff(retry, here, both)).toBe(true);
+    const departing = {
+      ...thread,
+      handoff: {
+        state: "departing" as const,
+        handoffId: "next",
+        environmentId: here,
+        label: "Here",
+      },
+    };
+    expect(captainsFor([departing], captains, both, true)).toEqual([]);
   });
 });
