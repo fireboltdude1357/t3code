@@ -357,6 +357,7 @@ function sameSidebarProviderEntries(
       other.driverKind !== entry.driverKind ||
       other.enabled !== entry.enabled ||
       other.displayName !== entry.displayName ||
+      other.initials !== entry.initials ||
       other.accentColor !== entry.accentColor ||
       other.acpRegistryAgentId !== entry.acpRegistryAgentId ||
       other.acpRegistryIconUrl !== entry.acpRegistryIconUrl ||
@@ -869,7 +870,10 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
                   ? "settled"
                   : botShelfName(projected) !== null
                     ? "bots"
-                    : workingShelfEnabled && !grouped.group && isThreadWorking(projected)
+                    : workingShelfEnabled &&
+                        !grouped.group &&
+                        !grouped.captain &&
+                        isThreadWorking(projected)
                       ? "working"
                       : "active";
             return {
@@ -2732,7 +2736,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       list.flatMap((thread): SidebarListItem[] => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         const outline = outlines.get(key);
-        if (!outline) return [{ kind: "thread", key, section }];
+        const captain = thread.captain ? { captain: true as const } : {};
+        if (!outline) return [{ kind: "thread", key, section, ...captain }];
         const group = outline.group.id;
         return [
           ...(outline.members[0] === thread
@@ -2753,6 +2758,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             group,
             // A collapsed group keeps the open thread's row, so the user can see where they are.
             ...(outline.collapsed && key !== routeRowThreadKey ? { hidden: true } : {}),
+            ...captain,
           },
         ];
       });
@@ -2806,7 +2812,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? ":" + item.group + (item.hidden ? ":hidden" : "")
             : item.kind === "group" && item.collapsed
               ? ":collapsed"
-              : ""),
+              : "") +
+          (item.kind === "thread" && item.captain ? ":captain" : ""),
     )
     .join("\n");
   const [sidebarListItemsState, setSidebarListItems] = useState(sidebarListItemsFresh);
