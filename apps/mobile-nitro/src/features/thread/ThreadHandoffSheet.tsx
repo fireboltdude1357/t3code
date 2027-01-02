@@ -26,6 +26,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic } from "../../ui/uikit.ts";
+import { moveThreadToCaptain } from "./threadCaptainActions.ts";
 import { useHandoffProject } from "./useHandoffProject.tsx";
 
 /**
@@ -37,7 +38,7 @@ export function ThreadHandoffSheet() {
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const params = useRoute().params as DetailRoutes["ThreadHandoff"];
-  const { environmentId, threadId } = params;
+  const { environmentId, threadId, captain } = params;
   const targets = useAtomValue(
     threadHandoffEnvironment.options({ environmentId, input: { threadId } }),
   );
@@ -73,7 +74,15 @@ export function ThreadHandoffSheet() {
     );
     setStarting(null);
     if (result._tag === "Success") {
+      // Close first: the Undo notice shows on the screen under the sheet.
       if (navigation.isFocused()) navigation.goBack();
+      const moved = result.value;
+      if (captain && moved.state === "departed") {
+        await moveThreadToCaptain(
+          { environmentId: moved.environmentId, threadId: moved.threadId },
+          { to: { environmentId: captain.environmentId, threadId: captain.id } },
+        );
+      }
       return;
     }
     if (isAtomCommandInterrupted(result)) return;
@@ -81,7 +90,9 @@ export function ThreadHandoffSheet() {
     setError(failure instanceof Error ? failure.message : mNow(msg("Could not move the thread.")));
   };
 
-  const options = targetsData?.options ?? [];
+  const options = (targetsData?.options ?? []).filter(
+    (option) => captain === undefined || option.environmentId === captain.environmentId,
+  );
   const chosen = options.find((option) => option.environmentId === picked);
   const needsProject = chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
@@ -90,6 +101,8 @@ export function ThreadHandoffSheet() {
     needsProject,
     starting !== null || outboxWaiting,
     chosen?.projectChoices,
+    undefined,
+    captain,
   );
 
   return (
@@ -100,6 +113,15 @@ export function ThreadHandoffSheet() {
       paddingHorizontal={20}
       background={theme.sheet}
     >
+      {captain ? (
+        <Text fontSize={14} lineHeight={20} color={theme.secondary}>
+          {m(
+            msg(
+              "This captain is on another machine, so the thread moves there first and continues its work.",
+            ),
+          )}
+        </Text>
+      ) : null}
       <Text fontSize={14} lineHeight={20} color={theme.secondary}>
         {m(
           msg(
@@ -118,7 +140,15 @@ export function ThreadHandoffSheet() {
         </Text>
       ) : options.length === 0 ? (
         <Text fontSize={14} color={theme.muted}>
-          {m(msg("This machine has no linked machines. Link one in Settings on desktop or web."))}
+          {captain
+            ? m(
+                msg(
+                  "This thread’s machine is not linked to the captain’s machine. Link it in Settings on desktop or web.",
+                ),
+              )
+            : m(
+                msg("This machine has no linked machines. Link one in Settings on desktop or web."),
+              )}
         </Text>
       ) : (
         <GroupedSection>
