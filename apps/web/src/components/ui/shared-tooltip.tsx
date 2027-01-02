@@ -54,6 +54,8 @@ interface SharedTooltipContent {
   readonly className?: string;
   /** Its text is there to be copied: a press in the popup or a selection keeps it open. */
   readonly selectable?: boolean;
+  /** Clicks reach what the popup covers, such as the row above. Resting on it still keeps it open. */
+  readonly clickThrough?: boolean;
 }
 
 export interface SharedTooltipPlacement {
@@ -343,6 +345,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
             referenceRect: active.positionAnchor?.getBoundingClientRect(),
             floating,
             side: resolvePopupSide(floating, active.side ?? "top"),
+            clickThrough: active.clickThrough,
             origin: { x: event.clientX, y: event.clientY },
             leaveEvent: event,
             onLand() {
@@ -492,7 +495,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
             className={cn(
               state.placement?.overTriggers
                 ? "pointer-events-none"
-                : "data-open:pointer-events-auto",
+                : !state.clickThrough && "data-open:pointer-events-auto",
               state.className,
               state.placement?.className,
             )}
@@ -670,6 +673,7 @@ export function SharedTooltipTrigger({
   variant,
   className,
   selectable = false,
+  clickThrough = false,
   disabled,
 }: {
   render: ReactElement;
@@ -684,6 +688,7 @@ export function SharedTooltipTrigger({
   variant?: SharedTooltipContent["variant"];
   className?: SharedTooltipContent["className"];
   selectable?: boolean;
+  clickThrough?: boolean;
   disabled?: boolean | undefined;
 }) {
   const inactive = disabled ?? renderedDisabled(render);
@@ -696,6 +701,7 @@ export function SharedTooltipTrigger({
       holdPositionOnExit,
       ...(place ? { place } : {}),
       selectable,
+      clickThrough,
       ...(align ? { align } : {}),
       ...(sideOffset === undefined ? {} : { sideOffset }),
       ...(variant ? { variant } : {}),
