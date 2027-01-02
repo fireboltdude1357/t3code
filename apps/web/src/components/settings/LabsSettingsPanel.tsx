@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/contract-labels";
 import { useAuth } from "@clerk/react";
 import { TriangleAlertIcon, XIcon } from "lucide-react";
+import { hiddenSettingInUse, hiddenSettingsVisible } from "@t3tools/client-runtime/hidden-settings";
 import { T, useGT, useMessages } from "gt-react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -20,6 +21,7 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { useHiddenSettingsState } from "./useHiddenSettings";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
@@ -33,7 +35,6 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer banner={<LabsNotice />}>
       <SettingsSection {...subsection("beta")}>
-        <CaptainModeRow />
         <ThreadGroupsRow />
         <BroadcastModeRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
@@ -44,10 +45,33 @@ export function LabsSettingsPanel() {
         {isElectron && !isMacPlatform(navigator.platform) ? <KeepRunningInTrayRow /> : null}
         <DeleteOldToolCallsRow />
       </SettingsSection>
-      <SettingsSection {...subsection("really-early")}>
-        <FoldBackgroundUpdatesRow />
-      </SettingsSection>
+      <HiddenSettingsSection />
     </SettingsPageContainer>
+  );
+}
+
+function HiddenSettingsSection() {
+  const subsection = useSettingsSubsection();
+  const settings = useHiddenSettingsState();
+  if (!hiddenSettingsVisible(settings)) return null;
+  return (
+    <SettingsSection
+      {...subsection("hidden-settings")}
+      headerAction={
+        !hiddenSettingInUse(settings) ? (
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => void updateClientSettings({ hiddenSettingsUnlocked: false })}
+          >
+            <T>Hide again</T>
+          </Button>
+        ) : null
+      }
+    >
+      <CaptainsRow />
+      <FoldBackgroundUpdatesRow />
+    </SettingsSection>
   );
 }
 
@@ -102,7 +126,7 @@ function ThreadGroupsRow() {
   );
 }
 
-function CaptainModeRow() {
+function CaptainsRow() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -110,15 +134,31 @@ function CaptainModeRow() {
   return (
     <SettingsRow
       serverScoped
-      {...searchableSetting("captain-mode")}
-      settingKeys={["captainModeEnabled"]}
-      description={gt`A captain runs other threads for you and messages you only when it matters. Type /captain in a thread, or right-click one and choose Make captain.`}
+      {...searchableSetting("captains")}
+      settingKeys={["captainsEnabled"]}
+      description={
+        <>
+          {gt`Let one thread run your other threads for you.`}{" "}
+          <T>
+            Inspired by{" "}
+            <a
+              className="underline underline-offset-2 hover:text-foreground"
+              href="https://docs.capy.ai/captains"
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Captains in Capy
+            </a>
+            .
+          </T>
+        </>
+      }
       control={
         <ScopedSwitch
-          settingKeys={["captainModeEnabled"]}
-          checked={settings.captainModeEnabled}
-          onCheckedChange={(checked) => updateSettings({ captainModeEnabled: Boolean(checked) })}
-          aria-label={gt`Captain mode`}
+          settingKeys={["captainsEnabled"]}
+          checked={settings.captainsEnabled}
+          onCheckedChange={(checked) => updateSettings({ captainsEnabled: Boolean(checked) })}
+          aria-label={gt`T3 Captains`}
         />
       }
     />

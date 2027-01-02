@@ -22,11 +22,14 @@ import { showThreadUndoNotice } from "./showThreadUndoNotice";
 type Move = { readonly to: ListedCaptain } | { readonly from: ThreadId };
 type Assignment = { readonly to: ThreadId } | { readonly from: ThreadId };
 
+/** The captains that take threads now, the newest first. */
+export const readCaptains = () => appAtomRegistry.get(joinableCaptainsAtom);
+
 /** The captains these threads can move to now, the newest first. */
 export const readCaptainsFor = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
   captainsFor(
     threads,
-    appAtomRegistry.get(joinableCaptainsAtom),
+    readCaptains(),
     threads.every((thread) => thread.captain || readCanMoveThreads(thread.environmentId)),
   );
 

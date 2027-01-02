@@ -160,9 +160,9 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
   const editing = useQueuedRunEdit(threadKey);
   const isSavingEdit = useQueuedRunEditSaving(threadKey);
   const pendingRequests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(target));
-  const queuedRuns = workflow?.queuedRuns ?? [];
   const questions = pendingRequests?.userInputs ?? [];
   const openQuestions = threadShell?.captain ? composerQuestions(questions) : questions;
+  const queuedRuns = workflow?.queuedRuns ?? [];
   const editBlockedReason = queuedRunEditBlockedReason(
     {
       openQuestionCount: openQuestions.length,

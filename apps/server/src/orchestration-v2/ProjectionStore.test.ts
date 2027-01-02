@@ -2973,6 +2973,24 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
     forTask.turnItems.map((item) => item.title),
     ["delivered"],
   );
+  for (const childThreadId of [childThreadIds.delivered!, childThreadIds["no-delivery"]!]) {
+    yield* store.apply(
+      threadCreatedEvent(
+        `event:${childThreadId}:created`,
+        makeThread(childThreadId, now, {
+          lineage: {
+            parentThreadId: threadId,
+            relationshipToParent: "subagent",
+            rootThreadId: threadId,
+          },
+        }),
+      ),
+    );
+  }
+  assert.deepEqual(
+    [...(yield* store.listAppOwnedChildThreadIds(threadId))],
+    [childThreadIds.delivered, childThreadIds["no-delivery"]],
+  );
   // The owed-task hold starts from settled tasks, not from every turn item of the thread.
   const { statements, tracer } = traceSqlStatements();
   yield* store.getThreadShell(threadId).pipe(Effect.withTracer(tracer));

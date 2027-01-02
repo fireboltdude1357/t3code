@@ -43,7 +43,7 @@ import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
-import { replaceHiddenModel } from "@t3tools/shared/listedModels";
+import { firstListedModel, replaceHiddenModel } from "@t3tools/shared/listedModels";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import {
   resolveProjectFileBackedSetting,
@@ -588,11 +588,9 @@ const launchesThread = McpToolAccess.startsThreads(
         caller?.modelSelection ??
         (models
           ? resolveNewThreadModelSelection({
-              defaultSelection: replaceHiddenModel(
-                models,
-                projectId,
-                models.settings.defaultModelSelection,
-              ),
+              defaultSelection:
+                replaceHiddenModel(models, projectId, models.settings.defaultModelSelection) ??
+                firstListedModel(models, projectId, null),
               fallbackSelection: replaceHiddenModel(
                 models,
                 projectId,
@@ -621,8 +619,12 @@ const launchesThread = McpToolAccess.startsThreads(
               cwd,
             )
           : resolvedSelection;
+      // A task delegated over a link does have a parent: `runtimeMode` is already that thread's
+      // mode, capped by the link's access.
       let startedRuntimeMode =
-        projectDefaults !== undefined && input.runtimeMode === undefined
+        projectDefaults !== undefined &&
+        input.runtimeMode === undefined &&
+        (linkOrigin === undefined || input.delegatedFrom === undefined)
           ? yield* resolveRuntimeMode(runtimeMode, projectDefaults.defaultRuntimeMode).pipe(
               Effect.orElseSucceed(() => runtimeMode),
             )

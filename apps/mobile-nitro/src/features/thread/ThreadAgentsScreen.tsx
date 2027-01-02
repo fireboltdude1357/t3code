@@ -667,10 +667,7 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
         overview.rows.map((row) =>
           captainThreadModel(
             row,
-            (remote) =>
-              remote === undefined
-                ? [...providerLookup.byInstanceId.values()].map(({ provider }) => provider)
-                : undefined,
+            (remote) => (remote === undefined ? [...providerLookup.values()] : undefined),
             m,
           ),
         ),
@@ -727,7 +724,7 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
           onSelect: () => navigation.goBack(),
         }}
         title={{
-          text: m(msg("Agents")),
+          text: isCaptain ? m(msg("Threads")) : m(msg("Agents")),
           ...(subtitle === null ? {} : { subtitle }),
         }}
       />
@@ -742,7 +739,7 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
             textAlign="center"
             layout={{ paddingTop: 24 }}
           >
-            {m(msg("No agents yet"))}
+            {isCaptain ? m(msg("No threads yet")) : m(msg("No agents yet"))}
           </Text>
         ) : (
           sections.flatMap((section, sectionIndex) => {

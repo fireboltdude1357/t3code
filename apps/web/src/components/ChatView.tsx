@@ -158,6 +158,7 @@ import {
   getUserQueuedThreadRuns,
   hasPendingMergeBack,
   threadCanSteer,
+  threadProviderSwitchAwaitsWorktree,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { canContinueConversation, resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
@@ -3117,7 +3118,7 @@ export default function ChatView(props: ChatViewProps) {
     if (activeThreadRef === null) return;
     useComposerDraftStore
       .getState()
-      .addThreadContexts(activeThreadRef, [threadContextRecord(threadRef, title)], {
+      .addThreadContexts(composerDraftTarget, [threadContextRecord(threadRef, title)], {
         insertAtCaret: false,
       });
     focusComposerStable();
@@ -3272,14 +3273,14 @@ export default function ChatView(props: ChatViewProps) {
   };
   const toggleKeepFullHistoryStable = useStableCallback(toggleKeepFullHistory);
   const armFreshSessionStable = useStableCallback(() => armFreshSession(routeThreadKey));
-  const captainModeEnabled = serverConfig?.settings.captainModeEnabled === true;
-  const startsAsCaptain = isLocalDraftThread && captainModeEnabled && draftThread?.captain === true;
+  const captainsEnabled = serverConfig?.settings.captainsEnabled === true;
+  const startsAsCaptain = isLocalDraftThread && captainsEnabled && draftThread?.captain === true;
   const captainCommandAvailable =
     canRunThreadCommand &&
     (isLocalDraftThread
-      ? captainModeEnabled && !startsAsCaptain
+      ? captainsEnabled && !startsAsCaptain
       : activeThreadShell !== null &&
-        captainMenuState(activeThreadShell, captainModeEnabled) === false);
+        captainMenuState(activeThreadShell, captainsEnabled) === false);
   const setThreadCaptain = useSetThreadCaptain();
   const moveToCaptain = useMoveToCaptain();
   const becomeCaptainStable = useStableCallback(async () => {
@@ -3782,6 +3783,7 @@ export default function ChatView(props: ChatViewProps) {
     providerStatuses,
     lockedProvider,
     supportsProviderSwitchingViaHandoff,
+    providerSwitchAwaitsWorktree: threadProviderSwitchAwaitsWorktree(serverProjection),
     multipleModelSelections,
     runtimeMode,
     isLocalDraftThread,
@@ -4441,6 +4443,7 @@ export default function ChatView(props: ChatViewProps) {
               providerInstanceId: activeProviderInstanceId,
               thread: activeThreadRef,
               enabled: threadFindEnabled,
+              skipCaptainWork: captainView !== null,
             }}
             store={chatCanvasStore}
             rightPanelOpen={rightPanelOpen}

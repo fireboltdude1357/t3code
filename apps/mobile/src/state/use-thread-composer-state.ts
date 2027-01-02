@@ -720,7 +720,7 @@ export function useThreadComposerState(input: {
       captainCommand &&
       captainMenuState(
         thread,
-        selectedEnvironmentRuntime?.serverConfig?.settings.captainModeEnabled === true,
+        selectedEnvironmentRuntime?.serverConfig?.settings.captainsEnabled === true,
       ) === false
     ) {
       if (becomingCaptainRef.current) return null;

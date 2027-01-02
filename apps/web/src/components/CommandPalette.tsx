@@ -305,6 +305,7 @@ import {
   scrollCommandPaletteRowIntoView,
 } from "./CommandPaletteResults";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
+import { ProjectOfflineLabel } from "./ProjectEnvironmentBadge";
 import { Checkbox } from "./ui/checkbox";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
@@ -1552,10 +1553,8 @@ function OpenCommandPaletteDialog(props: {
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
   if (projects.length > 0) {
-    const activeProjectTitle =
-      projectPickerEntries.find((entry) => entry.isPreferred)?.group.displayName ??
-      currentProject?.title ??
-      null;
+    const preferredEntry = projectPickerEntries.find((entry) => entry.isPreferred);
+    const activeProjectTitle = preferredEntry?.group.displayName ?? currentProject?.title ?? null;
 
     const contextIsBotProject =
       contextualProjectRef !== null &&
@@ -1575,6 +1574,9 @@ function OpenCommandPaletteDialog(props: {
           </T>
         ),
         searchTitle: gt`New thread in ${{ project: activeProjectTitle }}`,
+        titleTrailingContent: (preferredEntry?.targetProject ?? currentProject)?.offline ? (
+          <ProjectOfflineLabel />
+        ) : null,
         icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
         shortcutCommand: "chat.newLocal",
         run: async () => {
@@ -1591,7 +1593,7 @@ function OpenCommandPaletteDialog(props: {
     if (
       activeProjectTitle &&
       contextualProjectRef !== null &&
-      serverConfigs.get(contextualProjectRef.environmentId)?.settings.captainModeEnabled
+      serverConfigs.get(contextualProjectRef.environmentId)?.settings.captainsEnabled
     ) {
       actionItems.push({
         kind: "action",

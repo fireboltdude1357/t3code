@@ -454,7 +454,8 @@ const layerBase: Layer.Layer<
           }),
         );
       });
-    // Captain assignment and release change lineage through thread.metadata-updated.
+    // A thread's lineage never changes after creation. Knowing it lets a finished run commit without
+    // a read; see prepareKnownOutcomes.
     const subagentThreads = new Map<ThreadId, boolean>();
     const rememberLineage = ({ id, lineage }: Pick<OrchestrationV2AppThread, "id" | "lineage">) => {
       const isSubagent = lineage.relationshipToParent === "subagent";
@@ -479,14 +480,12 @@ const layerBase: Layer.Layer<
       let unknown = false;
       const outcomes = yield* makeRunOutcomeRecorder((threadId) =>
         Effect.sync(() => {
-          const thread = events.findLast(
-            (event) =>
-              (event.type === "thread.created" || event.type === "thread.metadata-updated") &&
-              event.payload.id === threadId,
+          const created = events.find(
+            (event) => event.type === "thread.created" && event.payload.id === threadId,
           );
           const known =
-            thread?.type === "thread.created" || thread?.type === "thread.metadata-updated"
-              ? thread.payload.lineage.relationshipToParent === "subagent"
+            created?.type === "thread.created"
+              ? created.payload.lineage.relationshipToParent === "subagent"
               : subagentThreads.get(threadId);
           unknown ||= known === undefined;
           return known ?? false;
@@ -504,9 +503,7 @@ const layerBase: Layer.Layer<
         Effect.andThen(
           Effect.sync(() => {
             for (const { event } of events) {
-              if (event.type === "thread.created" || event.type === "thread.metadata-updated") {
-                rememberLineage(event.payload);
-              }
+              if (event.type === "thread.created") rememberLineage(event.payload);
               // Links hold on to text, so a thread nobody is subscribed to gets none.
               if (threadChannelCounts.has(event.threadId)) linkStreamingText(event);
             }
@@ -616,6 +613,22 @@ const layerBase: Layer.Layer<
       Effect.fnUntraced(function* (events: ReadonlyArray<OrchestrationV2DomainEvent>) {
         const staleRequests = new Set<RuntimeRequestId>();
         const staleNodes = new Set<NodeId>();
+        // A live adapter can send the node and card separately, after the request
+        // cancellation lost a race to an answer. Turn-end batches are checked below.
+        const single = events.length === 1 ? events[0] : undefined;
+        if (single?.type === "node.updated" || single?.type === "turn-item.updated") {
+          const requestId =
+            single.type === "node.updated" && single.payload.kind === "user_input_request"
+              ? single.payload.runtimeRequestId
+              : single.type === "turn-item.updated" && single.payload.type === "user_input_request"
+                ? single.payload.requestId
+                : null;
+          if (requestId !== null && single.payload.status === "cancelled") {
+            const request = yield* projectionStore.getRuntimeRequest(single.threadId, requestId);
+            if (request?.status === "resolved") return [];
+          }
+          return events;
+        }
         for (const event of events) {
           if (event.type !== "runtime-request.updated" || event.payload.status !== "cancelled")
             continue;
@@ -1126,6 +1139,7 @@ const layerBase: Layer.Layer<
         input.events.length === 1 &&
         input.effects.length === 0 &&
         input.onlyIf === undefined &&
+        !(input.guardPendingRequestCancellations && event.type === "node.updated") &&
         input.replaceProviderSessionSequences === undefined &&
         input.commandId === undefined &&
         input.unlessNativeThreadOwned === undefined &&

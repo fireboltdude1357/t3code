@@ -417,10 +417,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
         overview.rows.map((row) =>
           captainThreadModel(
             row,
-            (remote) =>
-              remote === undefined
-                ? [...providerLookup.byInstanceId.values()].map(({ provider }) => provider)
-                : undefined,
+            (remote) => (remote === undefined ? [...providerLookup.values()] : undefined),
             messages,
           ),
         ),
@@ -468,7 +465,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
       data={listItems}
       ListEmptyComponent={
         <Text className="pt-6 text-center text-sm text-foreground-muted">
-          <T>No agents yet</T>
+          {captain ? gt`No threads yet` : gt`No agents yet`}
         </Text>
       }
       extraData={{ tree, selectedPhaseByWorkflow }}
@@ -533,6 +530,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   );
 
   const count = overview.liveCount;
+  const title = captain ? gt`Threads` : gt`Agents`;
   const subtitle = captain
     ? [captainCountsText(captainCounts(captain, requestThreads), messages), sharedModel?.label]
         .filter((text) => text != null)
@@ -544,7 +542,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   if (isInspector) {
     return (
       <SheetPane surface="screen">
-        <AppBar title={gt`Agents`} subtitle={subtitle} />
+        <AppBar title={title} subtitle={subtitle} />
         <ScreenContent insetHorizontal>{content}</ScreenContent>
       </SheetPane>
     );
@@ -554,7 +552,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
     <View collapsable={false} className="flex-1 bg-sheet">
       <SheetHeader
         closeOnRight
-        title={gt`Agents`}
+        title={title}
         subtitle={subtitle}
         onClose={() => navigation.goBack()}
       />

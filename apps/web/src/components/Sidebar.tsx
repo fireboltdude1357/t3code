@@ -150,8 +150,17 @@ import {
   useMarkThreadVisited,
   useThreadActions,
 } from "../hooks/useThreadActions";
-import { captainMenuState, captainOfMenu } from "@t3tools/client-runtime/state/captain";
-import { readCaptainsFor, threadRefsOf, useMoveToCaptain } from "../hooks/useMoveToCaptain";
+import {
+  captainMenuState,
+  captainOfMenu,
+  groupThreadsFor,
+} from "@t3tools/client-runtime/state/captain";
+import {
+  readCaptains,
+  readCaptainsFor,
+  threadRefsOf,
+  useMoveToCaptain,
+} from "../hooks/useMoveToCaptain";
 import { useSetThreadCaptain } from "../hooks/useSetThreadCaptain";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { newThreadOnBranch } from "../hooks/useThreadActionMenu";
@@ -178,7 +187,7 @@ import {
   useProjects,
   useServerConfigEnvironmentIds,
   useQuietThreadShells,
-  readEnvironmentCaptainModeEnabled,
+  readEnvironmentCaptainsEnabled,
   readEnvironmentThreadGroupsEnabled,
 } from "../state/entities";
 import { usePagePanelRef } from "../state/pagePanel";
@@ -353,6 +362,7 @@ function sameSidebarProviderEntries(
       other.driverKind !== entry.driverKind ||
       other.enabled !== entry.enabled ||
       other.displayName !== entry.displayName ||
+      other.initials !== entry.initials ||
       other.accentColor !== entry.accentColor ||
       other.acpRegistryAgentId !== entry.acpRegistryAgentId ||
       other.acpRegistryIconUrl !== entry.acpRegistryIconUrl ||
@@ -2208,10 +2218,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (projectFolders !== null && dragState?.activeSection !== "pinned") ||
     dragState?.contextDrag === true ||
     dragState?.activeSection === "working";
-  // Over a captain or a folder that takes the thread, the lifted row goes home so it does not cover
-  // it. The section labels stay, or the captain or folder would move away from the pointer.
+  // Over a folder or a captain that takes the thread, the lifted row goes home so it does not cover
+  // it. The section labels stay, or the target would move away from the pointer.
   const rowsAtRest =
-    isContextDrag || dragState?.overCaptain === true || dragState?.overFolder === true;
+    isContextDrag || dragState?.overFolder === true || dragState?.overCaptain === true;
   const dragTargetSection = rowsAtRest ? null : (dragState?.targetSection ?? null);
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
@@ -2274,8 +2284,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return null;
     }
     // A lifted pinned row lies between the pointer and the folder.
-    const row = document
-      .elementsFromPoint(point.x, point.y)
+    const row = sidebarWindow()
+      .document.elementsFromPoint(point.x, point.y)
       .find((element) => element.closest("[data-project-folder]"))
       ?.closest<HTMLElement>("[data-project-folder]");
     const group = row
@@ -2302,18 +2312,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (
       !list ||
       dragKey === null ||
-      pointerLeftThreadList(point) ||
+      pointerBesideThreadList(point) ||
       // A captain can be scrolled out of sight under the sidebar's own header or footer.
       (viewport && (point.y < viewport.top || point.y > viewport.bottom))
     ) {
       return null;
     }
     const dragged = contextDragThreads().flatMap((ref) => readThreadShell(ref) ?? []);
+    const groupSection = outlineSection(dragKey);
     const threads = dragged.filter((thread) => !thread.captain);
-    if (!canOperateThreads(threads)) return null;
-    const captains = readCaptainsFor(dragged);
+    const captains = groupSection === undefined ? readCaptainsFor(dragged) : readCaptains();
     const lifted = new Set([dragKey, ...groupDragThreads(dragKey).map(threadShellKey)]);
-    const dragSection = sectionByThreadKeyRef.current.get(dragKey) ?? outlineSection(dragKey);
+    // Rows that never sort here leave the whole captain to drop on. A group sorts in its own
+    // section only, and captains list above the groups in Active.
+    const sorts =
+      groupSection === undefined
+        ? projectFolders === null && sectionByThreadKeyRef.current.get(dragKey) !== "working"
+        : groupSection === "pinned" ||
+          (groupSection === "active" && dragged.some((thread) => thread.captain));
     const restingRow = (key: string) => {
       const row = list.querySelector<HTMLElement>(`[data-sidebar-row="${CSS.escape(key)}"]`);
       const box = row?.closest("li")?.getBoundingClientRect();
@@ -2325,12 +2341,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (lifted.has(key) || section === "settled" || section === "snoozed") continue;
       const target = restingRow(key);
       if (target === null) continue;
-      // A captain that never sorts with the dragged row takes the drop on its whole height.
-      const sorts =
-        projectFolders === null
-          ? dragSection !== "working"
-          : dragSection === "pinned" && section === "pinned";
-      const from = sorts ? (restingRow(dragKey)?.box.top ?? null) : null;
+      const from =
+        sorts && (groupSection === undefined || groupSection === section)
+          ? (restingRow(dragKey)?.box.top ?? null)
+          : null;
       // The part in sight, so its far end can still be reached where the list scrolls.
       const top = Math.max(target.box.top, viewport?.top ?? -Infinity);
       const bottom = Math.min(
@@ -2338,7 +2352,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         viewport?.bottom ?? Number.POSITIVE_INFINITY,
       );
       if (isOverMoveTarget(point.y, { top, height: bottom - top }, from)) {
-        return { captain, threads, row: target.row };
+        const moving = groupSection === undefined ? threads : groupThreadsFor(dragged, captain);
+        return moving.length > 0 && canOperateThreads(moving)
+          ? { captain, threads: moving, row: target.row }
+          : null;
       }
     }
     return null;
@@ -2394,14 +2411,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const overCaptain = captainMove !== null;
     const folderMove = contextDrag || overCaptain ? null : resolveFolderMove(point);
     const overFolder = folderMove !== null;
-    setDragState((current) =>
-      current === null ||
-      (current.contextDrag === contextDrag &&
-        current.overCaptain === overCaptain &&
-        current.overFolder === overFolder)
-        ? current
-        : { ...current, contextDrag, overCaptain, overFolder },
-    );
+    const updateDragState = () =>
+      setDragState((current) =>
+        current === null ||
+        (current.contextDrag === contextDrag &&
+          current.overCaptain === overCaptain &&
+          current.overFolder === overFolder)
+          ? current
+          : { ...current, contextDrag, overCaptain, overFolder },
+      );
+    updateDragState();
     showMoveTarget(captainMove?.row ?? folderMove?.row ?? null);
     if (!contextDrag) {
       if (captainMove !== null) {
@@ -2430,7 +2449,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
-    if (!pointerLeftThreadList(point)) returnDragToList();
+    const leftList = pointerLeftThreadList(point);
+    if (!leftList) returnDragToList();
     const captainMove = resolveCaptainMove(point);
     if (captainMove) {
       clearSelection();
@@ -2447,7 +2467,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       return true;
     }
-    if (!canDragToComposer() || !pointerLeftThreadList(point)) return false;
+    if (!canDragToComposer() || !leftList) return false;
     restoreDragScroll();
     dropThreadContext(sidebarWindow(), point, contextDragThreads());
     return true;
@@ -3682,7 +3702,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   : {}),
                 captain: captainMenuState(
                   thread,
-                  readEnvironmentCaptainModeEnabled(thread.environmentId),
+                  readEnvironmentCaptainsEnabled(thread.environmentId),
                 ),
                 captains: readCaptainsFor([thread]),
                 branch: thread.branch ?? null,
@@ -4513,9 +4533,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }
                             onPin={pinThreadGroup}
                             contextDrag={rowsAtRest}
+                            // Snoozed and settled groups have no order, so they drag only onto a captain.
                             draggable={
-                              (item.section === "pinned" || item.section === "active") &&
-                              optimisticDrop === null
+                              optimisticDrop === null &&
+                              (item.section === "pinned" ||
+                                item.section === "active" ||
+                                readCaptains().some(
+                                  (captain) =>
+                                    canOperateThreads([captain]) &&
+                                    groupThreadsFor(outline.members, captain).length > 0,
+                                ))
                             }
                             timestampFormat={timestampFormat}
                             onSnooze={(choice) => void snoozeThreads(outline.members, choice)}

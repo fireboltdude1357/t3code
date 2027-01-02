@@ -20,15 +20,15 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ScopedSwitchRow } from "../../components/ui/ScopedSwitchRow";
 import { useEnvironments } from "../../state/environments";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { planAutoSettleSettingsSync, type AutoSettleSettings } from "./autoSettleSettingsSync";
-import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
+import { type SettingsTarget, useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { managedSettingReason, resolveMobileSettingsTargets } from "./settings-scoped-server";
+import { useEnvironmentSettingSave } from "./useSettingsWriter";
 
 export function SettingsLabsRouteScreen() {
   const m = useMessages();
@@ -71,13 +71,6 @@ export function SettingsLabsRouteScreen() {
           capability="threadGroups"
           setting="threadGroupsEnabled"
           description={gt`Group related threads together by long-pressing any thread.`}
-        />
-        <MachineBetaSection
-          title={gt`Captain mode`}
-          icon="square.stack.3d.up"
-          capability="captainMode"
-          setting="captainModeEnabled"
-          description={gt`A captain runs other threads for you and messages you only when it matters. Type /captain in a thread, or long-press one and choose Make captain.`}
         />
         <MachineBetaSection
           title={gt`Delete old tool calls`}
@@ -400,7 +393,6 @@ export function NewThreadSettingsSection() {
 type MachineBetaSetting =
   | "deleteOldToolCalls"
   | "threadGroupsEnabled"
-  | "captainModeEnabled"
   | "backgroundCompactionEnabled";
 
 /** One switch per connected machine that offers the beta, since each machine's own setting decides. */
@@ -413,30 +405,27 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability?: "deleteOldToolCalls" | "threadGroups" | "captainMode";
+  readonly capability?: "deleteOldToolCalls" | "threadGroups";
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {
   const gt = useGT();
   const { environments } = useEnvironments();
   const supported = environments.filter(
-    (environment) =>
+    (environment): environment is SettingsTarget =>
       environment.connection.phase === "connected" &&
       environment.serverConfig != null &&
       (capability === undefined ||
         environment.serverConfig.environment.capabilities[capability] === true),
   );
   const writable = useEnvironmentsWithScope(supported, AuthSettingsWriteScope);
-  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
-    label: `${setting} beta update`,
-    reportFailure: true,
-  });
+  const saveSetting = useEnvironmentSettingSave(`${setting} beta update`);
   if (supported.length === 0) return null;
   return (
     <View className="gap-3">
       <SettingsSection title={gt`Beta: ${{ feature: title }}`}>
         {supported.map((environment) => {
-          const policy = environment.serverConfig?.managedPolicy;
+          const policy = environment.serverConfig.managedPolicy;
           const managed = isManagedSettingPath(policy, setting);
           return (
             <SettingsSwitchRow
@@ -448,16 +437,9 @@ function MachineBetaSection({
                     subtitle: gt`Managed by ${{ organization: policy?.organization }}.`,
                   }
                 : {})}
-              value={environment.serverConfig?.settings[setting] === true}
+              value={environment.serverConfig.settings[setting] === true}
               disabled={managed || !writable.has(environment.environmentId)}
-              onValueChange={(value) =>
-                void updateSettings({
-                  environmentId: environment.environmentId,
-                  input: {
-                    patch: { [setting]: value },
-                  },
-                })
-              }
+              onValueChange={(value) => void saveSetting(environment, { [setting]: value })}
             />
           );
         })}

@@ -5790,15 +5790,18 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
       ),
   );
 
-  it.effect("starts a step without a model on a visible one when the default is hidden", () =>
+  it.effect.each([
+    { name: "hidden", savedDefault: "hidden" },
+    { name: "missing", savedDefault: undefined },
+  ])("starts a step without a model on a visible one when the default is $name", (scenario) =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projectId = ProjectId.make("workflow-hidden-default");
+      const projectId = ProjectId.make(`workflow-${scenario.name}-default`);
       yield* projects.create({
         commandId: CommandId.make(`${projectId}:project`),
         projectId,
-        title: "Workflow hidden default",
+        title: `Workflow ${scenario.name} default`,
         workspaceRoot: `/tmp/${projectId}`,
       });
       const { instanceId } = modelSelection;
@@ -5823,8 +5826,8 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
       const turn = yield* Effect.gen(function* () {
         const agents = yield* WorkflowAgents;
         return yield* agents.start({
-          key: "workflow-hidden-default/step/0",
-          origin: { runId: "workflow-hidden-default", workflow: "hidden", step: "step" },
+          key: `workflow-${scenario.name}-default/step/0`,
+          origin: { runId: `workflow-${scenario.name}-default`, workflow: "hidden", step: "step" },
           title: "Step",
           prompt: "Do the step.",
           outputSchema: undefined,
@@ -5848,7 +5851,9 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
                   })),
                 ).pipe(Layer.provide(ProviderRegistry.layerEmpty)),
                 ServerSettings.layerTest({
-                  defaultModelSelection: { instanceId, model: "hidden" },
+                  ...(scenario.savedDefault === undefined
+                    ? {}
+                    : { defaultModelSelection: { instanceId, model: scenario.savedDefault } }),
                   providerModelPreferences: {
                     [instanceId]: { hiddenModels: ["hidden"], modelOrder: [] },
                   },
@@ -6702,29 +6707,84 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
     }).pipe(Effect.scoped),
   );
 
+  it.effect("moves a captain without the threads it runs", () =>
+    Effect.gen(function* () {
+      const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const destination = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-captain-move-" });
+      const newProjectId = ProjectId.make("move-captain-destination");
+      yield* projects.create({
+        commandId: CommandId.make("move-captain-project"),
+        projectId: newProjectId,
+        title: "Destination",
+        workspaceRoot: destination,
+      });
+      const { folder, createThread } = yield* setup("captain-move");
+      const captainId = yield* createThread("captain", folder);
+      const captain = (yield* orchestrator.getThreadProjection(captainId)).thread;
+      const now = yield* DateTime.now;
+      const workerId = ThreadId.make("move-captain-worker");
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("move-captain-promoted"),
+            type: "thread.metadata-updated",
+            threadId: captainId,
+            occurredAt: now,
+            payload: { ...captain, captain: { promotedAt: DateTime.formatIso(now) } },
+          },
+          {
+            id: EventId.make("move-captain-worker-created"),
+            type: "thread.created",
+            threadId: workerId,
+            occurredAt: now,
+            payload: {
+              ...captain,
+              id: workerId,
+              lineage: {
+                parentThreadId: captainId,
+                rootThreadId: captainId,
+                relationshipToParent: "subagent",
+              },
+            },
+          },
+        ],
+      });
+      yield* workspace.moveWorkspace({
+        threadId: captainId,
+        target: { type: "project", projectId: newProjectId },
+      });
+      assert.equal((yield* shellOf(captainId))?.projectId, newProjectId);
+      assert.equal((yield* shellOf(workerId))?.projectId, SCRATCH_PROJECT_ID);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "moving a captain leaves a taken-over thread and its subagents in their workspace",
     () =>
       Effect.gen(function* () {
         const settings = yield* ServerSettings.ServerSettingsService;
-        yield* settings.updateSettings({ captainModeEnabled: true });
+        yield* settings.updateSettings({ captainsEnabled: true });
         yield* Effect.addFinalizer(() =>
-          settings.updateSettings({ captainModeEnabled: false }).pipe(Effect.ignore),
+          settings.updateSettings({ captainsEnabled: false }).pipe(Effect.ignore),
         );
         const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
         const projects = yield* ProjectService.ProjectService;
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;
-        const { folder, createThread } = yield* setup("captain-move");
+        const { folder, createThread } = yield* setup("borrowed-thread");
         const captain = yield* createThread("captain", folder);
         const original = folder + "-original";
         const threadId = yield* createThread("assigned", original);
-        const child = ThreadId.make("captain-move-child");
+        const child = ThreadId.make("borrowed-thread-child");
         const parent = (yield* orchestrator.getThreadProjection(threadId)).thread;
         yield* eventSink.write({
           events: [
             {
-              id: EventId.make("captain-move-child-created"),
+              id: EventId.make("borrowed-thread-child-created"),
               type: "thread.created",
               threadId: child,
               occurredAt: yield* DateTime.now,
@@ -6743,19 +6803,19 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         });
         yield* orchestrator.dispatch({
           type: "thread.captain.set",
-          commandId: CommandId.make("captain-move-promote"),
+          commandId: CommandId.make("borrowed-thread-promote"),
           threadId: captain,
           captain: true,
         });
         yield* orchestrator.dispatch({
           type: "thread.captain.assign",
-          commandId: CommandId.make("captain-move-assign"),
+          commandId: CommandId.make("borrowed-thread-assign"),
           threadId,
           captainThreadId: captain,
         });
-        const projectId = ProjectId.make("captain-move-destination");
+        const projectId = ProjectId.make("borrowed-thread-destination");
         yield* projects.create({
-          commandId: CommandId.make("captain-move-project"),
+          commandId: CommandId.make("borrowed-thread-project"),
           projectId,
           title: "Destination",
           workspaceRoot: yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
@@ -6767,7 +6827,7 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         assert.equal((yield* shellOf(captain))?.projectId, projectId);
         yield* orchestrator.dispatch({
           type: "thread.captain.assign",
-          commandId: CommandId.make("captain-move-release"),
+          commandId: CommandId.make("borrowed-thread-release"),
           threadId,
           captainThreadId: null,
         });
@@ -6778,12 +6838,12 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
         }
         yield* orchestrator.dispatch({
           type: "thread.captain.assign",
-          commandId: CommandId.make("captain-move-reassign"),
+          commandId: CommandId.make("borrowed-thread-reassign"),
           threadId,
           captainThreadId: captain,
         });
         yield* projects.delete({
-          commandId: CommandId.make("captain-move-remove-project"),
+          commandId: CommandId.make("borrowed-thread-remove-project"),
           projectId,
           force: true,
         });

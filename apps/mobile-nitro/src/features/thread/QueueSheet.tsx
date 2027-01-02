@@ -138,7 +138,8 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
   const canOperate = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
   const movesFor = (index: number) => (canOperate ? queuedRunMoves(queuedRuns, index, m) : []);
   const questions = pendingRequests?.userInputs ?? [];
-  const openQuestionCount = (shell?.captain ? composerQuestions(questions) : questions).length;
+  const openQuestions = shell?.captain ? composerQuestions(questions) : questions;
+  const openQuestionCount = openQuestions.length;
   const editBlockedReason = queuedRunEditBlockedReason(
     {
       openQuestionCount,

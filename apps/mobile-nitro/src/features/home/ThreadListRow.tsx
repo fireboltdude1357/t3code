@@ -1299,6 +1299,7 @@ function defaultThreadCard(
               iconUrl={provider.iconUrl}
               displayName={provider.instance.displayName}
               accentColor={provider.instance.accentColor}
+              badgeText={provider.instance.initials}
               showBadge={provider.instance.showBadge}
               opacity={fadeOpacity}
             />
@@ -1655,7 +1656,7 @@ function ThreadListRowView(props: ThreadRowData) {
         project?.isScratch === true &&
         config?.environment.capabilities.threadProjectFromScratch === true,
       canGroupThreads,
-      captain: captainMenuState(thread, config?.settings.captainModeEnabled === true),
+      captain: captainMenuState(thread, config?.settings.captainsEnabled === true),
       captainMove: canOperate
         ? captainMoveMenu(
             captainsFor([thread], appAtomRegistry.get(joinableCaptainsAtom), canContinueElsewhere),
