@@ -111,10 +111,12 @@ describe("choosing a captain across server versions", () => {
     expect(captainsFor(selection, captains, older, true)).toEqual([]);
   });
 
-  it("requires permission to move a lone thread from an older server", () => {
-    expect(captainsFor([thread], captains, older)).toEqual([]);
-    expect(captainsFor([thread], captains, older, true)).toEqual(captains);
-    expect(captainNeedsHandoff(thread, here, older)).toBe(true);
+  it("requires permission to move a lone thread when either server is older", () => {
+    for (const claims of [older, new Set([there])]) {
+      expect(captainsFor([thread], captains, claims)).toEqual([]);
+      expect(captainsFor([thread], captains, claims, true)).toEqual(captains);
+      expect(captainNeedsHandoff(thread, here, claims)).toBe(true);
+    }
   });
 
   it("can retry a failed handoff but cannot claim that thread directly", () => {
@@ -133,5 +135,15 @@ describe("choosing a captain across server versions", () => {
       captainsFor([retry], [...captains, { ...captains[0]!, environmentId: there }], both, true),
     ).toEqual(captains);
     expect(captainNeedsHandoff(retry, here, both)).toBe(true);
+    const departing = {
+      ...thread,
+      handoff: {
+        state: "departing" as const,
+        handoffId: "next",
+        environmentId: here,
+        label: "Here",
+      },
+    };
+    expect(captainsFor([departing], captains, both, true)).toEqual([]);
   });
 });

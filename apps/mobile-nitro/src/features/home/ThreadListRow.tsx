@@ -12,7 +12,10 @@ import {
   threadRuntimeCanArchive,
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
-import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
+import {
+  threadCanChangeProject,
+  threadCanStartHandoff,
+} from "@t3tools/client-runtime/state/peerLinks";
 import { canMarkThreadUnread } from "@t3tools/client-runtime/state/thread-selection";
 import type {
   EnvironmentProject,
@@ -1447,6 +1450,12 @@ function ThreadListRowView(props: ThreadRowData) {
 
   const outline = item.item.outline;
 
+  const canMoveThreads = () =>
+    appAtomRegistry.get(threadHandoffEnvironment.start.permissionAtom(thread.environmentId)) &&
+    offersLinkedEnvironments(
+      appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId),
+    );
+
   const handleAction = (
     id: string,
     displayedPresets: RowSnoozePresets,
@@ -1575,6 +1584,7 @@ function ThreadListRowView(props: ThreadRowData) {
     }
     const captain = captainOfMenu(id, appAtomRegistry.get(joinableCaptainsAtom));
     if (captain && captainNeedsHandoff(thread, captain.environmentId, readCaptainClaims())) {
+      if (!canMoveThreads() || !threadCanStartHandoff(thread.handoff)) return;
       navigation.push("ThreadHandoff", {
         environmentId: thread.environmentId,
         threadId: thread.id,
@@ -1632,9 +1642,6 @@ function ThreadListRowView(props: ThreadRowData) {
     const sharePermitted = appAtomRegistry.get(
       serverEnvironment.createGuestShare.permissionAtom(thread.environmentId),
     );
-    const handoffPermitted = appAtomRegistry.get(
-      threadHandoffEnvironment.start.permissionAtom(thread.environmentId),
-    );
     const moveWorkspacePermitted = appAtomRegistry.get(
       projectEnvironment.moveThreadWorkspace.permissionAtom(thread.environmentId),
     );
@@ -1644,8 +1651,7 @@ function ThreadListRowView(props: ThreadRowData) {
       threadCanChangeProject(thread) &&
       thread.archivedAt === null;
     const canContinueElsewhere =
-      handoffPermitted &&
-      offersLinkedEnvironments(config) &&
+      canMoveThreads() &&
       thread.handoff?.state !== "departed" &&
       thread.handoff?.state !== "departing";
     const canGroupThreads = canOperate && config?.settings.threadGroupsEnabled === true;

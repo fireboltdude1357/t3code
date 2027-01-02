@@ -2294,6 +2294,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           appAtomRegistry.get(captainClaimEnvironmentsAtom),
         )
       ) {
+        if (!canContinueElsewhere) return;
         navigation.navigate("ThreadHandoff", {
           environmentId: thread.environmentId,
           threadId: thread.id,
@@ -2389,6 +2390,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       onStartMultiSelect,
       thread,
       navigation,
+      canContinueElsewhere,
       handleArchive,
       handleDelete,
       handleRegenerateTitle,
