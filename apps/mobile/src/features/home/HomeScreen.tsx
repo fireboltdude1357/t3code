@@ -89,7 +89,11 @@ import { DEFAULT_THREAD_ROW_PERMISSIONS } from "../../state/thread-row-permissio
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
 import { showMoreOlderSettled } from "../../state/olderSettledShelf";
-import { useThreadRowLayout, useThreadSwipes } from "../threads/thread-row-layout";
+import {
+  useThreadGroupHeadingLookups,
+  useThreadRowLayout,
+  useThreadSwipes,
+} from "../threads/thread-row-layout";
 import {
   renderThreadListProjectFolderRow,
   ThreadListGroupHeader,
@@ -439,6 +443,11 @@ export function HomeScreen(props: HomeScreenProps) {
       ),
     [projects],
   );
+  const headingProjectLookups = useThreadGroupHeadingLookups(
+    projectScopes,
+    projectByKey,
+    projectIconFallbacksByKey,
+  );
 
   const projectScopeKey = props.selectedProjectKey;
   // An archived project's filter reads as all projects, matching the filter menu.
@@ -763,6 +772,7 @@ export function HomeScreen(props: HomeScreenProps) {
       return (
         <ThreadListGroupHeader
           heading={item.heading}
+          projectLookups={headingProjectLookups}
           sharedWakeLabelText={item.sharedWakeLabelText}
           {...threadGroupHeadingPermissions({
             heading: item.heading,
