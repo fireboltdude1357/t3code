@@ -45,8 +45,8 @@ import {
 } from "@t3tools/client-runtime/state/thread-selection";
 import {
   filterSearchableThreads,
-  groupProjectIdsByEnvironment,
   leadFor,
+  makeThreadListSearchScope,
   nextShownOrder,
   threadSearchMatchKey,
   threadSearchSubject,
@@ -493,11 +493,8 @@ function useThreadListSearchMatches(input: {
   const [now] = useState(() => Date.now());
   const [shownOrder, setShownOrder] = useState<ShownOrder | null>(null);
   const scope = useMemo(
-    () =>
-      projectRefs === null
-        ? {}
-        : { projectIdsByEnvironment: groupProjectIdsByEnvironment(projectRefs) },
-    [projectRefs],
+    () => makeThreadListSearchScope(input.environmentIds, environmentLabelById, projectRefs),
+    [input.environmentIds, environmentLabelById, projectRefs],
   );
   const search = useThreadSearch(input.environmentIds, input.query, scope);
   const hasMatches = search.matches.length > 0;
