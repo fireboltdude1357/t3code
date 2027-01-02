@@ -34,6 +34,36 @@ import { delegatedTaskAwaitsWork } from "./RestartBackgroundNote.ts";
 import { isSlashCommandMessage, quoteStoredText } from "./ContextHandoffDelivery.ts";
 import type { ProjectionStoreV2 } from "./ProjectionStore.ts";
 
+/** A thread once no captain runs it: back where it was, else on its own. */
+export const withoutCaptain = (
+  { takenOver, ...rest }: OrchestrationV2AppThread,
+  now: DateTime.Utc,
+): OrchestrationV2AppThread => {
+  const { delegatedFrom, ...unclaimed } = rest;
+  const thread =
+    delegatedFrom?.claimId === undefined
+      ? rest
+      : { ...unclaimed, captainReleasedAt: DateTime.formatIso(now) };
+  // What settled while the captain had it would come back out of the user's sight.
+  const settledSince =
+    thread.settledOverride === "settled" &&
+    (takenOver == null ||
+      thread.settledAt === null ||
+      DateTime.toEpochMillis(thread.settledAt) >= Date.parse(takenOver.at));
+  return {
+    ...thread,
+    takenOver: null,
+    lineage: takenOver?.lineage ?? {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: thread.id,
+    },
+    ...(settledSince
+      ? { settledOverride: "active" as const, settledAt: null, unsettledAt: now }
+      : {}),
+  };
+};
+
 type CaptainCommand = Extract<OrchestrationV2Command, { readonly type: "thread.captain.set" }>;
 type MessageCommand = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
 

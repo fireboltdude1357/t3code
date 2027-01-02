@@ -1,5 +1,8 @@
 {
   "a101a837108976a4": "Connexion perdue. Votre enregistrement est sauvegardé ; réessayez une fois reconnecté.",
+  "bfbc3b6f6b6a5f63": "Ce capitaine est sur une autre machine : le fil y est donc d’abord déplacé et y poursuit son travail.",
+  "301a2c82021bac83": "La machine de ce fil n’est pas associée à celle du capitaine.",
+  "77608c353bcce43b": "Associez-la dans les Paramètres",
   "74f17ae01b3c5212": "Unavailable machine",
   "6e6ebe7b5468423d": "Where new projects and threads without a project start.",
   "d63f4204b8084327": [["machine"], " isn't connected."],
