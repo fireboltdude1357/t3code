@@ -108,7 +108,7 @@ function SheetPopup({
   const instant = transitionDurationMs === 0;
 
   return (
-    <SheetPortal keepMounted={keepMounted}>
+    <SheetPortal container={usePortalContainer()} keepMounted={keepMounted}>
       <SheetBackdrop
         layer={layer}
         className={
