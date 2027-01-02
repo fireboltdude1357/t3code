@@ -189,10 +189,7 @@ export function ThreadRouteView({
     listedParentKey === null ? null : parseThreadKey(listedParentKey),
   );
   const listedParentMissing = listedParentKey !== null && listedParentShell === null;
-  const familyMerged = useOpenThreadFamily(
-    serverThreadRef,
-    bootstrapComplete && (unlistedThreadRef !== null || listedParentMissing),
-  );
+  const familyMerged = useOpenThreadFamily(serverThreadRef, true);
   // A new visit cannot rely on cached detail to decide whether a root is visible.
   const needsVisibilityCheck =
     hidingAnywhere &&
@@ -202,14 +199,16 @@ export function ThreadRouteView({
       unlistedParentShell !== null &&
       !hiddenKeys.has(unlistedParentKey)
     );
-  const checkingVisibility = useAtomValue(
-    serverThreadRef !== null && (needsVisibilityCheck || listedParentMissing)
-      ? threadFamilies.familyAtom(serverThreadRef.environmentId, serverThreadRef.threadId)
-      : NO_THREAD,
-    (family) => family !== undefined && threadFamilyRead(family) === "pending",
+  const visibilityRef = needsVisibilityCheck || hiddenByTagFilter ? serverThreadRef : null;
+  const familyRead = useAtomValue(
+    visibilityRef === null
+      ? NO_THREAD
+      : threadFamilies.familyAtom(visibilityRef.environmentId, visibilityRef.threadId),
+    (family) => (family === undefined ? undefined : threadFamilyRead(family)),
   );
-  // An answer read before the shell is live, or kept from an earlier visit, is not in the rows yet.
-  const awaitingParent = listedParentMissing && (!familyMerged || checkingVisibility);
+  // An answer kept from an earlier visit is not in the shell rows until this route mounts it.
+  const checkingVisibility = !familyMerged || familyRead === "pending";
+  const awaitingParent = listedParentMissing && checkingVisibility;
   const removedAt = useAtomValue(
     unlistedThreadRef === null
       ? NO_THREAD
@@ -232,16 +231,14 @@ export function ThreadRouteView({
     needsVisibilityCheck &&
     !(
       previouslyOpen &&
-      checkingVisibility &&
+      familyRead === "pending" &&
       (unlistedParentKey === null
         ? !hiddenTags?.some((tag) => unlistedThread?.tags?.includes(tag))
         : !hiddenKeys.has(unlistedParentKey))
     );
   const awaitingFamily =
-    awaitingParent ||
-    (offShellBlocked &&
-      unlistedThread !== null &&
-      (!bootstrapComplete || !familyMerged || checkingVisibility));
+    (blockedByTagFilter && checkingVisibility) ||
+    (offShellBlocked && unlistedThread !== null && (!bootstrapComplete || checkingVisibility));
   // An offline or silent server may never answer. The chat still opens if a late answer allows it.
   const parentWaitExpired =
     useDelayedStatus(key ?? "", awaitingFamily ? true : null, PARENT_WAIT_MS) !== null;
@@ -340,18 +337,38 @@ export function ThreadRouteView({
     }
   } else if (
     renderState === "unreachable" ||
-    ((offShellBlocked || (blockedByTagFilter && awaitingParent)) && environmentUnreachable)
+    ((offShellBlocked || (blockedByTagFilter && checkingVisibility)) && environmentUnreachable)
   ) {
     view = <UnreachableEnvironmentState />;
-  } else if (blockedByTagFilter) {
-    if (!awaitingParent) redirect = <Navigate to="/" replace />;
-    else if (parentWaitExpired) view = <ThreadLoadFailedState error={new ThreadSyncError()} />;
-  } else if (loadFailure !== null) {
+  } else if (!blockedByTagFilter && loadFailure !== null) {
     view = <ThreadLoadFailedState error={loadFailure} />;
-  } else if (offShellBlocked) {
+  } else if (visibilityRef !== null && familyMerged && familyRead === "failed") {
+    view = (
+      <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-3 p-6">
+        <p className="text-sm text-muted-foreground">
+          <T>Could not load the thread family.</T>
+        </p>
+        <Button
+          variant="outline"
+          onClick={() =>
+            threadFamilies.refresh(
+              appAtomRegistry,
+              visibilityRef.environmentId,
+              visibilityRef.threadId,
+            )
+          }
+        >
+          <T>Retry</T>
+        </Button>
+      </div>
+    );
+  } else if (blockedByTagFilter || offShellBlocked) {
     // A fresh shell can omit a visible settled root until its family arrives.
-    if (unlistedThread !== null && !awaitingFamily) redirect = <Navigate to="/" replace />;
-    else if (parentWaitExpired) view = <ThreadLoadFailedState error={new ThreadSyncError()} />;
+    if (!awaitingFamily && (blockedByTagFilter || unlistedThread !== null)) {
+      redirect = <Navigate to="/" replace />;
+    } else if (parentWaitExpired) {
+      view = <ThreadLoadFailedState error={new ThreadSyncError()} />;
+    }
   } else if (poppedOut) {
     view = (
       <>
