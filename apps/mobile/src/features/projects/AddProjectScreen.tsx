@@ -1747,7 +1747,7 @@ export function AddProjectDestinationScreen(props: {
       if (handoff.captain && moved.state === "departed") {
         await moveThreadToCaptain(
           { environmentId: moved.environmentId, id: moved.threadId },
-          { to: handoff.captain.id },
+          { to: { environmentId: handoff.captain.environmentId, threadId: handoff.captain.id } },
           m,
         );
       }

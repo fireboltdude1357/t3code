@@ -92,7 +92,13 @@ describe("moving threads to a captain on another machine", () => {
 });
 
 describe("choosing a captain across server versions", () => {
-  const thread = { ...v2ThreadShell, environmentId: there };
+  const thread = {
+    ...v2ThreadShell,
+    environmentId: there,
+    delegatedFrom: null,
+    handoff: null,
+    workflowRun: null,
+  };
   const captains = [{ environmentId: here, id: captain.threadId, title: "Captain" }];
   const both = new Set([here, there]);
   const older = new Set([here]);
