@@ -8,7 +8,9 @@ without that deadline.
 
 ## Commit and rollback
 
-- Persist pending intent before shutdown. Require space for a SQLite snapshot. A live clone needs
+- Persist pending intent before shutdown. Skip the SQLite snapshot only when the target's
+  `__service-preflight` confirms that the database already has every migration. Otherwise,
+  require space for a snapshot, even if the check fails or is unavailable. A live clone needs
   WAL protection and validation against the stopped database. Fall back to an offline copy.
   Never overwrite a published snapshot on retry. Attachments are outside rollback.
 - Report prepared only after migrations, dependency acquisition and binding. Gate work until
@@ -17,7 +19,9 @@ without that deadline.
 - Stop failed trials before restoring. Never overwrite a file another reader holds.
   Restore under SQLite's exclusive lock or replace via a new file when readers remain.
   Retry disk exhaustion inside the launcher to avoid exhausting service restart limits.
-  Retain the snapshot across restarts until the outcome is recorded.
+  Retain the snapshot across restarts until the outcome is recorded. Without a snapshot,
+  rollback leaves trial writes in place and appends `:no-backup` to the reason. The previous
+  version may be unable to read those writes.
 
 ## Interrupted work
 
