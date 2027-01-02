@@ -15,6 +15,7 @@ import type {
   DesktopThreadNotificationTarget,
 } from "@t3tools/contracts/ipc";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { botShelfName } from "@t3tools/client-runtime/state/thread-inbox";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
@@ -400,6 +401,8 @@ export function startThreadNotifications(
     m: MessageResolver,
   ) => {
     const { thread, status } = state;
+    // Bot threads notify only while they need the user; the Bots shelf shows the rest.
+    if (botShelfName(thread) !== null) return;
     if (
       !inSidebarScope(environmentId, thread) ||
       registry
