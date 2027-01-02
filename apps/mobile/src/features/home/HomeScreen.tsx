@@ -974,7 +974,8 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const recentSearchesOverlay = (
     <RecentSearchList
-      active={Boolean(props.searchActive) && !hasSearchQuery}
+      active={Boolean(props.searchActive)}
+      hasQuery={hasSearchQuery}
       onSelect={props.onSearchQueryChange}
       surface={sidebarSurface ? "drawer" : "screen"}
       contentInsetAdjustmentBehavior="never"
