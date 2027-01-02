@@ -136,18 +136,15 @@ function readCpu(getCpus: () => ReadonlyArray<HostCpuSample>) {
 }
 
 interface CpuLimit {
-  /** CPUs the cgroup's cpu.max allows, and the cgroup's usage_usec. */
-  readonly quota: number | null;
+  readonly quota: number;
   readonly usage: number | null;
 }
 
-/** CPU time so far on the CPUs the server may use, and what its own cgroup has used of its quota. */
-type CpuReading = ReturnType<typeof readCpu> &
-  CpuLimit & {
-    /** Cgroups above the server's that have a cpu.max, by path: their limit holds the server too. */
-    readonly ancestors: ReadonlyMap<string, CpuLimit>;
-    readonly at: number;
-  };
+type CpuReading = ReturnType<typeof readCpu> & {
+  /** Path keeps each quota paired with its own usage counter across samples. */
+  readonly limits: ReadonlyMap<string, CpuLimit>;
+  readonly at: number;
+};
 
 /**
  * Share of CPU time idle between two readings. A cgroup at its quota has none left however idle
@@ -167,21 +164,14 @@ function cpuIdleBetween(before: CpuReading | null, after: CpuReading | null): nu
   }
   const elapsedMicros = (after.at - before.at) * 1000;
   const idleUnder = (earlier: CpuLimit | undefined, limit: CpuLimit) =>
-    limit.quota === null ||
-    limit.usage === null ||
-    earlier === undefined ||
-    earlier.usage === null ||
-    elapsedMicros <= 0
+    limit.usage === null || earlier === undefined || earlier.usage === null || elapsedMicros <= 0
       ? 1
       : 1 - (limit.usage - earlier.usage) / elapsedMicros / Math.min(limit.quota, after.count);
   return Math.max(
     0,
     Math.min(
       (after.idle - before.idle) / (after.total - before.total),
-      idleUnder(before, after),
-      ...Array.from(after.ancestors, ([path, limit]) =>
-        idleUnder(before.ancestors.get(path), limit),
-      ),
+      ...Array.from(after.limits, ([path, limit]) => idleUnder(before.limits.get(path), limit)),
     ),
   );
 }
@@ -774,6 +764,14 @@ function cgroupHeldMemory(current: string, stat: string): number {
   );
 }
 
+function* cgroupPaths(path: string, root: string) {
+  while (path.length >= root.length) {
+    yield path;
+    if (path === root) break;
+    path = path.slice(0, path.lastIndexOf("/"));
+  }
+}
+
 function parseCgroupMemoryLimit(text: string): number {
   const trimmed = text.trim();
   if (trimmed === "" || trimmed === "max") return Infinity;
@@ -893,22 +891,8 @@ const make = Effect.fn("makeHostResources")(function* () {
     return path === undefined ? null : `${yield* cgroupRoot}${path.replace(/\/$/, "")}`;
   });
 
-  const readCpuLimit = Effect.fnUntraced(function* (cgroup: string | null) {
-    const cpuMax = cgroup
-      ? /^(\d+) (\d+)$/.exec((yield* readFile(`${cgroup}/cpu.max`)).trim())
-      : null;
-    return {
-      quota: cpuMax ? Number(cpuMax[1]) / Number(cpuMax[2]) : null,
-      usage: cpuMax
-        ? cgroupNumber(yield* readFile(`${cgroup}/cpu.stat`), /^usage_usec (\d+)$/m)
-        : null,
-    } satisfies CpuLimit;
-  });
-
-  const readServerCpu = Effect.fnUntraced(function* (
-    cgroup: string | null,
-    options?: { readonly ancestors: boolean },
-  ) {
+  /** With `agentsPath`, limits above the server's cgroup count only if they hold the agents too. */
+  const readServerCpu = Effect.fnUntraced(function* (cgroup: string | null, agentsPath?: string) {
     // Affinity (cpuset) pins the server to some CPUs; idle CPUs outside it are of no use.
     const allowedCpus =
       platform === "linux"
@@ -919,22 +903,25 @@ const make = Effect.fn("makeHostResources")(function* () {
     const cpu =
       (allowedCpus ? pinnedCpu(yield* readFile("/proc/stat"), allowedCpus) : null) ??
       readCpu(probes.cpus);
-    const ancestors = new Map<string, CpuLimit>();
-    if (cgroup !== null && options?.ancestors) {
-      const root = yield* cgroupRoot;
-      for (
-        let parent = cgroup.slice(0, cgroup.lastIndexOf("/"));
-        parent.length >= root.length;
-        parent = parent.slice(0, parent.lastIndexOf("/"))
-      ) {
-        const limit = yield* readCpuLimit(parent);
-        if (limit.quota !== null) ancestors.set(parent, limit);
-      }
+    const limits = new Map<string, CpuLimit>();
+    if (cgroup !== null) {
+      yield* Effect.forEach(
+        cgroupPaths(cgroup, yield* cgroupRoot),
+        Effect.fnUntraced(function* (path) {
+          if (path !== cgroup && agentsPath && !agentsPath.startsWith(`${path}/`)) return;
+          const max = /^(\d+) (\d+)$/.exec((yield* readFile(`${path}/cpu.max`)).trim());
+          if (!max) return;
+          limits.set(path, {
+            quota: Number(max[1]) / Number(max[2]),
+            usage: cgroupNumber(yield* readFile(`${path}/cpu.stat`), /^usage_usec (\d+)$/m),
+          });
+        }),
+        { concurrency: "unbounded", discard: true },
+      );
     }
     return {
       ...cpu,
-      ...(yield* readCpuLimit(cgroup)),
-      ancestors,
+      limits,
       at: yield* Clock.currentTimeMillis,
     } satisfies CpuReading;
   });
@@ -1192,6 +1179,15 @@ const make = Effect.fn("makeHostResources")(function* () {
     return { disk, disks };
   });
 
+  const cgroupMemoryAvailable = Effect.fnUntraced(function* (path: string, limit: number) {
+    const current = cgroupNumber(yield* readFile(`${path}/memory.current`), /^(\d+)$/m);
+    if (current === null) return null;
+    // The kernel can reclaim inactive file cache before hitting the limit.
+    const stat = yield* readFile(`${path}/memory.stat`);
+    const inactive = cgroupNumber(stat, /^inactive_file (\d+)$/m) ?? 0;
+    return Math.max(0, limit - Math.max(0, current - inactive));
+  });
+
   // Walk the cgroup and its ancestors so unconstrained systemd services still gate on host
   // MemAvailable, while memory-capped containers or slices gate on their tightest limit.
   const cgroupMemoryAvailableShare = Effect.fnUntraced(function* (
@@ -1200,11 +1196,7 @@ const make = Effect.fn("makeHostResources")(function* () {
   ) {
     let lowestShare: number | null = null;
     let hasLimit = false;
-    for (
-      let currentPath = cgroupPath;
-      currentPath.length >= root.length;
-      currentPath = currentPath.slice(0, currentPath.lastIndexOf("/"))
-    ) {
+    for (const currentPath of cgroupPaths(cgroupPath, root)) {
       const limit = Math.min(
         parseCgroupMemoryLimit(yield* readFile(`${currentPath}/memory.high`)),
         parseCgroupMemoryLimit(yield* readFile(`${currentPath}/memory.max`)),
@@ -1212,15 +1204,11 @@ const make = Effect.fn("makeHostResources")(function* () {
       if (Number.isFinite(limit)) {
         hasLimit = true;
         if (limit === 0) return { hasLimit: true, availableShare: 0 };
-        const current = cgroupNumber(yield* readFile(`${currentPath}/memory.current`), /^(\d+)$/m);
-        if (current === null) return { hasLimit: true, availableShare: null };
-        const inactive =
-          cgroupNumber(yield* readFile(`${currentPath}/memory.stat`), /^inactive_file (\d+)$/m) ??
-          0;
-        const share = Math.max(0, limit - Math.max(0, current - inactive)) / limit;
+        const available = yield* cgroupMemoryAvailable(currentPath, limit);
+        if (available === null) return { hasLimit: true, availableShare: null };
+        const share = available / limit;
         lowestShare = lowestShare === null ? share : Math.min(lowestShare, share);
       }
-      if (currentPath === root || !currentPath.includes("/")) break;
     }
     return { hasLimit, availableShare: lowestShare };
   });
@@ -1287,20 +1275,18 @@ const make = Effect.fn("makeHostResources")(function* () {
       loadPerCpu !== null
         ? {
             ...readCpu(probes.cpus),
-            quota: null,
-            usage: null,
-            ancestors: new Map<string, CpuLimit>(),
+            limits: new Map<string, CpuLimit>(),
             at: yield* Clock.currentTimeMillis,
           }
         : cgroup !== undefined
-          ? yield* readServerCpu(cgroup, { ancestors: true })
+          ? yield* readServerCpu(cgroup)
           : null;
     let cpuIdle = cpuIdleBetween(yield* Ref.get(lastHostCpu), hostCpu);
     if (cgroup !== undefined && cpuIdle === null) {
       // No recent reading to compare with, as on the first sample: take a second one now.
       const earlier = hostCpu;
       yield* Effect.sleep("200 millis");
-      hostCpu = yield* readServerCpu(cgroup, { ancestors: true });
+      hostCpu = yield* readServerCpu(cgroup);
       cpuIdle = cpuIdleBetween(earlier, hostCpu);
     }
     yield* Ref.set(lastHostCpu, hostCpu);
@@ -1470,9 +1456,11 @@ const make = Effect.fn("makeHostResources")(function* () {
 
   const sample = Effect.fn("HostResources.sample")(function* () {
     const cgroup = yield* serverCgroup;
+    const agents = cgroup === null ? undefined : yield* agentScope.controlGroups;
+    const agentsPath = agents && `${yield* cgroupRoot}${agents.slice}/`;
     const lastCpu = yield* Ref.get(lastSnapshotCpu);
     const lastHost = yield* Ref.get(lastSnapshotHost);
-    let cpu = yield* readServerCpu(cgroup);
+    let cpu = yield* readServerCpu(cgroup, agentsPath);
     // Per-core load covers every host core, whatever the server is pinned to.
     let cores = probes.cpus();
     let reclaimable = yield* readReclaimableUsage;
@@ -1480,17 +1468,21 @@ const make = Effect.fn("makeHostResources")(function* () {
     let previousCores = lastHost?.cores ?? cores;
     let previousReclaimable = lastHost?.reclaimable ?? reclaimable;
     // Averaging since the last snapshot counts the bursts a 200 ms look would miss.
-    if (lastCpu?.quota !== cpu.quota || cpuIdleBetween(lastCpu, cpu) === null) {
+    if (
+      cpuIdleBetween(lastCpu, cpu) === null ||
+      // Usage from before a quota was added, changed or removed says nothing about what is left now.
+      lastCpu?.limits.size !== cpu.limits.size ||
+      Array.from(cpu.limits).some(([path, { quota }]) => lastCpu?.limits.get(path)?.quota !== quota)
+    ) {
       previousCpu = cpu;
       previousCores = cores;
       previousReclaimable = reclaimable;
       yield* Effect.sleep("200 millis");
-      cpu = yield* readServerCpu(cgroup);
+      cpu = yield* readServerCpu(cgroup, agentsPath);
       cores = probes.cpus();
       reclaimable = yield* readReclaimableUsage;
     }
     const elapsedMicros = (cpu.at - previousCpu.at) * 1000;
-    let cpuCount = cpu.count;
     // CPU samples come in ms (os.cpus) or ticks (/proc/stat), so reclaimable usage goes in as cores.
     const hostUtilization = hostCpuUtilization(
       previousCpu,
@@ -1499,22 +1491,21 @@ const make = Effect.fn("makeHostResources")(function* () {
         ? Math.max(0, reclaimable - previousReclaimable) / elapsedMicros
         : 0,
     );
-    let cpuUtilization = hostUtilization;
-    if (cpu.quota !== null) {
-      const capacity = Math.min(cpu.quota, cpu.count);
-      cpuCount = Math.max(1, Math.floor(capacity));
-      const cgroupIdle =
-        previousCpu.usage !== null && cpu.usage !== null && elapsedMicros > 0
-          ? capacity - (cpu.usage - previousCpu.usage) / elapsedMicros
-          : null;
-      // Agents can run in sibling cgroups (agentScope.ts), so a busy host still counts.
-      const hostIdle = hostUtilization === null ? null : cpu.count * (1 - hostUtilization);
-      const idle =
-        cgroupIdle === null || hostIdle === null
-          ? (cgroupIdle ?? hostIdle)
-          : Math.min(cgroupIdle, hostIdle);
-      cpuUtilization = idle === null ? null : Math.min(1, Math.max(0, 1 - idle / capacity));
+    let capacity = cpu.count;
+    let idle = hostUtilization === null ? null : cpu.count * (1 - hostUtilization);
+    // A sibling can consume the parent's budget. Compare spare cores across quotas so
+    // the same work counts only once.
+    for (const [path, { quota, usage }] of cpu.limits) {
+      capacity = Math.min(capacity, quota);
+      const before = previousCpu.limits.get(path)?.usage;
+      if (before != null && usage !== null && usage >= before && elapsedMicros > 0) {
+        const remaining = quota - (usage - before) / elapsedMicros;
+        idle = Math.min(idle ?? Infinity, remaining);
+      }
     }
+    const cpuCount = cpu.count === 0 ? 0 : Math.max(1, Math.floor(capacity));
+    const cpuUtilization =
+      idle === null || capacity <= 0 ? null : Math.min(1, Math.max(0, 1 - idle / capacity));
 
     let totalMemoryBytes = probes.totalmem();
     // On Windows libuv returns GlobalMemoryStatusEx.ullAvailPhys, including standby memory.
@@ -1532,27 +1523,20 @@ const make = Effect.fn("makeHostResources")(function* () {
         );
       availableMemoryBytes = darwinAvailableMemory(output) ?? availableMemoryBytes;
     }
-    // Agents in a slice outside the server's cgroup use host memory, not the server's memory.max.
-    const agents = cgroup ? yield* agentScope.controlGroups : undefined;
-    const agentsOutsideServer =
-      agents !== undefined && !`${yield* cgroupRoot}${agents.slice}/`.startsWith(`${cgroup}/`);
-    const memoryMax =
-      cgroup && !agentsOutsideServer
-        ? cgroupNumber(yield* readFile(`${cgroup}/memory.max`), /^(\d+)$/m)
-        : null;
-    const memoryCurrent =
-      memoryMax === null
-        ? null
-        : cgroupNumber(yield* readFile(`${cgroup}/memory.current`), /^(\d+)$/m);
-    // Without usage, a capped total would read as a near-empty cgroup; keep host values instead.
-    if (memoryMax !== null && memoryCurrent !== null) {
-      totalMemoryBytes = Math.min(totalMemoryBytes, memoryMax);
-      // inactive_file is page cache the kernel reclaims before hitting memory.max.
-      const stat = yield* readFile(`${cgroup}/memory.stat`);
-      const reclaimable = cgroupNumber(stat, /^inactive_file (\d+)$/m) ?? 0;
-      availableMemoryBytes = Math.min(
-        availableMemoryBytes,
-        memoryMax - (memoryCurrent - reclaimable),
+    if (cgroup !== null) {
+      yield* Effect.forEach(
+        cgroupPaths(cgroup, yield* cgroupRoot),
+        Effect.fnUntraced(function* (path) {
+          // A separate agents slice shares only the limits above both groups.
+          if (agentsPath && !agentsPath.startsWith(`${path}/`)) return;
+          const limit = parseCgroupMemoryLimit(yield* readFile(`${path}/memory.max`));
+          if (!Number.isFinite(limit)) return;
+          const available = yield* cgroupMemoryAvailable(path, limit);
+          if (available === null) return;
+          totalMemoryBytes = Math.min(totalMemoryBytes, limit);
+          availableMemoryBytes = Math.min(availableMemoryBytes, available);
+        }),
+        { concurrency: "unbounded", discard: true },
       );
     }
     const { disk, disks } = yield* sampleDisks;

@@ -343,6 +343,7 @@ import {
   isCaptainHere,
   isRunBy,
   originalTaskId,
+  readLastRunEnd,
   readRunsForCaptain,
   readUntoldMoves,
   withoutCaptain,
@@ -3356,14 +3357,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const withdrawnNoticeEnd = Effect.fn("Orchestrator.withdrawnNoticeEnd")(function* (
     threadId: ThreadId,
   ) {
-    const { runs } = yield* projectionStore
-      .getThreadRecords(threadId, ["runs"], {
-        runStatuses: [],
-        includeLatestExecutedRun: true,
-        latestExecutedRunSkipsIdleCompactions: true,
-      })
-      .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-    return latestExecutedRun(runs)?.completedAt;
+    return yield* readLastRunEnd(projectionStore, threadId).pipe(
+      Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
+    );
   });
 
   const cancelStaleQuestionWakes = Effect.fn("Orchestrator.cancelStaleQuestionWakes")(function* (
@@ -10267,6 +10263,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     // Queuing a result cannot reopen a settled thread or replace the run a resume targets.
     // Nothing would release any other result, and its limit may have lifted early.
+    // A settled captain hears its results without reopening.
     const limited =
       command.delegatedCompletion !== undefined &&
       pendingMergeBackTransfersForThread(projection).length === 0
@@ -10276,7 +10273,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       limited &&
       limited.providerInstanceId ===
         (command.modelSelection ?? projection.thread.modelSelection).instanceId &&
-      (projection.thread.settledOverride === "settled" ||
+      ((projection.thread.settledOverride === "settled" && projection.thread.captain == null) ||
         (yield* resumesAfterUsageLimit(command.threadId, limited.id).pipe(
           mapDispatchError(command),
         )))
@@ -14064,7 +14061,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   /**
    * Marks a thread's move in the captain's chat. Undoing a move its agent has not heard of takes
-   * the marker of that move away instead, so nobody hears of either.
+   * the marker of that move away instead, so nobody hears of either. A thread that did more work
+   * before it came back is news all the same.
    */
   const emitCaptainThreadNotice = Effect.fnUntraced(function* (
     command: Extract<
@@ -14072,7 +14070,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       { readonly type: "thread.captain.assign" | "thread.linked-thread.set" }
     >,
     captainThreadId: ThreadId,
-    thread: Parameters<typeof captainThreadNotice>[2],
+    thread: Parameters<typeof captainThreadNotice>[2] & {
+      readonly releasedAt?: string | undefined;
+    },
     taken: boolean,
     now: DateTime.Utc,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -14088,6 +14088,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         item.captainThread.said === undefined &&
         item.status !== "cancelled",
     );
+    const untold =
+      last?.type === "system_notice" &&
+      last.captainThread?.told === false &&
+      last.captainThread.taken !== taken
+        ? last
+        : undefined;
+    // A captain that takes the thread itself counts as told, and "Gave back" must not outlast that.
+    const worked = Effect.fnUntraced(function* (givenBack: NonNullable<typeof untold>) {
+      if (!taken || command.byCaptain) return false;
+      // Only times by the clock of the thread's machine compare.
+      if (thread.environmentId !== undefined) {
+        if (thread.workedUntil == null) return false;
+        // Without a link the user freed the thread on its own machine, which noted when.
+        const before = givenBack.captainThread?.workedUntil;
+        const since = before === undefined ? thread.releasedAt : before;
+        return (
+          since !== undefined &&
+          (since === null || Date.parse(thread.workedUntil) > Date.parse(since))
+        );
+      }
+      const workedUntil = yield* withdrawnNoticeEnd(thread.id);
+      return workedUntil != null && DateTime.isGreaterThan(workedUntil, givenBack.updatedAt);
+    });
     yield* emit(
       events,
       command,
@@ -14096,10 +14119,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadId: captainThreadId,
       occurredAt: now,
       payload:
-        last?.type === "system_notice" &&
-        last.captainThread?.told === false &&
-        last.captainThread.taken !== taken
-          ? { ...last, status: "cancelled", updatedAt: now }
+        untold && !(yield* worked(untold))
+          ? { ...untold, status: "cancelled", updatedAt: now }
           : captainThreadNotice(command, captainThreadId, thread, taken, now),
     });
   });
@@ -14235,7 +14256,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       emitCaptainThreadNotice(
         command,
         captain.id,
-        { id: threadId, environmentId, title },
+        {
+          id: threadId,
+          environmentId,
+          title,
+          workedUntil: command.workedUntil,
+          releasedAt: command.releasedAt,
+        },
         added !== undefined,
         now,
         events,
