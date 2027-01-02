@@ -1,4 +1,8 @@
-import { captainsFor, type ListedCaptain } from "@t3tools/client-runtime/state/captain";
+import {
+  captainNeedsHandoff,
+  captainsFor,
+  type ListedCaptain,
+} from "@t3tools/client-runtime/state/captain";
 import {
   captainClaimEnvironments,
   type CaptainMove,
@@ -18,17 +22,15 @@ import { msg, useMessages } from "gt-react";
 import { offerCaptainLink } from "../captainLinkStore";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readEnvironmentCaptainsEnabled, readThreadShell } from "../state/entities";
+import { readThreadShell } from "../state/entities";
 import { environmentServerConfigsAtom } from "../state/server";
-import { environmentThreadShells, threadEnvironment } from "../state/threads";
+import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
+import { joinableCaptainsAtom, threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
 
 /** The captains that take threads now, the newest first. */
-export const readCaptains = () =>
-  appAtomRegistry
-    .get(environmentThreadShells.listedCaptainsAtom)
-    .filter(({ environmentId }) => readEnvironmentCaptainsEnabled(environmentId));
+export const readCaptains = () => appAtomRegistry.get(joinableCaptainsAtom);
 
 /** The machines that hand threads to captains on other machines. */
 export const readCaptainClaims = () =>
@@ -36,7 +38,12 @@ export const readCaptainClaims = () =>
 
 /** The captains these threads can move to now, the newest first. */
 export const readCaptainsFor = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
-  captainsFor(threads, readCaptains(), readCaptainClaims());
+  captainsFor(
+    threads,
+    readCaptains(),
+    readCaptainClaims(),
+    threads.every((thread) => thread.captain || readCanMoveThreads(thread.environmentId)),
+  );
 
 /** Moves threads to a captain, or takes them back from the one that runs them. Both can be undone. */
 export function useMoveToCaptain() {
@@ -66,9 +73,23 @@ export function useMoveToCaptain() {
           }),
         offerLink: offerCaptainLink,
       });
-    const moving = threads
-      .filter((thread) => !(moves && readThreadShell(thread)?.captain))
-      .map((thread) => ({ thread, claim: ThreadUndo.begin("captain", scopedThreadKey(thread)) }));
+    const targets = threads.filter((thread) => !(moves && readThreadShell(thread)?.captain));
+    const [single] = targets;
+    if (moves && single && targets.length === 1 && single.environmentId !== move.to.environmentId) {
+      const shell = readThreadShell(single);
+      if (shell && captainNeedsHandoff(shell, move.to.environmentId, readCaptainClaims())) {
+        const captain = readCaptainsFor([shell]).find(
+          (candidate) =>
+            candidate.id === move.to.threadId && candidate.environmentId === move.to.environmentId,
+        );
+        if (captain) openThreadHandoffDialog(single, captain);
+        return;
+      }
+    }
+    const moving = targets.map((thread) => ({
+      thread,
+      claim: ThreadUndo.begin("captain", scopedThreadKey(thread)),
+    }));
     const results = await send(
       moving.map(({ thread }) => thread),
       move,
