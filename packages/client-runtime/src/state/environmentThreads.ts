@@ -36,6 +36,7 @@ import * as Queue from "effect/Queue";
 import * as RcMap from "effect/RcMap";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
+import * as Scheduler from "effect/Scheduler";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -50,6 +51,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
+import { makeFirstFiberScheduler } from "../platform/hostYield.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
@@ -321,13 +323,12 @@ function onlyOpenStatsChanged(
 }
 
 function cachedThreadState(value: EnvironmentThreadState): EnvironmentThreadState {
+  const live = value.status === "live" && Option.isSome(value.data);
   return {
     ...value,
     data: Option.map(value.data, restoreCachedProjectionVisibility),
-    status:
-      value.status === "deleted" || (value.status === "live" && Option.isSome(value.data))
-        ? value.status
-        : statusWithoutLiveData(value.data),
+    status: value.status === "deleted" || live ? value.status : statusWithoutLiveData(value.data),
+    unconfirmed: live ? true : undefined,
     error: Option.none(),
     history: { ...value.history, loading: false, error: null },
   };
@@ -693,6 +694,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           : waiting
             ? ("synchronizing" as const)
             : ("live" as const),
+        unconfirmed: undefined,
         error,
         history,
         sequence,
@@ -1074,6 +1076,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
             {
               ...current,
               status: liveAfterBatch ? ("live" as const) : ("synchronizing" as const),
+              unconfirmed: undefined,
               sequence: committedSequence,
             },
           ];
@@ -1162,9 +1165,9 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       yield* SubscriptionRef.updateSome(state, (current) =>
         Option.isSome(current.data) &&
         current.status !== "deleted" &&
-        current.status !== "live" &&
+        (current.status !== "live" || current.unconfirmed === true) &&
         Option.isNone(current.error)
-          ? Option.some({ ...current, status: "live" as const })
+          ? Option.some({ ...current, status: "live" as const, unconfirmed: undefined })
           : Option.none(),
       );
       return;
@@ -2054,6 +2057,25 @@ export class EnvironmentThreads extends Context.Service<
   }
 >()("@t3tools/client-runtime/state/environmentThreads") {}
 
+// Covers a slow phone's launch. After this the thread's fibers take their turn like any other.
+const FIRST_THREAD_LIMIT_MS = 10_000;
+let firstThread: { readonly key: string; readonly until: number } | undefined;
+
+/**
+ * For the thread a launch opens, on a client whose fibers wait behind renders (`scheduleFiberTask`):
+ * the next sync of that thread runs its steps at once until the thread is current or fails.
+ */
+export const syncThreadFirst = (ref: ScopedThreadRef): void => {
+  firstThread = { key: threadKey(ref), until: performance.now() + FIRST_THREAD_LIMIT_MS };
+};
+
+const takeFirstScheduler = (key: string) => {
+  if (firstThread?.key !== key) return undefined;
+  const left = firstThread.until - performance.now();
+  firstThread = undefined;
+  return left > 0 ? makeFirstFiberScheduler(left) : undefined;
+};
+
 const make = Effect.gen(function* () {
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const historyController = yield* Effect.serviceOption(
@@ -2136,7 +2158,10 @@ const make = Effect.gen(function* () {
           ? EMPTY_ENVIRONMENT_THREAD_STATE
           : cachedThreadState(resume.snapshot.state),
       );
-      yield* followStreamInEnvironment(
+      const started = yield* Deferred.make<void>();
+      yield* Effect.addFinalizer(() => Deferred.succeed(started, undefined));
+      const first = takeFirstScheduler(key);
+      const follow = followStreamInEnvironment(
         environmentId,
         Stream.unwrap(
           makeEnvironmentThreadState(threadId, resume).pipe(Effect.map(SubscriptionRef.changes)),
@@ -2151,10 +2176,31 @@ const make = Effect.gen(function* () {
           ),
         },
       ).pipe(
-        Stream.runForEach((next) => SubscriptionRef.set(state, next)),
-        Effect.forkScoped,
+        Stream.runForEach((next) => {
+          if (
+            first !== undefined &&
+            ((next.status === "live" && next.unconfirmed !== true) ||
+              next.status === "deleted" ||
+              Option.isSome(next.error))
+          ) {
+            first.end();
+          }
+          return SubscriptionRef.set(state, next).pipe(
+            Effect.andThen(Deferred.succeed(started, undefined)),
+          );
+        }),
       );
-      return state;
+      if (first === undefined) yield* Effect.forkScoped(follow);
+      else {
+        yield* Effect.addFinalizer(() => Effect.sync(first.end));
+        // A fork starts on its parent's scheduler, so this one yields on its own first.
+        yield* Effect.yieldNow.pipe(
+          Effect.andThen(follow),
+          Effect.provideService(Scheduler.Scheduler, first.scheduler),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+      }
+      return { state, started };
     }),
     // A thread's subscription and its large projection go when its last reader leaves.
     idleTimeToLive: 0,
@@ -2163,19 +2209,25 @@ const make = Effect.gen(function* () {
     changes: (ref, options) => {
       const key = threadKey(ref);
       if (!options?.onlyIfOpen)
-        return Stream.unwrap(Effect.map(RcMap.get(states, key), SubscriptionRef.changes));
+        return Stream.unwrap(
+          Effect.map(RcMap.get(states, key), ({ state }) => SubscriptionRef.changes(state)),
+        );
       return Stream.unwrap(
         Effect.map(
           RcMap.getOption(states, key),
           Option.match({
             onNone: () => Stream.empty,
-            onSome: (state) => SubscriptionRef.changes(state),
+            onSome: ({ state }) => SubscriptionRef.changes(state),
           }),
         ),
       );
     },
     loadEarlier: Effect.fn("EnvironmentThreads.loadEarlier")(function* (ref, options) {
       if (Option.isNone(historyController)) return { _tag: "noop" } as const;
+      // A thread kept in memory shows before its sync registers the history loader. Wait without
+      // holding the sync open, so a reader that leaves still ends it.
+      const open = yield* Effect.scoped(RcMap.getOption(states, threadKey(ref)));
+      if (Option.isSome(open)) yield* Deferred.await(open.value.started);
       return yield* historyController.value.loadEarlier(
         ref.environmentId,
         ref.threadId,
