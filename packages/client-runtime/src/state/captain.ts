@@ -1,3 +1,8 @@
+import {
+  AuthOrchestrationOperateScope,
+  type AuthSessionState,
+  sessionGrantsScope,
+} from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
@@ -8,19 +13,21 @@ import {
   type OrchestrationV2ThreadShell,
   type ThreadCaptain,
 } from "@t3tools/contracts/orchestrationV2";
-import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { CAPTAIN_ROLE_ITEM_PREFIX, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg, part, plural, type M } from "gt-i18n";
 
 import { deadlineStore } from "../clock.ts";
 import { errorDisplayMessage } from "../errors/translatable.ts";
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { LinkRequestItem } from "../linkRequest.ts";
 import type { SecretRequestItem } from "../secretRequest.ts";
-import { parseThreadKey, threadKey } from "./entities.ts";
+import { arrayElementsEqual, parseThreadKey, threadKey } from "./entities.ts";
 import {
   type EnvironmentThreadShell,
   type EnvironmentThreadStructure,
@@ -35,6 +42,7 @@ import { type CaptainMove, type CaptainMoveClient, sendCaptainMoves } from "./ca
 import { isAtomCommandInterrupted, squashAtomCommandFailure } from "./runtime.ts";
 import { resolveSubagentMetadata } from "./subagentDisplay.ts";
 import { effectiveSnoozed, type ThreadSnoozeShell } from "./threadSettled.ts";
+import { threadCanStartHandoff } from "./peerLinks.ts";
 import { isAnsweringChildQuestion } from "./threadShell.ts";
 import type { ThreadListStatus } from "./threadStatus.ts";
 import type { ThreadSubagentOverviewRow } from "./threadSubagents.ts";
@@ -55,6 +63,33 @@ export const captainMenuState = (
       : undefined;
 
 export type ListedCaptain = Pick<EnvironmentThreadShell, "environmentId" | "id" | "title">;
+
+/** The listed captains this client can hand a thread to: each one's own machine decides. */
+export const createJoinableCaptainsAtom = (input: {
+  readonly listedCaptainsAtom: Atom.Atom<ReadonlyArray<ListedCaptain>>;
+  readonly connectionPhaseAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<EnvironmentConnectionPhase | undefined>;
+  readonly serverConfigAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+  readonly sessionStateAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<AsyncResult.AsyncResult<AuthSessionState, unknown>>;
+}) =>
+  Atom.make((get) =>
+    get(input.listedCaptainsAtom).filter(({ environmentId }) => {
+      const result = get(input.sessionStateAtom(environmentId));
+      const session = result._tag === "Failure" ? null : AsyncResult.getOrElse(result, () => null);
+      return (
+        get(input.connectionPhaseAtom(environmentId)) === "connected" &&
+        session !== null &&
+        sessionGrantsScope(session, AuthOrchestrationOperateScope) &&
+        get(input.serverConfigAtom(environmentId))?.settings.captainsEnabled === true
+      );
+    }),
+  ).pipe(
+    Atom.withEquality(arrayElementsEqual<ListedCaptain>),
+    Atom.withLabel("environment-joinable-captains"),
+  );
 
 type MovableThread = Pick<
   EnvironmentThreadShell,
@@ -80,30 +115,37 @@ const reaches = (
   captainEnvironmentId === environmentId ||
   (claims.has(captainEnvironmentId) && claims.has(environmentId));
 
-/** Whether a captain can take this thread over. The server checks the same rules. */
-const canMoveToCaptain = (thread: MovableThread) =>
+export const captainNeedsHandoff = (
+  thread: Pick<MovableThread, "environmentId" | "handoff">,
+  captainEnvironmentId: EnvironmentId,
+  claims: ReadonlySet<EnvironmentId>,
+) =>
+  captainEnvironmentId !== thread.environmentId &&
+  (thread.handoff != null || !reaches(captainEnvironmentId, thread.environmentId, claims));
+
+const canMoveToCaptain = (thread: MovableThread, canChangeMachine = false) =>
   thread.captain == null &&
   isListedThreadLineage(thread.lineage) &&
   thread.delegatedFrom == null &&
   thread.workflowRun == null &&
-  thread.handoff == null &&
+  (canChangeMachine ? threadCanStartHandoff(thread.handoff) : thread.handoff == null) &&
   thread.archivedAt === null;
 
-/**
- * The captains that can take over all of these threads. Captains among the threads stay where
- * they are: the open thread joins a selection, and it can be one.
- */
+/** A single thread can still move with its code when the servers cannot claim it in place. */
 export function captainsFor(
   threads: ReadonlyArray<MovableThread>,
   captains: ReadonlyArray<ListedCaptain>,
   claims: ReadonlySet<EnvironmentId>,
+  canChangeMachine = false,
 ): ReadonlyArray<ListedCaptain> {
   const moving = threads.filter((thread) => thread.captain == null);
-  return moving.length > 0 && moving.every(canMoveToCaptain)
-    ? captains.filter((captain) =>
-        moving.every((thread) => reaches(captain.environmentId, thread.environmentId, claims)),
-      )
-    : [];
+  const handoff = canChangeMachine && moving.length === 1;
+  if (!moving.length || !moving.every((thread) => canMoveToCaptain(thread, handoff))) return [];
+  return captains.filter((captain) =>
+    moving.every((thread) =>
+      captainNeedsHandoff(thread, captain.environmentId, claims) ? handoff : thread.handoff == null,
+    ),
+  );
 }
 
 /**
