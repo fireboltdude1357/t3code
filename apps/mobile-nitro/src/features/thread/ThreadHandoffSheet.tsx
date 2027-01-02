@@ -79,7 +79,7 @@ export function ThreadHandoffSheet() {
       if (captain && moved.state === "departed") {
         await moveThreadToCaptain(
           { environmentId: moved.environmentId, threadId: moved.threadId },
-          { to: captain.id },
+          { to: { environmentId: captain.environmentId, threadId: captain.id } },
         );
       }
       return;

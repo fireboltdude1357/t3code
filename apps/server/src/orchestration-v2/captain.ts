@@ -1,4 +1,5 @@
 import {
+  type EnvironmentId,
   EventId,
   type NodeId,
   type ProviderThreadId,
@@ -27,14 +28,18 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
+import { isActiveRun } from "./CommandPolicy.ts";
+import { delegatedTaskAwaitsWork } from "./RestartBackgroundNote.ts";
 import { isSlashCommandMessage, quoteStoredText } from "./ContextHandoffDelivery.ts";
 import type { ProjectionStoreV2 } from "./ProjectionStore.ts";
 
 /** A thread once no captain runs it: back where it was, else on its own. */
 export const withoutCaptain = (
-  { takenOver, ...thread }: OrchestrationV2AppThread,
+  { takenOver, ...rest }: OrchestrationV2AppThread,
   now: DateTime.Utc,
 ): OrchestrationV2AppThread => {
+  const { delegatedFrom, ...unclaimed } = rest;
+  const thread = delegatedFrom?.claimId === undefined ? rest : unclaimed;
   // What settled while the captain had it would come back out of the user's sight.
   const settledSince =
     thread.settledOverride === "settled" &&
@@ -129,7 +134,10 @@ export const captainRoleNotice = (command: CaptainCommand, now: DateTime.Utc) =>
 export const captainThreadNotice = (
   command: Pick<OrchestrationV2Command, "commandId"> & { readonly byCaptain?: boolean | undefined },
   captainThreadId: ThreadId,
-  thread: Pick<OrchestrationV2AppThread, "id" | "title">,
+  thread: Pick<OrchestrationV2AppThread, "id" | "title"> & {
+    /** Set for a thread in a linked environment. */
+    readonly environmentId?: EnvironmentId;
+  },
   taken: boolean,
   now: DateTime.Utc,
 ): SystemNotice => ({
@@ -141,6 +149,7 @@ export const captainThreadNotice = (
   ),
   captainThread: {
     threadId: thread.id,
+    ...(thread.environmentId === undefined ? {} : { environmentId: thread.environmentId }),
     title: thread.title,
     taken,
     told: command.byCaptain === true,
@@ -244,7 +253,14 @@ export function withUntoldMoves(
   const list = (taken: boolean) =>
     [...latest.values()]
       .filter((move) => move.taken === taken)
-      .map(({ threadId, title }) => `"${title}" (threadId \`${threadId}\`)`)
+      .map(
+        ({ environmentId, threadId, title }) =>
+          `"${title}" (threadId \`${threadId}\`${
+            environmentId === undefined
+              ? ""
+              : `, on another machine: pass environmentId \`${environmentId}\` with every call about it`
+          })`,
+      )
       .join(", ");
   const taken = list(true);
   const givenBack = list(false);
@@ -391,6 +407,49 @@ export const isRunBy = (
   parentThreadId: ThreadId,
 ): boolean =>
   lineage.relationshipToParent === "subagent" && lineage.parentThreadId === parentThreadId;
+
+/** Whether this captain runs the thread it took over from a linked environment under this claim. */
+export const holdsClaim = (
+  captain: Pick<OrchestrationV2AppThread, "captain" | "handoff" | "linkedThreads">,
+  claimId: string,
+): boolean =>
+  isCaptainHere(captain) &&
+  captain.linkedThreads?.some((claim) => claim.claimId === claimId) === true;
+
+/** False once the role ended, or the captain went on in another environment. */
+export const isCaptainHere = (
+  thread: Pick<OrchestrationV2AppThread, "captain" | "handoff">,
+): boolean => thread.captain != null && thread.handoff?.state !== "departed";
+
+/**
+ * What a thread does right now, which reports to a captain that takes it over like work the
+ * captain started. So does a turn that is over but whose delegated tasks will start the next one,
+ * unless it was stopped. The wake of a provider's own subagent is reported as a follow-up.
+ */
+export const readRunsForCaptain = Effect.fn("Captain.readRunsForCaptain")(function* (
+  projections: ProjectionStoreV2["Service"],
+  threadId: ThreadId,
+) {
+  const subagents = (yield* projections.getThreadRecords(threadId, ["subagents"], {
+    omitSettledSubagents: true,
+  })).subagents.filter(
+    (task) => task.origin === "app_owned" && task.completionDelivery?.state !== "disposed",
+  );
+  const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+    stopRunIds: subagents.flatMap((task) => task.runId ?? []),
+  });
+  return runs
+    .filter(
+      (run) =>
+        run.status === "queued" ||
+        isActiveRun(run) ||
+        delegatedTaskAwaitsWork([run], { subagents, providerThreads: [] }),
+    )
+    .toSorted(
+      (a, b) =>
+        Number(a.status === "queued") - Number(b.status === "queued") || a.ordinal - b.ordinal,
+    );
+});
 
 /** False for a thread that already lives inside another thread's view. */
 export const canBeCaptain = (

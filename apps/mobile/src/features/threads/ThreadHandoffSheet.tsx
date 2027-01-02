@@ -68,7 +68,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
       if (captain && moved.state === "departed") {
         await moveThreadToCaptain(
           { environmentId: moved.environmentId, id: moved.threadId },
-          { to: captain.id },
+          { to: { environmentId: captain.environmentId, threadId: captain.id } },
           m,
         );
       }

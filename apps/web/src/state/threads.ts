@@ -51,6 +51,10 @@ export const threadFamilies = createThreadFamilyAtoms(
 export const olderSettledThreads = createOlderSettledThreadAtoms(
   connectionAtomRuntime,
   environmentShell.stateAtom,
+  {
+    catalogValueAtom: environmentCatalog.catalogValueAtom,
+    hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
+  },
 );
 const threadCommands = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
@@ -287,7 +291,7 @@ export function createRunningThreadKeepAliveAtom<E>(input: {
 export const runningThreadKeepAliveAtom = createRunningThreadKeepAliveAtom({
   environmentIdsAtom: createLocalKeepAliveEnvironmentIdsAtom(environmentCatalog.catalogValueAtom),
   threadsAtom: environmentThreadShells.environmentThreadsAtom,
-  stateAtom: environmentThreads.stateAtom,
+  stateAtom: environmentThreads.backgroundStateAtom,
 });
 
 /** Saves each listed thread's latest page as it stops working, whatever screen shows. */
