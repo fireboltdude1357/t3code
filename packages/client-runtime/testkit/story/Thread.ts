@@ -32,9 +32,16 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
-import { v2Now, v2Projection, v2ThreadId } from "../../src/state/orchestrationV2TestFixtures.ts";
+import { presentThreadShell, type EnvironmentThreadShell } from "../../src/state/models.ts";
+import {
+  v2Now,
+  v2Projection,
+  v2ThreadId,
+  v2ThreadShell,
+} from "../../src/state/orchestrationV2TestFixtures.ts";
 import { createEnvironmentThreadDetailAtoms } from "../../src/state/threadDetail.ts";
 import * as ThreadHistoryController from "../../src/state/threadHistoryController.ts";
 import { makeEnvironmentThreadState } from "../../src/state/environmentThreads.ts";
@@ -180,6 +187,8 @@ const makeBoxContext = Effect.fn("ThreadStory.makeBoxContext")(function* () {
       { readonly started: Deferred.Deferred<void>; readonly released: Deferred.Deferred<void> }
     >(),
     savedProjections: new Map<string, OrchestrationV2ThreadProjection>(),
+    // The environment shell's entry per thread, null until `listInShell`.
+    shellEntries: new Map<ThreadId, Atom.Writable<EnvironmentThreadShell | null>>(),
     tasks: new Map<string, Fiber.Fiber<LoadEarlierResult | void, never>>(),
     warmAtoms: undefined as
       | {
@@ -230,6 +239,15 @@ const requireHistoryLoad = (state: ClientStoryState, box: HostRef, name?: string
     name === undefined ? ctx.currentHistoryLoad : ctx.namedHistoryLoads.get(name),
     `No history load${name ? ` '${name}'` : ""} for '${box.environmentId}'`,
   );
+};
+
+const shellEntryAtom = (ctx: ThreadBoxContext, threadId: ThreadId) => {
+  let atom = ctx.shellEntries.get(threadId);
+  if (atom === undefined) {
+    atom = Atom.make<EnvironmentThreadShell | null>(null);
+    ctx.shellEntries.set(threadId, atom);
+  }
+  return atom;
 };
 
 const historyController = (state: ClientStoryState) =>
@@ -859,7 +877,9 @@ export const Thread = {
             defaultIdleTTL: 60_000,
             timeoutResolution: 1,
           });
-          const raw = createEnvironmentThreadStateAtoms(yield* makeAtomRuntime(state));
+          const raw = createEnvironmentThreadStateAtoms(yield* makeAtomRuntime(state), {
+            threadShellAtom: (ref) => shellEntryAtom(ctx, ref.threadId),
+          });
           ctx.warmAtoms = {
             registry,
             details: createEnvironmentThreadDetailAtoms(raw.stateAtom),
@@ -883,6 +903,17 @@ export const Thread = {
       );
       ctx.warmAtoms?.mounted.delete(threadId);
       unmount();
+    }),
+
+  /** The environment shell starts listing a mounted thread. */
+  listInShell: (box: HostRef, threadId: ThreadId = THREAD_ID): StoryStep =>
+    doStep(`shell lists thread ${threadId} on ${box.environmentId}`, (state) => {
+      const ctx = boxStore.require(state, box);
+      const warm = requireEntry(ctx.warmAtoms, `No thread is mounted on '${box.environmentId}'`);
+      warm.registry.set(
+        shellEntryAtom(ctx, threadId),
+        presentThreadShell(box.environmentId, { ...v2ThreadShell, id: threadId }),
+      );
     }),
 
   openLive: (box: HostRef, threadId: ThreadId = THREAD_ID): StoryStep =>
@@ -945,6 +976,11 @@ export const Thread = {
   ): StoryStep =>
     doStep(`host ${box.environmentId} pushes ${items.length} item(s) on '${subName}'`, (state) => {
       requireSub(state, box, subName).send(...items);
+    }),
+
+  die: (box: HostRef, message: string): StoryStep =>
+    doStep(`host ${box.environmentId} dies thread subscription: ${message}`, (state) => {
+      requireSub(state, box).die(message);
     }),
 
   awaitSubClosed: (box: HostRef, subName?: string): StoryStep =>
